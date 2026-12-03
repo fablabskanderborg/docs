@@ -1,0 +1,276 @@
+/* ============================================================================
+   VISUEL GREN-EDITOR (ADMIN): NIVEAU 1 NEDERST -> NIVEAU 5+ ØVERST
+   ============================================================================ */
+.visual-editor-modal {
+  display: none;
+  position: fixed;
+  inset: 0;
+  background: var(--bg-color);
+  z-index: 18500;
+  flex-direction: column;
+}
+
+.ve-topbar {
+  background: var(--header-bg);
+  border-bottom: 1px solid var(--inactive-border);
+  padding: 10px 16px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  z-index: 20;
+}
+.ve-topbar select { width: auto; min-height: var(--touch-min); font-weight: 700; }
+
+.ve-dirty-badge {
+  font-size: 0.82rem;
+  font-weight: 700;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: var(--card-bg);
+  color: var(--text-muted);
+  border: 1.5px solid var(--inactive-border);
+}
+.ve-dirty-badge.has-changes {
+  background: var(--in-progress-fill);
+  color: var(--in-progress-color);
+  border-color: var(--in-progress-color);
+}
+
+.ve-connect-banner {
+  display: none;
+  background: var(--exception-red-soft);
+  border-bottom: 1.5px solid var(--exception-red);
+  color: var(--text-main);
+  padding: 10px 16px;
+  font-size: 0.86rem;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.ve-workspace {
+  flex: 1;
+  display: flex;
+  overflow: hidden;
+  position: relative;
+}
+
+.ve-board-scroll {
+  flex: 1;
+  overflow: auto;
+  padding: 18px 22px 30px 22px;
+  position: relative;
+  background: var(--bg-gradient);
+}
+
+.ve-board {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 680px;
+  padding: 12px 16px 12px 6px;
+}
+
+.ve-svg-overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 4;
+  overflow: visible;
+}
+.ve-red-line {
+  fill: none;
+  stroke: var(--exception-red);
+  stroke-width: 3;
+  stroke-linecap: round;
+  pointer-events: none;
+}
+.ve-red-hit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 16;
+  pointer-events: stroke;
+  cursor: pointer;
+}
+.ve-red-hit:hover + .ve-red-line { stroke-width: 5; }
+
+.ve-level-row {
+  display: flex;
+  align-items: stretch;
+  border-bottom: 2px dashed var(--inactive-border);
+  padding: 16px 0;
+  position: relative;
+  z-index: 2;
+  min-height: 145px;
+}
+.ve-level-row:last-child { border-bottom: none; }
+
+.ve-row-meta {
+  width: 195px;
+  flex-shrink: 0;
+  background: var(--card-bg);
+  border: 1.5px solid var(--inactive-border);
+  border-radius: var(--radius-md);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+  margin-right: 16px;
+  z-index: 5;
+}
+.ve-row-title {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.98rem;
+  font-weight: 800;
+  color: var(--accent-primary);
+}
+.ve-row-pts-sum { font-size: 0.78rem; color: var(--text-muted); font-weight: 700; }
+
+.ve-threshold-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 0.8rem;
+  padding-top: 6px;
+  border-top: 1px solid var(--inactive-border);
+}
+.ve-threshold-input {
+  width: 66px !important;
+  padding: 5px 6px !important;
+  font-size: 0.84rem !important;
+  text-align: center;
+  font-weight: 800;
+  color: var(--in-progress-color) !important;
+}
+.ve-threshold-warn { font-size: 0.74rem; color: var(--in-progress-color); }
+
+.ve-row-cards {
+  flex: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 18px 20px;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  background: rgba(128, 128, 128, 0.06);
+  min-height: 116px;
+  z-index: 5;
+}
+
+.ve-card {
+  width: 136px;
+  min-height: 116px;
+  background: var(--card-bg);
+  border: 2.5px solid var(--accent-primary);
+  border-radius: 24px;
+  padding: 12px 10px 8px 10px;
+  cursor: grab;
+  user-select: none;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 4px;
+  z-index: 6;
+}
+.ve-card:active { cursor: grabbing; }
+.ve-card.selected {
+  border-color: var(--active-achieved);
+  background: var(--achieved-fill);
+  box-shadow: 0 0 0 3px var(--active-achieved);
+}
+.ve-card.connect-source {
+  border-color: var(--exception-red);
+  box-shadow: 0 0 0 4px rgba(239, 68, 68, 0.5);
+}
+.ve-card.sortable-ghost { opacity: 0.35; border-style: dashed; }
+
+.ve-card-pts {
+  position: absolute;
+  top: -10px;
+  right: 8px;
+  font-size: 0.72rem;
+  font-weight: 800;
+  background: var(--inner-bg);
+  color: var(--in-progress-color);
+  border: 1px solid var(--inactive-border);
+  border-radius: 999px;
+  padding: 2px 8px;
+}
+.ve-card-guide-dot {
+  position: absolute;
+  top: -10px;
+  left: 8px;
+  font-size: 0.74rem;
+  background: var(--inner-bg);
+  border: 1px solid var(--inactive-border);
+  border-radius: 999px;
+  padding: 1px 6px;
+}
+.ve-card-title { font-size: 0.82rem; font-weight: 700; line-height: 1.2; max-width: 114px; }
+.ve-card-id { font-size: 0.68rem; color: var(--text-muted); max-width: 112px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ve-card-links { display: flex; flex-wrap: wrap; justify-content: center; gap: 3px; }
+.ve-link-chip {
+  font-size: 0.66rem;
+  background: var(--exception-red-soft);
+  border: 1px solid var(--exception-red);
+  border-radius: 6px;
+  padding: 1px 5px;
+  max-width: 114px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ve-inspector {
+  width: 370px;
+  max-width: 94vw;
+  background: var(--header-bg);
+  border-left: 1px solid var(--inactive-border);
+  padding: 16px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  flex-shrink: 0;
+  z-index: 15;
+}
+.ve-inspector h3 {
+  margin: 0;
+  font-size: 1rem;
+  color: var(--accent-primary);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.ve-field { display: flex; flex-direction: column; gap: 4px; }
+.ve-field label { font-size: 0.8rem; color: var(--text-muted); font-weight: 700; }
+.ve-field textarea { resize: vertical; min-height: 62px; }
+.ve-conn-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  background: var(--card-bg);
+  border: 1px solid var(--exception-red);
+  border-radius: var(--radius-sm);
+  padding: 6px 8px;
+  font-size: 0.8rem;
+  margin-bottom: 6px;
+}
+
+@media (max-width: 960px) {
+  .ve-workspace { flex-direction: column; }
+  .ve-inspector { width: 100%; max-height: 45vh; border-left: none; border-top: 1px solid var(--inactive-border); }
+  .ve-row-meta { width: 155px; }
+}
