@@ -1,0 +1,334 @@
+import { SUPABASE_URL, SUPABASE_ANON_KEY, PROOF_BUCKET, DEFAULT_POINTS, DOMAIN_MAP } from './config.js';
+import { state } from './state.js';
+import { sanitizeIcon } from './utils.js';
+
+export const supabaseClient = window.supabase
+  ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
+  : null;
+
+export function skillRowFromDb(s) {
+  return {
+    lang: s.lang || 'da',
+    cat: s.category,
+    catTitle: s.category_title || '#',
+    subCat: s.subcategory || '',
+    id: s.id,
+    level: parseInt(s.level, 10) || 1,
+    points: s.points !== null && s.points !== undefined ? parseInt(s.points, 10) : DEFAULT_POINTS,
+    svg: sanitizeIcon(s.svg_icon),
+    shortDesc: s.short_desc || '',
+    fullDesc: s.full_desc || '',
+    guideUrl: s.guide_url || '',
+    guideText: s.guide_text || '',
+    infoText: s.info_text || '',
+    isOfficial: s.is_official !== false,
+    createdBy: s.created_by || null,
+    visibility: s.visibility || 'public',
+    version: parseInt(s.version, 10) || 1
+  };
+}
+
+export function skillRowToDb(s) {
+  return {
+    id: s.id,
+    lang: s.lang || 'da',
+    domain: DOMAIN_MAP[s.cat] || '💻 Software',
+    category: s.cat,
+    category_title: s.catTitle || '#',
+    subcategory: s.subCat || '',
+    level: parseInt(s.level, 10) || 1,
+    points: parseInt(s.points, 10) || DEFAULT_POINTS,
+    svg_icon: sanitizeIcon(s.svg),
+    short_desc: (s.shortDesc || '').trim(),
+    full_desc: (s.fullDesc || '').trim(),
+    guide_url: (s.guideUrl || '').trim(),
+    guide_text: (s.guideText || '').trim(),
+    info_text: (s.infoText || '').trim(),
+    is_official: s.isOfficial !== false,
+    created_by: s.createdBy || null,
+    visibility: s.visibility || 'public',
+    version: parseInt(s.version, 10) || 1
+  };
+}
+
+// === AUTH & PROFIL ===
+export async function getSession() {
+  if (!supabaseClient) return null;
+  const { data } = await supabaseClient.auth.getSession();
+  return data?.session || null;
+}
+
+export async function fetchProfile(userId) {
+  const { data, error } = await supabaseClient
+    .from('profiles')
+    .select('*')
+    .eq('id', userId)
+    .maybeSingle();
+  if (error) throw error;
+  return data;
+}
+
+export async function updateProfilePreferences(userId, patch) {
+  if (!supabaseClient || !userId) return;
+  await supabaseClient.from('profiles').update(patch).eq('id', userId);
+}
+
+// === KATALOG (SKILLS, TÆRSKLER & RØDE FORBINDELSER) ===
+export async function fetchCatalog() {
+  const [skillsRes, thRes, connRes] = await Promise.all([
+    supabaseClient.from('skills').select('*').order('level', { ascending: true }),
+    supabaseClient.from('skill_level_thresholds').select('*'),
+    supabaseClient.from('skill_connections').select('*')
+  ]);
+
+  if (skillsRes.error) throw skillsRes.error;
+
+  const skills = (skillsRes.data || []).map(skillRowFromDb);
+  const thresholds = {};
+  (thRes.data || []).forEach((r) => {
+    thresholds[`${r.lang || 'da'}::${r.category}::${r.level}`] = parseInt(r.threshold, 10);
+  });
+  const connections = (connRes.data || []).map((c) => ({
+    from_skill_id: c.from_skill_id,
+    to_skill_id: c.to_skill_id,
+    connection_type: c.connection_type || 'exception'
+  }));
+
+  return { skills, thresholds, connections };
+}
+
+export async function createCustomSkill(skillObj) {
+  const payload = skillRowToDb(skillObj);
+  const { data, error } = await supabaseClient
+    .from('skills')
+    .insert(payload)
+    .select()
+    .single();
+  if (error) throw error;
+  return skillRowFromDb(data);
+}
+
+export async function deleteSkill(id, lang) {
+  const { error } = await supabaseClient
+    .from('skills')
+    .delete()
+    .match({ id, lang: lang || 'da' });
+  if (error) throw error;
+}
+
+export async function promoteSkillToOfficial(id, lang) {
+  const { error } = await supabaseClient
+    .from('skills')
+    .update({ is_official: true, visibility: 'public' })
+    .match({ id, lang: lang || 'da' });
+  if (error) throw error;
+}
+
+// === BRUGERPROGRESSION & PRIVAT STORAGE ===
+export async function fetchUserProgress(userId) {
+  const { data, error } = await supabaseClient
+    .from('user_skills')
+    .select('*')
+    .eq('user_id', userId);
+  if (error) throw error;
+
+  const progress = {};
+  const verifiedBy = {};
+  const proofPaths = {};
+
+  (data || []).forEach((row) => {
+    progress[row.skill_id] = row.status || 'achieved';
+    if (row.verified_by) verifiedBy[row.skill_id] = row.verified_by;
+    if (row.proof_image_url) proofPaths[row.skill_id] = row.proof_image_url;
+  });
+
+  return { progress, verifiedBy, proofPaths };
+}
+
+export async function saveUserSkillState(userId, skillId, statusVal, proofPath) {
+  if (!statusVal && !proofPath) {
+    const { error } = await supabaseClient
+      .from('user_skills')
+      .delete()
+      .match({ user_id: userId, skill_id: skillId });
+    if (error) throw error;
+    return;
+  }
+
+  const { error } = await supabaseClient
+    .from('user_skills')
+    .upsert(
+      {
+        user_id: userId,
+        skill_id: skillId,
+        status: statusVal || 'in_progress',
+        proof_image_url: proofPath || ''
+      },
+      { onConflict: 'user_id, skill_id' }
+    );
+  if (error) throw error;
+}
+
+export async function teacherSetStudentSkill(studentId, skillId, newStatus, verifierId) {
+  if (!newStatus) {
+    const { error } = await supabaseClient
+      .from('user_skills')
+      .delete()
+      .match({ user_id: studentId, skill_id: skillId });
+    if (error) throw error;
+    return;
+  }
+
+  const { error } = await supabaseClient
+    .from('user_skills')
+    .upsert(
+      {
+        user_id: studentId,
+        skill_id: skillId,
+        status: newStatus,
+        verified_by: newStatus === 'achieved' ? verifierId : null
+      },
+      { onConflict: 'user_id, skill_id' }
+    );
+  if (error) throw error;
+}
+
+export async function uploadProofImage(userId, skillId, jpegBlob) {
+  const safeId = skillId.replace(/[^a-zA-Z0-9_-]/g, '_');
+  const filePath = `${userId}/${safeId}.jpg`;
+  const { error } = await supabaseClient.storage
+    .from(PROOF_BUCKET)
+    .upload(filePath, jpegBlob, { contentType: 'image/jpeg', upsert: true });
+  if (error) throw error;
+  delete state.signedUrlCache[filePath];
+  return filePath;
+}
+
+export async function deleteProofImage(filePath) {
+  if (!filePath || filePath.startsWith('data:') || filePath.startsWith('http')) return;
+  await supabaseClient.storage.from(PROOF_BUCKET).remove([filePath]);
+  delete state.signedUrlCache[filePath];
+}
+
+export async function resolveProofDisplayUrl(pathOrDataUrl) {
+  if (!pathOrDataUrl) return '';
+  if (pathOrDataUrl.startsWith('data:') || pathOrDataUrl.startsWith('http')) {
+    return pathOrDataUrl; // Bagudkompatibel med ældre base64-billeder
+  }
+  if (state.signedUrlCache[pathOrDataUrl]) {
+    return state.signedUrlCache[pathOrDataUrl];
+  }
+  const { data, error } = await supabaseClient.storage
+    .from(PROOF_BUCKET)
+    .createSignedUrl(pathOrDataUrl, 3600);
+  if (error || !data?.signedUrl) return '';
+  state.signedUrlCache[pathOrDataUrl] = data.signedUrl;
+  return data.signedUrl;
+}
+
+// === HOLD & MEDLEMMER ===
+export async function fetchEnrolledClasses(userId) {
+  const { data, error } = await supabaseClient
+    .from('class_members')
+    .select('class_id, classes(*)')
+    .eq('user_id', userId);
+  if (error) throw error;
+
+  return (data || [])
+    .filter((d) => d.classes?.id)
+    .map((d) => ({
+      id: d.classes.id,
+      name: d.classes.name,
+      code: d.classes.invite_code,
+      categories: d.classes.active_categories || null,
+      requireValidation: !!d.classes.require_validation
+    }));
+}
+
+export async function joinClassByCode(userId, code) {
+  const { data: cls, error: findErr } = await supabaseClient
+    .from('classes')
+    .select('id, name')
+    .ilike('invite_code', code)
+    .maybeSingle();
+  if (findErr || !cls) throw new Error(`Fandt intet hold med koden: ${code}`);
+
+  const { error: joinErr } = await supabaseClient
+    .from('class_members')
+    .insert({ class_id: cls.id, user_id: userId });
+  if (joinErr) throw new Error('Du er allerede tilmeldt dette hold eller koden kunne ikke bruges.');
+  return cls;
+}
+
+// === PAY-IT-FORWARD (MENTORSHIPS) ===
+export async function fetchMyMentorPoints(userId) {
+  const { data, error } = await supabaseClient
+    .from('skill_mentorships')
+    .select('points_awarded')
+    .eq('mentor_id', userId);
+  if (error || !data) return 0;
+  return data.reduce((sum, r) => sum + (parseInt(r.points_awarded, 10) || 0), 0);
+}
+
+export async function fetchEligibleMentors(skillId, classId = null) {
+  const { data, error } = await supabaseClient.rpc('get_eligible_mentors', {
+    p_skill_id: skillId,
+    p_class_id: classId
+  });
+  if (error) return [];
+  return data || [];
+}
+
+export async function fetchExistingMentorForSkill(learnerId, skillId) {
+  const { data } = await supabaseClient
+    .from('skill_mentorships')
+    .select('mentor_id')
+    .match({ learner_id: learnerId, skill_id: skillId })
+    .maybeSingle();
+  return data?.mentor_id || '';
+}
+
+export async function saveSkillMentorship(learnerId, skillId, mentorId, classId = null) {
+  // Fjern eventuel tidligere mentor for samme udfordring før ny gemmes
+  await supabaseClient
+    .from('skill_mentorships')
+    .delete()
+    .match({ learner_id: learnerId, skill_id: skillId });
+
+  if (!mentorId) return;
+
+  const { error } = await supabaseClient.from('skill_mentorships').insert({
+    skill_id: skillId,
+    mentor_id: mentorId,
+    learner_id: learnerId,
+    class_id: classId || null,
+    points_awarded: 5
+  });
+  if (error) throw error;
+}
+
+// === BRUGERFEEDBACK ===
+export async function fetchUserFeedbackForSkill(userId, skillId, lang, version = 1) {
+  const { data } = await supabaseClient
+    .from('skill_feedback')
+    .select('*')
+    .match({ user_id: userId, skill_id: skillId, lang, skill_version: version })
+    .maybeSingle();
+  return data || null;
+}
+
+export async function saveSkillFeedback(payload) {
+  const { error } = await supabaseClient
+    .from('skill_feedback')
+    .upsert(payload, { onConflict: 'user_id, skill_id, lang, skill_version' });
+  if (error) throw error;
+}
+
+export async function fetchFeedbackSummary() {
+  const { data, error } = await supabaseClient
+    .from('skill_feedback_summary')
+    .select('*')
+    .order('skill_id', { ascending: true });
+  if (error) throw error;
+  return data || [];
+}
