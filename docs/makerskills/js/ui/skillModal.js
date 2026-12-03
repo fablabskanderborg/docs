@@ -1,0 +1,632 @@
+import { DEFAULT_POINTS, DOMAIN_MAP } from '../config.js';
+import { state, roles } from '../state.js';
+import { t } from '../i18n.js';
+import {
+  compressImageToBlob,
+  esc,
+  refreshIcons,
+  spawnFloatingEmojis
+} from '../utils.js';
+import {
+  deleteProofImage,
+  deleteSkill,
+  fetchEligibleMentors,
+  fetchExistingMentorForSkill,
+  fetchMyMentorPoints,
+  fetchUserFeedbackForSkill,
+  resolveProofDisplayUrl,
+  saveSkillFeedback,
+  saveSkillMentorship,
+  saveUserSkillState,
+  supabaseClient,
+  teacherSetStudentSkill,
+  uploadProofImage
+} from '../api.js';
+import {
+  calculateGlobalTitle,
+  doesCurrentContextRequireValidation,
+  findNextRelevantSkill,
+  getUnlockedCategoryTitles,
+  isSkillAchieved,
+  isSkillInProgress,
+  isSkillLockedByTeacherValidation,
+  isSkillPending
+} from '../engine/progression.js';
+
+let callbacks = {};
+let feedbackDraft = {};
+
+export function initSkillModal(cbs) {
+  callbacks = cbs;
+
+  document.getElementById('enlargedHexModal').addEventListener('click', (e) => {
+    if (e.target.id === 'enlargedHexModal') closeEnlargedHexModal();
+  });
+  document.getElementById('btnCloseEnlarged').addEventListener('click', closeEnlargedHexModal);
+
+  document.querySelectorAll('.skill-tab-btn').forEach((btn) => {
+    btn.addEventListener('click', () => switchSkillTab(btn.dataset.tab));
+  });
+
+  document.getElementById('btnStateInProgress').addEventListener('click', (e) => setSkillState('in_progress', e));
+  document.getElementById('btnStateAchieved').addEventListener('click', handlePrimaryCompleteClick);
+
+  document.getElementById('btnTeacherApprove').addEventListener('click', () => teacherVerifySkill('achieved'));
+  document.getElementById('btnTeacherReject').addEventListener('click', () => teacherVerifySkill('in_progress'));
+  document.getElementById('btnTeacherClear').addEventListener('click', () => teacherVerifySkill(null));
+
+  document.getElementById('proofFileInput').addEventListener('change', handleProofImageSelect);
+  document.getElementById('btnRemoveProof').addEventListener('click', removeSkillProofImage);
+  document.getElementById('proofPreviewImg').addEventListener('click', (e) => {
+    if (e.target.src) window.open(e.target.src, '_blank', 'noopener');
+  });
+
+  document.getElementById('nextSkillCircle').addEventListener('click', (e) => {
+    if (state.activeNextSkill) {
+      openSkillEnlargedModal(
+        state.activeNextSkill,
+        e,
+        state.activeSkillReadOnly,
+        state.activeSkillProgressMap,
+        state.activeSkillProofMap
+      );
+    }
+  });
+
+  document.getElementById('enlargedAdminEditBtn').addEventListener('click', () => {
+    if (state.activeSkill && roles.canEditOfficialTree()) {
+      const target = state.activeSkill;
+      closeEnlargedHexModal();
+      callbacks.onOpenEditorForSkill(target);
+    }
+  });
+
+  document.getElementById('enlargedOwnerDeleteBtn').addEventListener('click', handleDeleteOwnCustomSkill);
+  document.getElementById('btnSaveMentor').addEventListener('click', handleSaveMentor);
+}
+
+export function closeEnlargedHexModal() {
+  document.getElementById('enlargedHexModal').style.display = 'none';
+  state.activeSkill = null;
+}
+
+export async function openSkillEnlargedModal(skill, event, isReadOnly = false, currentProg = null, currentProofs = null) {
+  state.activeSkill = skill;
+  state.activeSkillReadOnly = isReadOnly;
+  const prog = currentProg || state.userProgress;
+  const proofs = currentProofs || state.userProofPaths;
+  state.activeSkillProgressMap = prog;
+  state.activeSkillProofMap = proofs;
+
+  const achieved = isSkillAchieved(prog, skill.id);
+  const pending = isSkillPending(prog, skill.id);
+  const inProg = isSkillInProgress(prog, skill.id);
+  const requiresVal = doesCurrentContextRequireValidation(skill.cat);
+  const locked = !isReadOnly && isSkillLockedByTeacherValidation(skill, achieved);
+
+  document.getElementById('enlargedTitle').textContent = skill.shortDesc;
+  document.getElementById('enlargedMeta').textContent =
+    `${skill.cat} • ${t('level')} ${skill.level} • ${skill.points ?? DEFAULT_POINTS} pt${!skill.isOfficial ? ` • ★ ${t('custom_badge')}` : ''}`;
+  document.getElementById('enlargedIcon').setAttribute('data-lucide', skill.svg || 'box');
+
+  // Admin kan redigere alt i træ-editoren; ejer kan slette egen uofficiel udfordring
+  document.getElementById('enlargedAdminEditBtn').style.display = roles.canEditOfficialTree() ? 'inline-flex' : 'none';
+  const canDeleteCustom = !skill.isOfficial && state.user && (skill.createdBy === state.user.id || roles.isAdmin());
+  document.getElementById('enlargedOwnerDeleteBtn').style.display = canDeleteCustom ? 'inline-flex' : 'none';
+
+  renderConnectionsBox(skill, isReadOnly, prog, proofs);
+  switchSkillTab('desc');
+  updateProofUIInModal(skill.id, isReadOnly || locked, proofs);
+
+  const rewardWrap = document.getElementById('enlargedReward');
+  if (skill.catTitle && skill.catTitle !== '#' && skill.catTitle !== '-') {
+    rewardWrap.style.display = 'flex';
+    document.getElementById('enlargedRewardText').textContent = `${t('splash_new_title')} ${skill.catTitle}`;
+  } else {
+    rewardWrap.style.display = 'none';
+  }
+
+  const hexWrap = document.getElementById('enlargedHexWrap');
+  hexWrap.classList.remove('achieved', 'in-progress', 'pending');
+  if (achieved) hexWrap.classList.add('achieved');
+  else if (pending) hexWrap.classList.add('pending');
+  else if (inProg) hexWrap.classList.add('in-progress');
+
+  document.getElementById('btnStateInProgress').classList.toggle('active', inProg);
+  const btnAchieved = document.getElementById('btnStateAchieved');
+  const btnAchievedText = document.getElementById('btnStateAchievedText');
+  btnAchieved.classList.remove('achieved-btn', 'pending-btn', 'active');
+
+  if (achieved) {
+    btnAchieved.classList.add('achieved-btn', 'active');
+    btnAchievedText.textContent = t('state_achieved');
+  } else if (pending) {
+    btnAchieved.classList.add('pending-btn', 'active');
+    btnAchievedText.textContent = t('state_pending');
+  } else if (requiresVal) {
+    btnAchieved.classList.add('pending-btn');
+    btnAchievedText.textContent = t('state_request_approval');
+  } else {
+    btnAchieved.classList.add('achieved-btn');
+    btnAchievedText.textContent = t('state_achieved');
+  }
+
+  const lockedNotice = document.getElementById('lockedValidationNotice');
+  const studentRow = document.getElementById('studentStateButtonsRow');
+  const teacherRow = document.getElementById('teacherVerifyButtonsRow');
+
+  if (isReadOnly) {
+    lockedNotice.style.display = 'none';
+    studentRow.style.display = 'none';
+    teacherRow.style.display = roles.isStaff() && state.inspectedStudent ? 'flex' : 'none';
+  } else if (locked) {
+    lockedNotice.style.display = 'block';
+    studentRow.style.display = 'none';
+    teacherRow.style.display = 'none';
+  } else {
+    lockedNotice.style.display = 'none';
+    studentRow.style.display = 'flex';
+    teacherRow.style.display = 'none';
+  }
+
+  // Pay-it-forward (vises når logget ind og udfordringen er opnået eller sendt til godkendelse)
+  await updateMentorBox(skill, isReadOnly, achieved || pending);
+
+  // Næste forslag
+  const nextRes = findNextRelevantSkill(skill, prog);
+  const nextPanel = document.getElementById('nextSkillPanel');
+  if (nextRes?.skill) {
+    state.activeNextSkill = nextRes.skill;
+    nextPanel.style.display = 'flex';
+    document.getElementById('nextSkillHeaderLabel').textContent = nextRes.isSameCategory
+      ? t('next_relevant_skill')
+      : `${t('suggested_skill')} (${nextRes.skill.cat})`;
+    document.getElementById('nextSkillShortTitle').textContent = nextRes.skill.shortDesc;
+    document.getElementById('nextSkillMetaLvl').textContent = `${t('level')} ${nextRes.skill.level}`;
+    document.getElementById('nextSkillIcon').setAttribute('data-lucide', nextRes.skill.svg || 'arrow-right-circle');
+  } else {
+    state.activeNextSkill = null;
+    nextPanel.style.display = 'none';
+  }
+
+  document.getElementById('enlargedHexModal').style.display = 'flex';
+  refreshIcons();
+}
+
+function renderConnectionsBox(skill, isReadOnly, prog, proofs) {
+  const box = document.getElementById('enlargedConnectionsBox');
+  const langSkills = state.allSkills.filter((s) => (s.lang || 'da') === state.lang);
+  const outConns = state.skillConnections.filter((c) => c.from_skill_id === skill.id);
+  const inConns = state.skillConnections.filter((c) => c.to_skill_id === skill.id);
+
+  if (outConns.length === 0 && inConns.length === 0) {
+    box.style.display = 'none';
+    box.innerHTML = '';
+    return;
+  }
+
+  box.innerHTML = '';
+  const buildGroup = (titleText, list, idField, arrow) => {
+    if (list.length === 0) return;
+    const wrap = document.createElement('div');
+    const strong = document.createElement('strong');
+    strong.textContent = titleText;
+    wrap.appendChild(strong);
+
+    const row = document.createElement('div');
+    row.className = 'conn-jump-list';
+    list.forEach((c) => {
+      const targetId = c[idField];
+      const target = langSkills.find((x) => x.id === targetId) || state.allSkills.find((x) => x.id === targetId);
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'conn-jump-chip';
+      chip.textContent = `${arrow} ${target ? `${target.shortDesc} (${target.cat} T${target.level})` : targetId}`;
+      chip.addEventListener('click', () => {
+        if (!target) return;
+        const dom = DOMAIN_MAP[target.cat] || '💻 Software';
+        if (isReadOnly) {
+          state.studentViewExpandedDomains.add(dom);
+          state.studentViewExpandedCategories.add(target.cat);
+          callbacks.onStudentTreeChanged();
+        } else {
+          state.expandedDomains.add(dom);
+          state.expandedCategories.add(target.cat);
+          callbacks.onStateChanged();
+        }
+        openSkillEnlargedModal(target, null, isReadOnly, prog, proofs);
+      });
+      row.appendChild(chip);
+    });
+    wrap.appendChild(row);
+    box.appendChild(wrap);
+  };
+
+  buildGroup('🔴 Åbner undtagelse til:', outConns, 'to_skill_id', '➔');
+  buildGroup('🔴 Undtagelse åbnet via:', inConns, 'from_skill_id', '⬅');
+  box.style.display = 'flex';
+}
+
+async function switchSkillTab(tabName) {
+  state.activeSkillTab = tabName;
+  document.querySelectorAll('.skill-tab-btn').forEach((btn) => {
+    const active = btn.dataset.tab === tabName;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-selected', String(active));
+  });
+
+  const panel = document.getElementById('enlargedTabContent');
+  const skill = state.activeSkill;
+  if (!skill) return;
+
+  if (tabName === 'desc') {
+    panel.textContent = skill.fullDesc || '';
+  } else if (tabName === 'guide') {
+    const gText = skill.guideText || '';
+    const gUrl = skill.guideUrl || '';
+    if (!gText && !gUrl) {
+      panel.innerHTML = `<span style="color:var(--text-muted); font-style:italic;">${esc(t('guide_coming'))}</span>`;
+      return;
+    }
+    let mediaHtml = '';
+    if (gUrl) {
+      if (gUrl.includes('youtube.com') || gUrl.includes('youtu.be')) {
+        const vidId = (gUrl.split('v=')[1]?.split('&')[0] || gUrl.split('/').pop()).replace(/[^a-zA-Z0-9_-]/g, '');
+        mediaHtml = `<iframe width="100%" height="120" src="https://www.youtube.com/embed/${vidId}" title="Vejledningsvideo" frameborder="0" allowfullscreen></iframe>`;
+      } else if (/\.(jpeg|jpg|gif|png|webp|svg)$/i.test(gUrl)) {
+        mediaHtml = `<img src="${esc(gUrl)}" alt="Vejledningsbillede">`;
+      } else if (/^https?:\/\//i.test(gUrl)) {
+        mediaHtml = `<div style="margin-top:6px;"><a href="${esc(gUrl)}" target="_blank" rel="noopener" style="color:var(--accent-primary); font-weight:700;">🔗 Åbn vejledning</a></div>`;
+      }
+    }
+    panel.innerHTML = `<div>${esc(gText)}</div>${mediaHtml}`;
+  } else if (tabName === 'info') {
+    panel.innerHTML = skill.infoText
+      ? esc(skill.infoText)
+      : `<span style="color:var(--text-muted); font-style:italic;">${esc(t('info_coming'))}</span>`;
+  } else if (tabName === 'proof') {
+    const proofMap = state.activeSkillProofMap || state.userProofPaths;
+    const rawPath = proofMap[skill.id];
+    if (!rawPath) {
+      panel.innerHTML = `<span style="color:var(--text-muted); font-style:italic;">${esc(t('proof_empty'))}</span>`;
+      return;
+    }
+    panel.textContent = '...';
+    const url = await resolveProofDisplayUrl(rawPath);
+    if (!url) {
+      panel.innerHTML = `<span style="color:var(--text-muted); font-style:italic;">${esc(t('proof_empty'))}</span>`;
+      return;
+    }
+    panel.innerHTML = `<img src="${esc(url)}" alt="Dokumentation" style="max-height:110px; cursor:pointer;">`;
+    panel.querySelector('img')?.addEventListener('click', () => window.open(url, '_blank', 'noopener'));
+  } else if (tabName === 'feedback') {
+    await renderFeedbackTab(panel, skill);
+  }
+}
+
+async function renderFeedbackTab(panel, skill) {
+  if (!state.user || !supabaseClient) {
+    panel.innerHTML = `<p style="color:var(--text-muted); font-style:italic; margin:6px 0;">${esc(t('fb_login_required'))}</p>`;
+    return;
+  }
+
+  panel.textContent = 'Indlæser...';
+  const existing = await fetchUserFeedbackForSkill(
+    state.user.id,
+    skill.id,
+    skill.lang || state.lang,
+    skill.version || 1
+  );
+
+  feedbackDraft = {
+    scope_fit: existing?.scope_fit || 'just_right',
+    difficulty_score: existing?.difficulty_score || 3,
+    understood_example: existing?.understood_example || 3,
+    understood_why: existing?.understood_why || 4,
+    knows_how_to_use: existing?.knows_how_to_use || 4,
+    comment: existing?.comment || ''
+  };
+
+  const makePills = (field, options) => {
+    const row = document.createElement('div');
+    row.className = 'fb-pill-row';
+    options.forEach(([val, lbl]) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'fb-pill-btn';
+      b.textContent = lbl;
+      b.setAttribute('aria-pressed', String(feedbackDraft[field] === val));
+      b.addEventListener('click', () => {
+        feedbackDraft[field] = val;
+        row.querySelectorAll('.fb-pill-btn').forEach((x) => x.setAttribute('aria-pressed', 'false'));
+        b.setAttribute('aria-pressed', 'true');
+      });
+      row.appendChild(b);
+    });
+    return row;
+  };
+
+  panel.innerHTML = '';
+  const form = document.createElement('form');
+  form.className = 'feedback-form';
+
+  const addBlock = (labelKey, el) => {
+    const div = document.createElement('div');
+    const lbl = document.createElement('strong');
+    lbl.textContent = t(labelKey);
+    div.appendChild(lbl);
+    div.appendChild(el);
+    form.appendChild(div);
+  };
+
+  addBlock('fb_scope_label', makePills('scope_fit', [
+    ['too_small', t('fb_scope_small')],
+    ['just_right', t('fb_scope_right')],
+    ['too_big', t('fb_scope_big')]
+  ]));
+  addBlock('fb_difficulty_label', makePills('difficulty_score', [[1, '1'], [2, '2'], [3, '3'], [4, '4'], [5, '5']]));
+  addBlock('fb_example_label', makePills('understood_example', [
+    [1, t('fb_example_no')],
+    [2, t('fb_example_part')],
+    [3, t('fb_example_yes')]
+  ]));
+  addBlock('fb_why_label', makePills('understood_why', [[1, '1'], [2, '2'], [3, '3'], [4, '4'], [5, '5']]));
+  addBlock('fb_use_label', makePills('knows_how_to_use', [[1, '1'], [2, '2'], [3, '3'], [4, '4'], [5, '5']]));
+
+  const commentInput = document.createElement('textarea');
+  commentInput.rows = 2;
+  commentInput.value = feedbackDraft.comment;
+  commentInput.addEventListener('input', () => { feedbackDraft.comment = commentInput.value; });
+  addBlock('fb_comment_label', commentInput);
+
+  const statusMsg = document.createElement('div');
+  statusMsg.style.cssText = 'font-weight:700; color:var(--active-achieved);';
+
+  const submitBtn = document.createElement('button');
+  submitBtn.type = 'submit';
+  submitBtn.className = 'btn btn-sm';
+  submitBtn.textContent = t('fb_submit');
+
+  form.appendChild(submitBtn);
+  form.appendChild(statusMsg);
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    submitBtn.disabled = true;
+    try {
+      await saveSkillFeedback({
+        user_id: state.user.id,
+        skill_id: skill.id,
+        lang: skill.lang || state.lang,
+        skill_version: skill.version || 1,
+        ...feedbackDraft,
+        updated_at: new Date().toISOString()
+      });
+      statusMsg.textContent = t('fb_saved');
+    } catch (err) {
+      statusMsg.textContent = `Fejl: ${err.message}`;
+    } finally {
+      submitBtn.disabled = false;
+    }
+  });
+
+  panel.appendChild(form);
+}
+
+async function updateMentorBox(skill, isReadOnly, showBox) {
+  const box = document.getElementById('mentorBox');
+  const select = document.getElementById('mentorSelect');
+  const msg = document.getElementById('mentorStatusMsg');
+  msg.textContent = '';
+
+  if (isReadOnly || !showBox || !state.user || !supabaseClient) {
+    box.style.display = 'none';
+    return;
+  }
+
+  box.style.display = 'flex';
+  const activeClass = state.enrolledClasses.find((c) => c.id === state.selectedViewFilter);
+  const [mentors, existingMentorId] = await Promise.all([
+    fetchEligibleMentors(skill.id, activeClass?.id || null),
+    fetchExistingMentorForSkill(state.user.id, skill.id)
+  ]);
+
+  select.innerHTML = '';
+  const noneOpt = document.createElement('option');
+  noneOpt.value = '';
+  noneOpt.textContent = mentors.length === 0 ? t('mentor_no_candidates') : t('mentor_none');
+  select.appendChild(noneOpt);
+
+  mentors.forEach((m) => {
+    const opt = document.createElement('option');
+    opt.value = m.user_id;
+    opt.textContent = m.full_name;
+    if (m.user_id === existingMentorId) opt.selected = true;
+    select.appendChild(opt);
+  });
+}
+
+async function handleSaveMentor() {
+  if (!state.activeSkill || !state.user) return;
+  const mentorId = document.getElementById('mentorSelect').value;
+  const activeClass = state.enrolledClasses.find((c) => c.id === state.selectedViewFilter);
+  const msg = document.getElementById('mentorStatusMsg');
+
+  try {
+    await saveSkillMentorship(state.user.id, state.activeSkill.id, mentorId, activeClass?.id || null);
+    msg.textContent = mentorId ? t('mentor_saved') : '';
+    state.mentorPointsEarned = await fetchMyMentorPoints(state.user.id);
+    callbacks.onStateChanged();
+  } catch (err) {
+    msg.textContent = `Fejl: ${err.message}`;
+  }
+}
+
+async function updateProofUIInModal(skillId, isReadOnly, proofMap) {
+  const rawPath = proofMap ? proofMap[skillId] : null;
+  const previewContainer = document.getElementById('proofPreviewContainer');
+  const previewImg = document.getElementById('proofPreviewImg');
+  const uploadLabel = document.getElementById('proofUploadLabel');
+  const removeBtn = document.getElementById('btnRemoveProof');
+  const uploadBox = document.getElementById('proofUploadBox');
+
+  if (rawPath) {
+    const url = await resolveProofDisplayUrl(rawPath);
+    if (url) {
+      previewImg.src = url;
+      previewContainer.style.display = 'block';
+      removeBtn.style.display = isReadOnly ? 'none' : 'inline-flex';
+    } else {
+      previewContainer.style.display = 'none';
+    }
+  } else {
+    previewContainer.style.display = 'none';
+  }
+
+  uploadLabel.style.display = isReadOnly ? 'none' : 'inline-flex';
+  uploadBox.style.display = isReadOnly && !rawPath ? 'none' : 'flex';
+}
+
+async function handleProofImageSelect(event) {
+  const file = event.target.files?.[0];
+  if (!file || !state.activeSkill) return;
+
+  const txtEl = document.getElementById('proofUploadText');
+  txtEl.textContent = t('uploading_proof');
+
+  try {
+    const skillId = state.activeSkill.id;
+    const jpegBlob = await compressImageToBlob(file, 1000, 0.8);
+
+    if (state.user && supabaseClient) {
+      const storagePath = await uploadProofImage(state.user.id, skillId, jpegBlob);
+      state.userProofPaths[skillId] = storagePath;
+      if (!state.userProgress[skillId]) state.userProgress[skillId] = 'in_progress';
+      await saveUserSkillState(state.user.id, skillId, state.userProgress[skillId], storagePath);
+    } else {
+      const dataUrl = await new Promise((res) => {
+        const r = new FileReader();
+        r.onload = () => res(r.result);
+        r.readAsDataURL(jpegBlob);
+      });
+      state.userProofPaths[skillId] = dataUrl;
+      if (!state.userProgress[skillId]) state.userProgress[skillId] = 'in_progress';
+      localStorage.setItem('ms_local_progress', JSON.stringify(state.userProgress));
+      localStorage.setItem('ms_local_proofs', JSON.stringify(state.userProofPaths));
+    }
+
+    await updateProofUIInModal(skillId, false, state.userProofPaths);
+    if (state.activeSkillTab === 'proof') switchSkillTab('proof');
+    callbacks.onStateChanged();
+  } catch (err) {
+    alert(`Kunne ikke uploade billede: ${err.message}`);
+  } finally {
+    txtEl.textContent = t('upload_proof');
+    event.target.value = '';
+  }
+}
+
+async function removeSkillProofImage() {
+  if (!state.activeSkill || state.activeSkillReadOnly) return;
+  const skillId = state.activeSkill.id;
+  const oldPath = state.userProofPaths[skillId];
+  delete state.userProofPaths[skillId];
+
+  try {
+    if (state.user && supabaseClient) {
+      await deleteProofImage(oldPath);
+      await saveUserSkillState(state.user.id, skillId, state.userProgress[skillId] || null, '');
+    } else {
+      localStorage.setItem('ms_local_proofs', JSON.stringify(state.userProofPaths));
+    }
+    await updateProofUIInModal(skillId, false, state.userProofPaths);
+    if (state.activeSkillTab === 'proof') switchSkillTab('proof');
+    callbacks.onStateChanged();
+  } catch (err) {
+    alert(`Kunne ikke fjerne billede: ${err.message}`);
+  }
+}
+
+async function handlePrimaryCompleteClick(event) {
+  if (!state.activeSkill) return;
+  const s = state.activeSkill;
+  if (isSkillLockedByTeacherValidation(s, isSkillAchieved(state.userProgress, s.id))) return;
+  const target = doesCurrentContextRequireValidation(s.cat) ? 'pending' : 'achieved';
+  await setSkillState(target, event);
+}
+
+async function setSkillState(targetStatus, event) {
+  if (!state.activeSkill) return;
+  const s = state.activeSkill;
+  if (isSkillLockedByTeacherValidation(s, isSkillAchieved(state.userProgress, s.id))) return;
+
+  const langSkills = state.allSkills.filter((x) => (x.lang || 'da') === state.lang);
+  const prevGlobalTitle = calculateGlobalTitle(langSkills, state.userProgress);
+  const prevCatTitles = getUnlockedCategoryTitles(s.cat, langSkills, state.userProgress).map((x) => x.title);
+
+  const newStatus = state.userProgress[s.id] === targetStatus ? null : targetStatus;
+  if (newStatus) {
+    state.userProgress[s.id] = newStatus;
+    if (newStatus === 'achieved') {
+      spawnFloatingEmojis(event?.clientX || window.innerWidth / 2, event?.clientY || window.innerHeight / 2);
+    }
+  } else {
+    delete state.userProgress[s.id];
+  }
+
+  try {
+    if (state.user && supabaseClient) {
+      await saveUserSkillState(state.user.id, s.id, newStatus, state.userProofPaths[s.id] || '');
+    } else {
+      localStorage.setItem('ms_local_progress', JSON.stringify(state.userProgress));
+    }
+  } catch (err) {
+    alert(`Kunne ikke gemme status: ${err.message}`);
+  }
+
+  if (newStatus === 'achieved') {
+    const newCatTitles = getUnlockedCategoryTitles(s.cat, langSkills, state.userProgress).map((x) => x.title);
+    const freshlyUnlocked = newCatTitles.filter((x) => !prevCatTitles.includes(x));
+    if (freshlyUnlocked.length > 0) {
+      callbacks.onShowSplash('🎖️', t('splash_new_title'), `${t('splash_rank_up')} ${s.cat}:`, freshlyUnlocked[0]);
+    }
+    const newGlobal = calculateGlobalTitle(langSkills, state.userProgress);
+    if (newGlobal !== prevGlobalTitle && /Troldmand|Wizard|Maker-Guru|Майстер/.test(newGlobal)) {
+      callbacks.onShowSplash('🧙‍♂️', t('splash_wizard'), t('splash_wizard_desc'), newGlobal);
+    }
+  }
+
+  callbacks.onStateChanged();
+  await openSkillEnlargedModal(s, event, false, state.userProgress, state.userProofPaths);
+}
+
+async function teacherVerifySkill(newStatus) {
+  if (!state.activeSkill || !state.inspectedStudent || !state.user) return;
+  const skillId = state.activeSkill.id;
+  const { id: studentId, progress } = state.inspectedStudent;
+
+  try {
+    await teacherSetStudentSkill(studentId, skillId, newStatus, state.user.id);
+    if (newStatus) progress[skillId] = newStatus;
+    else delete progress[skillId];
+    closeEnlargedHexModal();
+    callbacks.onStudentTreeChanged();
+  } catch (err) {
+    alert(`Validering fejlede: ${err.message}`);
+  }
+}
+
+async function handleDeleteOwnCustomSkill() {
+  if (!state.activeSkill || state.activeSkill.isOfficial) return;
+  if (!confirm(`Slet din egen udfordring "${state.activeSkill.shortDesc}"?`)) return;
+
+  try {
+    await deleteSkill(state.activeSkill.id, state.activeSkill.lang);
+    state.allSkills = state.allSkills.filter(
+      (s) => !(s.id === state.activeSkill.id && s.lang === state.activeSkill.lang)
+    );
+    closeEnlargedHexModal();
+    callbacks.onStateChanged();
+  } catch (err) {
+    alert(`Kunne ikke slette: ${err.message}`);
+  }
+}
