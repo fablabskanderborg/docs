@@ -1,7 +1,7 @@
 import { DEFAULT_POINTS, DOMAIN_MAP, MAKER_DEFAULT_DOMAINS } from './config.js';
 import { state, roles } from './state.js';
 import { applyTranslations, loadTranslations, t } from './i18n.js';
-import { esc, refreshIcons, triggerScreenShake } from './utils.js';
+import { compressImageToBlob, esc, refreshIcons, triggerScreenShake } from './utils.js';
 import {
   fetchCatalog,
   fetchEnrolledClasses,
@@ -10,8 +10,10 @@ import {
   fetchUserProgress,
   getSession,
   joinClassByCode,
+  saveProfileAvatar,
   supabaseClient,
-  updateProfilePreferences
+  updateProfilePreferences,
+  uploadUserAvatar
 } from './api.js';
 import { calculateGlobalTitle, isSkillAchieved } from './engine/progression.js';
 import { renderMolecularIntoContainer } from './ui/molecularView.js';
@@ -61,6 +63,31 @@ async function handleLanguageChange(newLang) {
   if (state.user) await updateProfilePreferences(state.user.id, { preferred_language: newLang });
   updateViewFilterOptions();
   renderApp();
+}
+
+// === AVATAR-UPLOAD FRA STAM-BOBLEN ===
+function triggerAvatarUpload() {
+  if (!state.user || !supabaseClient) {
+    alert('Log ind for at uploade dit eget avatarbillede.');
+    return;
+  }
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = 'image/*';
+  input.onchange = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const jpegBlob = await compressImageToBlob(file, 400, 0.85);
+      const path = await uploadUserAvatar(state.user.id, jpegBlob);
+      await saveProfileAvatar(state.user.id, path);
+      state.avatarPath = path;
+      renderApp();
+    } catch (err) {
+      alert(`Kunne ikke uploade avatar: ${err.message}`);
+    }
+  };
+  input.click();
 }
 
 // === VISNINGSTILSTAND (TRÆ vs. WCAG-LISTE & A4-PRINT) ===
@@ -132,7 +159,7 @@ function updateViewFilterOptions() {
   }
 }
 
-function renderApp() {
+async function renderApp() {
   const treeEl = document.getElementById('honeycombGrid');
   const listEl = document.getElementById('accessibleListView');
   const emptyEl = document.getElementById('emptyState');
@@ -168,10 +195,11 @@ function renderApp() {
   } else {
     listEl.style.display = 'none';
     treeEl.style.display = 'flex';
-    renderMolecularIntoContainer(treeEl, available, state.userProgress, {
+    await renderMolecularIntoContainer(treeEl, available, state.userProgress, {
       isReadOnly: false,
       proofMap: state.userProofPaths,
       onOpenSkill: openSkillEnlargedModal,
+      onOpenAvatarUpload: triggerAvatarUpload,
       onRequestRender: renderApp
     });
   }
@@ -195,6 +223,7 @@ async function hydrateLoggedInUser(user) {
 
   state.role = prof?.role || 'student';
   state.userName = prof?.full_name || user.user_metadata?.full_name || user.email?.split('@')[0] || 'Bruger';
+  state.avatarPath = prof?.avatar_url || '';
   if (prof?.theme) applyTheme(prof.theme);
   if (prof?.preferred_language && prof.preferred_language !== state.lang) {
     await loadTranslations(prof.preferred_language);
@@ -228,7 +257,7 @@ async function initData() {
   if (!supabaseClient) {
     state.userProgress = JSON.parse(localStorage.getItem('ms_local_progress') || '{}');
     state.userProofPaths = JSON.parse(localStorage.getItem('ms_local_proofs') || '{}');
-    renderApp();
+    await renderApp();
     return;
   }
 
@@ -240,6 +269,7 @@ async function initData() {
       state.user = null;
       state.role = 'student';
       state.userName = t('guest');
+      state.avatarPath = '';
       state.userClassLabel = t('no_class');
       state.userProgress = JSON.parse(localStorage.getItem('ms_local_progress') || '{}');
       state.userProofPaths = JSON.parse(localStorage.getItem('ms_local_proofs') || '{}');
@@ -257,7 +287,7 @@ async function initData() {
   }
 
   updateViewFilterOptions();
-  renderApp();
+  await renderApp();
 }
 
 async function handleAuthSubmit(e) {
@@ -292,7 +322,7 @@ async function handleAuthSubmit(e) {
       const catalog = await fetchCatalog();
       state.allSkills = catalog.skills;
     }
-    renderApp();
+    await renderApp();
   } catch (err) {
     alert(`Login fejl: ${err.message}`);
   }
@@ -304,6 +334,7 @@ async function handleSignOut() {
   state.user = null;
   state.role = 'student';
   state.userName = t('guest');
+  state.avatarPath = '';
   state.userClassLabel = t('no_class');
   state.enrolledClasses = [];
   state.mentorPointsEarned = 0;
@@ -314,7 +345,7 @@ async function handleSignOut() {
   const catalog = await fetchCatalog();
   state.allSkills = catalog.skills;
   updateViewFilterOptions();
-  renderApp();
+  await renderApp();
 }
 
 // === HOLD-MODAL ===
@@ -349,7 +380,7 @@ async function handleJoinCode(inputId, closeModalId) {
     state.selectedViewFilter = cls.id;
     updateViewFilterOptions();
     renderTeamModal();
-    renderApp();
+    await renderApp();
     alert(`Du er nu tilmeldt: ${cls.name}!`);
   } catch (err) {
     alert(err.message);
@@ -486,7 +517,6 @@ function wireEvents() {
     else closeTutorial();
   });
 
-  // Escape-tast lukker åbne modaler (WCAG 2.1.2)
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
     if (document.getElementById('enlargedHexModal').style.display === 'flex') return closeEnlargedHexModal();
