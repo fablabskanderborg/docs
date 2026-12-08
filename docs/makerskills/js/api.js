@@ -368,15 +368,7 @@ export async function fetchFeedbackSummary() {
   if (error) throw error;
   return data || [];
 }
-export async function uploadUserAvatar(userId, jpegBlob) {
-  const filePath = `${userId}/avatar.jpg`;
-  const { error } = await supabaseClient.storage
-    .from(PROOF_BUCKET)
-    .upload(filePath, jpegBlob, { contentType: 'image/jpeg', upsert: true });
-  if (error) throw error;
-  delete state.signedUrlCache[filePath];
-  return filePath;
-}
+
 
 export async function saveProfileAvatar(userId, avatarPath) {
   const { error } = await supabaseClient
