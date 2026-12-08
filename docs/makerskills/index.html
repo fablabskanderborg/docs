@@ -369,6 +369,56 @@
     </div>
   </div>
 
+  <!-- HOLD-OVERBLIK OVERLAY (Samlet kompetencetræ for hele holdet) -->
+  <div class="student-tree-modal" id="classOverviewModal" role="dialog" aria-modal="true" aria-labelledby="classOverviewTitle">
+    <div class="student-tree-header">
+      <div>
+        <span style="font-size:0.8rem; color:var(--text-muted); text-transform:uppercase;">Hold-overblik</span>
+        <h2 id="classOverviewTitle" style="margin:2px 0 0 0; color:var(--accent-primary); font-size:1.15rem;">Hold</h2>
+        <div id="classOverviewSubtitle" style="font-size:0.8rem; color:var(--text-muted); margin-top:2px;"></div>
+      </div>
+      <div class="class-overview-legend" aria-label="Farveforklaring">
+        <span class="class-legend-item"><span class="class-legend-swatch all"></span> Alle opnået</span>
+        <span class="class-legend-item"><span class="class-legend-swatch partial"></span> Nogen i gang / opnået</span>
+        <span class="class-legend-item"><span class="class-legend-swatch none"></span> Ingen endnu</span>
+        <button type="button" class="btn btn-secondary" id="btnCloseClassOverview">✕ Luk Hold-overblik</button>
+      </div>
+    </div>
+    <div class="student-tree-viewport">
+      <div class="molecular-stage-wrapper" id="classOverviewGrid"></div>
+    </div>
+  </div>
+
+  <!-- MANGLENDE ELEVER MODAL (Ved klik på en udfordring i Hold-overblik) -->
+  <div class="modal" id="classSkillMissingModal" style="z-index:18500;" role="dialog" aria-modal="true" aria-labelledby="classSkillMissingTitle">
+    <div class="modal-box" style="width:520px;">
+      <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px; margin-bottom:8px;">
+        <div>
+          <div id="classSkillMissingMeta" style="font-size:0.78rem; font-weight:700; color:var(--accent-primary); text-transform:uppercase;"></div>
+          <h2 id="classSkillMissingTitle" style="margin:2px 0 0 0; font-size:1.15rem;">Udfordring</h2>
+        </div>
+        <button type="button" class="btn btn-sm btn-secondary" id="btnCloseClassSkillMissing">✕</button>
+      </div>
+      <p id="classSkillMissingDesc" style="font-size:0.86rem; color:var(--text-muted); margin:0 0 14px 0;"></p>
+
+      <div class="admin-section" style="margin-bottom:12px;">
+        <h3 id="classSkillMissingHeading" style="margin-bottom:8px;">Elever der mangler denne udfordring</h3>
+        <div id="classSkillMissingList"></div>
+      </div>
+
+      <details id="classSkillAchievedDetails" style="margin-bottom:14px;">
+        <summary id="classSkillAchievedSummary" style="cursor:pointer; font-weight:700; font-size:0.86rem; color:var(--active-achieved);">
+          Har opnået udfordringen (0)
+        </summary>
+        <div id="classSkillAchievedList" style="margin-top:8px;"></div>
+      </details>
+
+      <div style="text-align:right;">
+        <button type="button" class="btn" id="btnDoneClassSkillMissing" data-i18n="btn_close">Luk</button>
+      </div>
+    </div>
+  </div>
+
   <!-- HOLD-PROMPT MODAL -->
   <div class="modal" id="joinPromptModal" role="dialog" aria-modal="true" aria-labelledby="joinPromptHeading">
     <div class="modal-box" style="border:2px solid var(--accent-primary);">
@@ -489,7 +539,7 @@
             <div id="adminClassList"></div>
 
             <div id="adminStudentProgressView" style="display:none; margin-top:14px; background:var(--card-bg); padding:14px; border-radius:8px; border:2px solid var(--accent-primary);">
-              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; gap:8px; flex-wrap:wrap;">
                 <strong id="progressClassTitle" style="color:var(--accent-primary);">Elever på holdet</strong>
                 <button type="button" class="btn btn-sm btn-secondary" id="btnCloseProgressView">✕ Luk elevliste</button>
               </div>
