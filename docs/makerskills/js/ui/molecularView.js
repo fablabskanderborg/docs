@@ -26,7 +26,6 @@ export async function renderMolecularIntoContainer(
   const curExpandedDomains = isReadOnly ? state.studentViewExpandedDomains : state.expandedDomains;
   const curExpandedCats = isReadOnly ? state.studentViewExpandedCategories : state.expandedCategories;
 
-  // Top-bjælke til fold sammen / tip
   const topBar = document.createElement('div');
   topBar.className = 'organic-breadcrumb-bar';
   if (curExpandedDomains.size > 0 || curExpandedCats.size > 0) {
@@ -62,7 +61,7 @@ export async function renderMolecularIntoContainer(
   };
   nodes.push(trunkNode);
 
-  // 2. DE 4 GRUNDGRENE (Software, Maskiner osv.) i en blød bue over avataren
+  // 2. DE 4 GRUNDGRENE i en blød bue over avataren
   const domCount = orderedDomains.length;
   const domArcStart = -148;
   const domArcEnd = -32;
@@ -94,14 +93,11 @@ export async function renderMolecularIntoContainer(
     bonds.push({ source: trunkNode, target: dNode, isActive: dNode.isExpanded });
   });
 
-  // 3. GRENENE (f.eks. Filhåndtering, Vektorgrafik osv.) spredt opad fra hver aktiv grundgren
-  const catNodes = [];
+  // 3. GRENENE spredt opad fra hver aktiv grundgren
   const openDomainNodes = domainNodes.filter((d) => d.isExpanded);
-
-  // Beregn vandret bredde pr. gren først, så åbne grene med Trin 1 + Trin 2 søjler ikke overlapper hinanden
   const skillRadius = 43;
-  const skillColGap = 104;  // Vandret afstand mellem Trin 1-søjle og Trin 2-søjle ved siden af
-  const skillRowGap = 102;  // Lodret afstand mellem udfordringer på samme trin over hinanden
+  const skillColGap = 104;
+  const skillRowGap = 102;
   const branchPadding = 54;
 
   const domainBranchPlans = openDomainNodes.map((dNode) => {
@@ -121,19 +117,16 @@ export async function renderMolecularIntoContainer(
     return { dNode, plans, totalW };
   });
 
-  // Placér grenene oppe over grundgrenene med tilstrækkelig vandret plads til deres Trin 1 / Trin 2 søjler
   const allPlanWidth =
     domainBranchPlans.reduce((acc, dp) => acc + dp.totalW, 0) +
     Math.max(0, domainBranchPlans.length - 1) * 70;
   let cursorX = -allPlanWidth / 2;
   const categoryRowY = -275;
-
   const skillNodeById = {};
 
   domainBranchPlans.forEach(({ dNode, plans }) => {
     plans.forEach((plan, pIdx) => {
       const catCenterX = Math.round(cursorX + plan.footprintW / 2);
-      // Let bue på gren-boblerne ligesom på skitsen
       const arcLift = Math.round(Math.sin(((pIdx + 0.5) / Math.max(1, plans.length)) * Math.PI) * 18);
       const catCenterY = categoryRowY - arcLift;
 
@@ -148,11 +141,8 @@ export async function renderMolecularIntoContainer(
         r: 45
       };
       nodes.push(cNode);
-      catNodes.push(cNode);
       bonds.push({ source: dNode, target: cNode, isActive: plan.isCatOpen });
 
-      // 4. UDFORDRINGER OPAD FRA GRENEN:
-      //    Trin 1 i lodret søjle over hinanden, Trin 2 i lodret søjle lige ved siden af mod højre osv.
       if (plan.isCatOpen && plan.visibleLevels.length > 0) {
         const levelsCount = plan.visibleLevels.length;
         const firstColX = Math.round(catCenterX - ((levelsCount - 1) * skillColGap) / 2);
@@ -175,7 +165,6 @@ export async function renderMolecularIntoContainer(
             nodes.push(sNode);
             skillNodeById[s.id] = sNode;
 
-            // Forbind hver bobbel i søjlen opad til den næste (og den nederste til grenen)
             bonds.push({
               source: prevInCol,
               target: sNode,
@@ -192,7 +181,6 @@ export async function renderMolecularIntoContainer(
     cursorX += 24;
   });
 
-  // Eventuelle undtagelsesforbindelser tegnes som almindelige forbindelser uden rød farve
   state.skillConnections.forEach((conn) => {
     const src = skillNodeById[conn.from_skill_id];
     const trg = skillNodeById[conn.to_skill_id];
@@ -206,12 +194,7 @@ export async function renderMolecularIntoContainer(
     }
   });
 
-  // Beregn samlet lærredsstørrelse ud fra alle placerede bobler
-  let minX = Infinity;
-  let maxX = -Infinity;
-  let minY = Infinity;
-  let maxY = -Infinity;
-
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
   nodes.forEach((n) => {
     const padX = (n.rx || n.r) + 60;
     const padY = (n.ry || n.r) + 60;
@@ -222,10 +205,7 @@ export async function renderMolecularIntoContainer(
   });
 
   if (!Number.isFinite(minX)) {
-    minX = -320;
-    maxX = 320;
-    minY = -300;
-    maxY = 140;
+    minX = -320; maxX = 320; minY = -300; maxY = 140;
   }
 
   const canvasW = Math.max(740, Math.round(maxX - minX));
@@ -238,7 +218,6 @@ export async function renderMolecularIntoContainer(
   canvasEl.style.width = `${canvasW}px`;
   canvasEl.style.height = `${canvasH}px`;
 
-  // SVG-lag til alle forbindelseslinjer
   const svgNS = 'http://www.w3.org/2000/svg';
   const bondsSvg = document.createElementNS(svgNS, 'svg');
   bondsSvg.setAttribute('class', 'molecular-bonds-svg');
@@ -259,7 +238,6 @@ export async function renderMolecularIntoContainer(
   const langSkills = state.allSkills.filter((s) => (s.lang || 'da') === state.lang);
   const avatarUrl = !isReadOnly && state.avatarPath ? await resolveAvatarDisplayUrl(state.avatarPath) : '';
 
-  // Tegn alle bobler
   nodes.forEach((n) => {
     const cx = Math.round(n.x + offsetX);
     const cy = Math.round(n.y + offsetY);
@@ -388,7 +366,6 @@ export async function renderMolecularIntoContainer(
       btn.addEventListener('click', (e) => onOpenSkill(s, e, isReadOnly, progressMap, activeProofs, 'desc'));
       canvasEl.appendChild(btn);
 
-      // Satellitbobler i yderkanten (~1/3 overlap) til Vejledning, Info og Foto
       const satOffset = n.r - 10;
       const satellites = [
         { tab: 'guide', icon: 'book-open', angleDeg: -145, hasContent: !!(s.guideText || s.guideUrl), title: t('tab_guide') },
@@ -414,6 +391,331 @@ export async function renderMolecularIntoContainer(
         });
         canvasEl.appendChild(satBtn);
       });
+    }
+  });
+
+  container.appendChild(canvasEl);
+}
+
+/* ============================================================================
+   HOLD-OVERBLIK (MOLEKYLÆR VISNING)
+   ============================================================================ */
+export function renderClassMolecularIntoContainer(
+  container,
+  skillsList,
+  classStats,
+  { className, expandedDomains, expandedCategories, onSelectSkill, onRequestRender }
+) {
+  container.innerHTML = '';
+  const totalStudents = classStats.totalStudents || 0;
+  const activeDomains = [...new Set(skillsList.map((s) => DOMAIN_MAP[s.cat] || '💻 Software'))];
+  const orderedDomains = DOMAIN_ORDER.filter((d) => activeDomains.includes(d));
+  activeDomains.forEach((d) => {
+    if (!orderedDomains.includes(d)) orderedDomains.push(d);
+  });
+
+  if (orderedDomains.length === 1) expandedDomains.add(orderedDomains[0]);
+
+  const topBar = document.createElement('div');
+  topBar.className = 'organic-breadcrumb-bar';
+  if (expandedDomains.size > 0 || expandedCategories.size > 0) {
+    const collapseBtn = document.createElement('button');
+    collapseBtn.type = 'button';
+    collapseBtn.className = 'btn btn-sm btn-secondary';
+    collapseBtn.textContent = t('collapse_all_bubbles');
+    collapseBtn.addEventListener('click', () => {
+      expandedDomains.clear();
+      expandedCategories.clear();
+      onRequestRender();
+    });
+    topBar.appendChild(collapseBtn);
+  } else {
+    const hint = document.createElement('span');
+    hint.style.cssText = 'font-size:0.86rem; color:var(--text-muted); font-style:italic;';
+    hint.textContent = '🫧 Klik på et område og en gren for at se holdets fremgang';
+    topBar.appendChild(hint);
+  }
+  container.appendChild(topBar);
+
+  const nodes = [];
+  const bonds = [];
+
+  const trunkNode = { id: 'CLASS_TRUNK', type: 'trunk', x: 0, y: 0, rx: 92, ry: 50 };
+  nodes.push(trunkNode);
+
+  const domCount = orderedDomains.length;
+  const domArcStart = -148;
+  const domArcEnd = -32;
+  const domRadiusX = Math.max(210, domCount * 62);
+  const domRadiusY = 148;
+
+  const domainNodes = [];
+  orderedDomains.forEach((domainName, idx) => {
+    const domSkills = skillsList.filter((s) => (DOMAIN_MAP[s.cat] || '💻 Software') === domainName);
+    if (domSkills.length === 0) return;
+
+    const frac = domCount === 1 ? 0.5 : idx / (domCount - 1);
+    const angleDeg = domArcStart + frac * (domArcEnd - domArcStart);
+    const rad = (angleDeg * Math.PI) / 180;
+
+    const dNode = {
+      id: `CDOM_${domainName}`,
+      type: 'domain',
+      domainName,
+      skills: domSkills,
+      isExpanded: expandedDomains.has(domainName),
+      x: Math.round(Math.cos(rad) * domRadiusX),
+      y: Math.round(Math.sin(rad) * domRadiusY),
+      r: 50
+    };
+    nodes.push(dNode);
+    domainNodes.push(dNode);
+    bonds.push({ source: trunkNode, target: dNode, isActive: dNode.isExpanded });
+  });
+
+  const openDomainNodes = domainNodes.filter((d) => d.isExpanded);
+  const skillRadius = 45;
+  const skillColGap = 108;
+  const skillRowGap = 104;
+  const branchPadding = 54;
+
+  const domainBranchPlans = openDomainNodes.map((dNode) => {
+    const cats = sortCategoriesConsistently([...new Set(dNode.skills.map((s) => s.cat))]);
+    const plans = cats.map((catName) => {
+      const catSkills = dNode.skills.filter((s) => s.cat === catName).sort((a, b) => a.level - b.level);
+      const isCatOpen = expandedCategories.has(catName);
+      const uniqueLevels = [...new Set(catSkills.map((s) => parseInt(s.level, 10) || 1))].sort((a, b) => a - b);
+      const numCols = Math.max(1, uniqueLevels.length);
+      const footprintW = isCatOpen ? Math.max(124, numCols * skillColGap) : 112;
+      return { catName, catSkills, isCatOpen, uniqueLevels, footprintW };
+    });
+    const totalW = plans.reduce((acc, p) => acc + p.footprintW, 0) + Math.max(0, plans.length - 1) * branchPadding;
+    return { dNode, plans, totalW };
+  });
+
+  const allPlanWidth =
+    domainBranchPlans.reduce((acc, dp) => acc + dp.totalW, 0) +
+    Math.max(0, domainBranchPlans.length - 1) * 70;
+  let cursorX = -allPlanWidth / 2;
+  const categoryRowY = -275;
+
+  domainBranchPlans.forEach(({ dNode, plans }) => {
+    plans.forEach((plan, pIdx) => {
+      const catCenterX = Math.round(cursorX + plan.footprintW / 2);
+      const arcLift = Math.round(Math.sin(((pIdx + 0.5) / Math.max(1, plans.length)) * Math.PI) * 18);
+      const catCenterY = categoryRowY - arcLift;
+
+      const cNode = {
+        id: `CCAT_${plan.catName}`,
+        type: 'category',
+        catName: plan.catName,
+        skills: plan.catSkills,
+        isExpanded: plan.isCatOpen,
+        x: catCenterX,
+        y: catCenterY,
+        r: 46
+      };
+      nodes.push(cNode);
+      bonds.push({ source: dNode, target: cNode, isActive: plan.isCatOpen });
+
+      if (plan.isCatOpen) {
+        const levelsCount = plan.uniqueLevels.length;
+        const firstColX = Math.round(catCenterX - ((levelsCount - 1) * skillColGap) / 2);
+        const baseSkillY = catCenterY - 118;
+
+        plan.uniqueLevels.forEach((lvl, colIdx) => {
+          const lvlSkills = plan.catSkills.filter((s) => (parseInt(s.level, 10) || 1) === lvl);
+          const colX = firstColX + colIdx * skillColGap;
+          let prevInCol = cNode;
+
+          lvlSkills.forEach((s, rowIdx) => {
+            const stat = classStats.bySkill[s.id];
+            const achievedCount = stat?.achieved.length || 0;
+            const sNode = {
+              id: `CSKILL_${s.id}`,
+              type: 'skill',
+              skill: s,
+              stat,
+              x: colX,
+              y: baseSkillY - rowIdx * skillRowGap,
+              r: skillRadius
+            };
+            nodes.push(sNode);
+            bonds.push({
+              source: prevInCol,
+              target: sNode,
+              isActive: true,
+              isAchieved: totalStudents > 0 && achievedCount === totalStudents
+            });
+            prevInCol = sNode;
+          });
+        });
+      }
+
+      cursorX += plan.footprintW + branchPadding;
+    });
+    cursorX += 24;
+  });
+
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  nodes.forEach((n) => {
+    const padX = (n.rx || n.r) + 60;
+    const padY = (n.ry || n.r) + 60;
+    if (n.x - padX < minX) minX = n.x - padX;
+    if (n.x + padX > maxX) maxX = n.x + padX;
+    if (n.y - padY < minY) minY = n.y - padY;
+    if (n.y + padY > maxY) maxY = n.y + padY;
+  });
+  if (!Number.isFinite(minX)) {
+    minX = -320; maxX = 320; minY = -300; maxY = 140;
+  }
+
+  const canvasW = Math.max(740, Math.round(maxX - minX));
+  const canvasH = Math.max(520, Math.round(maxY - minY));
+  const offsetX = -minX;
+  const offsetY = -minY;
+
+  const canvasEl = document.createElement('div');
+  canvasEl.className = 'molecular-canvas';
+  canvasEl.style.width = `${canvasW}px`;
+  canvasEl.style.height = `${canvasH}px`;
+
+  const svgNS = 'http://www.w3.org/2000/svg';
+  const bondsSvg = document.createElementNS(svgNS, 'svg');
+  bondsSvg.setAttribute('class', 'molecular-bonds-svg');
+  bondsSvg.setAttribute('aria-hidden', 'true');
+  bondsSvg.setAttribute('viewBox', `0 0 ${canvasW} ${canvasH}`);
+
+  bonds.forEach((b) => {
+    const line = document.createElementNS(svgNS, 'line');
+    line.setAttribute('x1', Math.round(b.source.x + offsetX));
+    line.setAttribute('y1', Math.round(b.source.y + offsetY));
+    line.setAttribute('x2', Math.round(b.target.x + offsetX));
+    line.setAttribute('y2', Math.round(b.target.y + offsetY));
+    line.setAttribute('class', `mol-bond-line ${b.isAchieved ? 'achieved-bond' : b.isActive ? 'active-bond' : ''}`);
+    bondsSvg.appendChild(line);
+  });
+  canvasEl.appendChild(bondsSvg);
+
+  nodes.forEach((n) => {
+    const cx = Math.round(n.x + offsetX);
+    const cy = Math.round(n.y + offsetY);
+
+    if (n.type === 'trunk') {
+      const w = n.rx * 2;
+      const h = n.ry * 2;
+      const el = document.createElement('div');
+      el.className = 'mol-node trunk-node';
+      el.style.cssText = `width:${w}px; height:${h}px; left:${cx}px; top:${cy}px; border-radius:999px; cursor:default;`;
+      el.innerHTML = `
+        <svg class="circle-svg" viewBox="0 0 180 100" aria-hidden="true">
+          <ellipse class="circle-outer-ring" cx="90" cy="50" rx="86" ry="46" />
+          <ellipse class="circle-inner-ring" cx="90" cy="50" rx="80" ry="40" />
+        </svg>
+        <div class="circle-content">
+          <div style="font-size:0.86rem; font-weight:800; color:var(--accent-primary);">👥 ${esc(className)}</div>
+          <div class="circle-level">${totalStudents} elever</div>
+        </div>
+      `;
+      canvasEl.appendChild(el);
+      return;
+    }
+
+    const diameter = n.r * 2;
+
+    if (n.type === 'domain') {
+      const allDomDone =
+        totalStudents > 0 &&
+        n.skills.every((s) => (classStats.bySkill[s.id]?.achieved.length || 0) === totalStudents);
+      const cleanTitle = n.domainName.replace(/^[^\w\sА-Яа-яÆØÅæøå]+\s*/, '');
+      const domIcon = DOMAIN_ICONS[n.domainName] || 'circle-dot';
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `mol-node domain-node ${n.isExpanded ? 'active-domain' : ''} ${allDomDone ? 'achieved' : ''}`;
+      btn.style.cssText = `width:${diameter}px; height:${diameter}px; left:${cx}px; top:${cy}px;`;
+      btn.innerHTML = `
+        <svg class="circle-svg" viewBox="0 0 100 100" aria-hidden="true">
+          <circle class="circle-outer-ring" cx="50" cy="50" r="46" />
+          <circle class="circle-inner-ring" cx="50" cy="50" r="40" />
+        </svg>
+        <div class="circle-content">
+          <i data-lucide="${esc(domIcon)}" aria-hidden="true" style="width:19px; height:19px; color:var(--accent-primary);"></i>
+          <div class="circle-text" style="font-size:0.76rem; font-weight:800;">${esc(cleanTitle)}</div>
+        </div>
+      `;
+      btn.addEventListener('click', () => {
+        if (expandedDomains.has(n.domainName)) {
+          expandedDomains.delete(n.domainName);
+          n.skills.forEach((s) => expandedCategories.delete(s.cat));
+        } else {
+          expandedDomains.add(n.domainName);
+        }
+        onRequestRender();
+      });
+      canvasEl.appendChild(btn);
+      return;
+    }
+
+    if (n.type === 'category') {
+      const doneSkills = n.skills.filter(
+        (s) => totalStudents > 0 && (classStats.bySkill[s.id]?.achieved.length || 0) === totalStudents
+      ).length;
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `mol-node category-node ${n.isExpanded ? 'active-cat' : ''} ${doneSkills === n.skills.length && n.skills.length > 0 ? 'achieved' : ''}`;
+      btn.style.cssText = `width:${diameter}px; height:${diameter}px; left:${cx}px; top:${cy}px;`;
+      btn.innerHTML = `
+        <svg class="circle-svg" viewBox="0 0 100 100" aria-hidden="true">
+          <circle class="circle-outer-ring" cx="50" cy="50" r="46" />
+          <circle class="circle-inner-ring" cx="50" cy="50" r="40" />
+        </svg>
+        <div class="circle-content">
+          <div class="circle-text" style="font-size:0.75rem; font-weight:800;">${esc(n.catName)}</div>
+          <div class="circle-level">Alle: ${doneSkills}/${n.skills.length}</div>
+        </div>
+      `;
+      btn.addEventListener('click', () => {
+        if (expandedCategories.has(n.catName)) expandedCategories.delete(n.catName);
+        else expandedCategories.add(n.catName);
+        onRequestRender();
+      });
+      canvasEl.appendChild(btn);
+      return;
+    }
+
+    if (n.type === 'skill') {
+      const s = n.skill;
+      const achievedCount = n.stat?.achieved.length || 0;
+      const activeOthersCount = (n.stat?.pending.length || 0) + (n.stat?.inProgress.length || 0);
+      const allDone = totalStudents > 0 && achievedCount === totalStudents;
+      const someActive = !allDone && (achievedCount > 0 || activeOthersCount > 0);
+
+      let stateClass = '';
+      if (allDone) stateClass = 'class-all';
+      else if (someActive) stateClass = 'class-partial';
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `mol-node skill-node ${stateClass}`;
+      btn.style.cssText = `width:${diameter}px; height:${diameter}px; left:${cx}px; top:${cy}px;`;
+      btn.setAttribute(
+        'aria-label',
+        `${s.shortDesc}: ${achievedCount} af ${totalStudents} elever har opnået udfordringen.`
+      );
+      btn.innerHTML = `
+        <svg class="circle-svg" viewBox="0 0 100 100" aria-hidden="true">
+          <circle class="circle-outer-ring" cx="50" cy="50" r="46" />
+          <circle class="circle-inner-ring" cx="50" cy="50" r="40" />
+        </svg>
+        <div class="circle-content">
+          <div class="circle-text">${esc(s.shortDesc)}</div>
+          <div class="mol-class-counter">${achievedCount}/${totalStudents}</div>
+        </div>
+      `;
+      btn.addEventListener('click', () => onSelectSkill(s));
+      canvasEl.appendChild(btn);
     }
   });
 
