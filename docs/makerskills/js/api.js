@@ -332,3 +332,41 @@ export async function fetchFeedbackSummary() {
   if (error) throw error;
   return data || [];
 }
+export async function uploadUserAvatar(userId, jpegBlob) {
+  const filePath = `${userId}/avatar.jpg`;
+  const { error } = await supabaseClient.storage
+    .from(PROOF_BUCKET)
+    .upload(filePath, jpegBlob, { contentType: 'image/jpeg', upsert: true });
+  if (error) throw error;
+  delete state.signedUrlCache[filePath];
+  return filePath;
+}
+
+export async function saveProfileAvatar(userId, avatarPath) {
+  const { error } = await supabaseClient
+    .from('profiles')
+    .update({ avatar_url: avatarPath })
+    .eq('id', userId);
+  if (error) throw error;
+}
+
+export async function awardFeedbackMentorPoint(userId, skillId, lang, version = 1) {
+  const { data: existing } = await supabaseClient
+    .from('skill_feedback')
+    .select('id')
+    .match({ user_id: userId, skill_id: skillId, lang, skill_version: version })
+    .maybeSingle();
+
+  const isFirstTimeForSkill = !existing;
+  if (!isFirstTimeForSkill) return false;
+
+  const { error } = await supabaseClient.from('skill_mentorships').insert({
+    skill_id: skillId,
+    mentor_id: userId,
+    learner_id: userId,
+    class_id: null,
+    points_awarded: 1
+  });
+  if (error) throw error;
+  return true;
+}
