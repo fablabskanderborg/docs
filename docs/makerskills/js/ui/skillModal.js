@@ -36,6 +36,104 @@ import {
 let callbacks = {};
 let feedbackDraft = {};
 
+function createEmptyFeedbackDraft(existing = null) {
+  return {
+    scope_fit: existing?.scope_fit ?? null,
+    difficulty_score: existing?.difficulty_score ?? 0,
+    understood_example: existing?.understood_example ?? null,
+    understood_why: existing?.understood_why ?? 0,
+    knows_how_to_use: existing?.knows_how_to_use ?? 0,
+    comment: existing?.comment || ''
+  };
+}
+
+// 0–5 bobler hvor klik på boble N vælger 1..N (og klik på samme valgte boble sætter til N-1 eller 0)
+function buildBubbleScale0to5(labelText, fieldKey, draftObj) {
+  const wrap = document.createElement('div');
+
+  const header = document.createElement('div');
+  header.className = 'fb-row-header';
+
+  const lbl = document.createElement('strong');
+  lbl.textContent = labelText;
+
+  const valBadge = document.createElement('span');
+  valBadge.style.cssText = 'font-weight:800; color:var(--accent-primary); font-size:0.82rem;';
+
+  const resetBtn = document.createElement('button');
+  resetBtn.type = 'button';
+  resetBtn.className = 'fb-bubble-btn fb-reset-btn';
+  resetBtn.textContent = '0';
+  resetBtn.title = 'Sæt til 0';
+
+  const row = document.createElement('div');
+  row.className = 'fb-bubble-scale';
+
+  const buttons = [];
+  const syncVisuals = () => {
+    const cur = Number(draftObj[fieldKey]) || 0;
+    valBadge.textContent = `${cur} / 5`;
+    resetBtn.classList.toggle('filled', cur === 0);
+    buttons.forEach((btn, idx) => {
+      const bubbleNum = idx + 1;
+      btn.classList.toggle('filled', bubbleNum <= cur);
+      btn.setAttribute('aria-pressed', String(bubbleNum <= cur));
+    });
+  };
+
+  resetBtn.addEventListener('click', () => {
+    draftObj[fieldKey] = 0;
+    syncVisuals();
+  });
+
+  for (let i = 1; i <= 5; i++) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'fb-bubble-btn';
+    btn.textContent = String(i);
+    btn.setAttribute('aria-label', `${labelText}: ${i} af 5`);
+    btn.addEventListener('click', () => {
+      // Klik på boble i fylder 1..i; klik på eksakt nuværende maksimum nulstiller til i-1
+      draftObj[fieldKey] = draftObj[fieldKey] === i ? i - 1 : i;
+      syncVisuals();
+    });
+    buttons.push(btn);
+    row.appendChild(btn);
+  }
+
+  header.append(lbl, resetBtn, valBadge);
+  wrap.append(header, row);
+  syncVisuals();
+  return wrap;
+}
+
+function buildPillRow(labelText, fieldKey, options, draftObj) {
+  const wrap = document.createElement('div');
+  const lbl = document.createElement('strong');
+  lbl.textContent = labelText;
+  wrap.appendChild(lbl);
+
+  const row = document.createElement('div');
+  row.className = 'fb-pill-row';
+
+  options.forEach(([val, text]) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'fb-pill-btn';
+    b.textContent = text;
+    b.setAttribute('aria-pressed', String(draftObj[fieldKey] === val));
+    b.addEventListener('click', () => {
+      draftObj[fieldKey] = draftObj[fieldKey] === val ? null : val;
+      row.querySelectorAll('.fb-pill-btn').forEach((x) => x.setAttribute('aria-pressed', 'false'));
+      if (draftObj[fieldKey] === val) b.setAttribute('aria-pressed', 'true');
+    });
+    row.appendChild(b);
+  });
+
+  wrap.appendChild(row);
+  return wrap;
+}
+
 export function initSkillModal(cbs) {
   callbacks = cbs;
 
@@ -308,6 +406,94 @@ async function switchSkillTab(tabName) {
   }
 }
 
+function buildFeedbackFormElement(skill, existing, onDone) {
+  const draft = createEmptyFeedbackDraft(existing);
+  const form = document.createElement('form');
+  form.className = 'feedback-form';
+
+  form.appendChild(
+    buildPillRow(
+      t('fb_scope_label'),
+      'scope_fit',
+      [
+        ['too_small', t('fb_scope_small')],
+        ['just_right', t('fb_scope_right')],
+        ['too_big', t('fb_scope_big')]
+      ],
+      draft
+    )
+  );
+
+  form.appendChild(buildBubbleScale0to5(t('fb_difficulty_label'), 'difficulty_score', draft));
+
+  form.appendChild(
+    buildPillRow(
+      t('fb_example_label'),
+      'understood_example',
+      [
+        [1, t('fb_example_no')],
+        [2, t('fb_example_part')],
+        [3, t('fb_example_yes')]
+      ],
+      draft
+    )
+  );
+
+  form.appendChild(buildBubbleScale0to5(t('fb_why_label'), 'understood_why', draft));
+  form.appendChild(buildBubbleScale0to5(t('fb_use_label'), 'knows_how_to_use', draft));
+
+  const commentWrap = document.createElement('div');
+  const commentLbl = document.createElement('strong');
+  commentLbl.textContent = t('fb_comment_label');
+  const commentInput = document.createElement('textarea');
+  commentInput.rows = 2;
+  commentInput.value = draft.comment;
+  commentInput.addEventListener('input', () => {
+    draft.comment = commentInput.value;
+  });
+  commentWrap.append(commentLbl, commentInput);
+  form.appendChild(commentWrap);
+
+  const statusMsg = document.createElement('div');
+  statusMsg.style.cssText = 'font-weight:700; color:var(--active-achieved);';
+
+  const submitBtn = document.createElement('button');
+  submitBtn.type = 'submit';
+  submitBtn.className = 'btn btn-sm';
+  submitBtn.textContent = t('fb_submit');
+
+  form.append(submitBtn, statusMsg);
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    submitBtn.disabled = true;
+    try {
+      await saveSkillFeedback({
+        user_id: state.user.id,
+        skill_id: skill.id,
+        lang: skill.lang || state.lang,
+        skill_version: skill.version || 1,
+        scope_fit: draft.scope_fit,
+        difficulty_score: Number(draft.difficulty_score) || 0,
+        understood_example: draft.understood_example,
+        understood_why: Number(draft.understood_why) || 0,
+        knows_how_to_use: Number(draft.knows_how_to_use) || 0,
+        comment: (draft.comment || '').trim(),
+        updated_at: new Date().toISOString()
+      });
+      state.mentorPointsEarned = await fetchMyMentorPoints(state.user.id);
+      callbacks.onStateChanged();
+      if (typeof onDone === 'function') onDone(statusMsg);
+    } catch (err) {
+      statusMsg.textContent = `Fejl: ${err.message}`;
+    } finally {
+      submitBtn.disabled = false;
+    }
+  });
+
+  return form;
+}
+
 async function renderFeedbackTab(panel, skill) {
   if (!state.user || !supabaseClient) {
     panel.innerHTML = `<p style="color:var(--text-muted); font-style:italic; margin:6px 0;">${esc(t('fb_login_required'))}</p>`;
@@ -321,104 +507,16 @@ async function renderFeedbackTab(panel, skill) {
     skill.lang || state.lang,
     skill.version || 1
   );
-
-  feedbackDraft = {
-    scope_fit: existing?.scope_fit || 'just_right',
-    difficulty_score: existing?.difficulty_score || 3,
-    understood_example: existing?.understood_example || 3,
-    understood_why: existing?.understood_why || 4,
-    knows_how_to_use: existing?.knows_how_to_use || 4,
-    comment: existing?.comment || ''
-  };
-
-  const makePills = (field, options) => {
-    const row = document.createElement('div');
-    row.className = 'fb-pill-row';
-    options.forEach(([val, lbl]) => {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.className = 'fb-pill-btn';
-      b.textContent = lbl;
-      b.setAttribute('aria-pressed', String(feedbackDraft[field] === val));
-      b.addEventListener('click', () => {
-        feedbackDraft[field] = val;
-        row.querySelectorAll('.fb-pill-btn').forEach((x) => x.setAttribute('aria-pressed', 'false'));
-        b.setAttribute('aria-pressed', 'true');
-      });
-      row.appendChild(b);
-    });
-    return row;
-  };
+  feedbackDraft = createEmptyFeedbackDraft(existing);
 
   panel.innerHTML = '';
-  const form = document.createElement('form');
-  form.className = 'feedback-form';
-
-  const addBlock = (labelKey, el) => {
-    const div = document.createElement('div');
-    const lbl = document.createElement('strong');
-    lbl.textContent = t(labelKey);
-    div.appendChild(lbl);
-    div.appendChild(el);
-    form.appendChild(div);
-  };
-
-  addBlock('fb_scope_label', makePills('scope_fit', [
-    ['too_small', t('fb_scope_small')],
-    ['just_right', t('fb_scope_right')],
-    ['too_big', t('fb_scope_big')]
-  ]));
-  addBlock('fb_difficulty_label', makePills('difficulty_score', [[1, '1'], [2, '2'], [3, '3'], [4, '4'], [5, '5']]));
-  addBlock('fb_example_label', makePills('understood_example', [
-    [1, t('fb_example_no')],
-    [2, t('fb_example_part')],
-    [3, t('fb_example_yes')]
-  ]));
-  addBlock('fb_why_label', makePills('understood_why', [[1, '1'], [2, '2'], [3, '3'], [4, '4'], [5, '5']]));
-  addBlock('fb_use_label', makePills('knows_how_to_use', [[1, '1'], [2, '2'], [3, '3'], [4, '4'], [5, '5']]));
-
-  const commentInput = document.createElement('textarea');
-  commentInput.rows = 2;
-  commentInput.value = feedbackDraft.comment;
-  commentInput.addEventListener('input', () => { feedbackDraft.comment = commentInput.value; });
-  addBlock('fb_comment_label', commentInput);
-
-  const statusMsg = document.createElement('div');
-  statusMsg.style.cssText = 'font-weight:700; color:var(--active-achieved);';
-
-  const submitBtn = document.createElement('button');
-  submitBtn.type = 'submit';
-  submitBtn.className = 'btn btn-sm';
-  submitBtn.textContent = t('fb_submit');
-
-  form.appendChild(submitBtn);
-  form.appendChild(statusMsg);
-  form.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    submitBtn.disabled = true;
-    try {
-      await saveSkillFeedback({
-        user_id: state.user.id,
-        skill_id: skill.id,
-        lang: skill.lang || state.lang,
-        skill_version: skill.version || 1,
-        ...feedbackDraft,
-        updated_at: new Date().toISOString()
-      });
-      state.mentorPointsEarned = await fetchMyMentorPoints(state.user.id);
-      statusMsg.textContent = `${t('fb_saved')} (+1 Giv det videre-point)`;
-      callbacks.onStateChanged();
-    } catch (err) {
-      statusMsg.textContent = `Fejl: ${err.message}`;
-    } finally {
-      submitBtn.disabled = false;
-    }
+  const form = buildFeedbackFormElement(skill, feedbackDraft, (statusMsg) => {
+    statusMsg.textContent = `${t('fb_saved')} (+1 Giv det videre-point)`;
   });
-
   panel.appendChild(form);
 }
 
-export function openQuickFeedbackPopup(skill) {
+export async function openQuickFeedbackPopup(skill) {
   if (!state.user || !supabaseClient) return;
 
   let modal = document.getElementById('quickFeedbackModal');
@@ -446,72 +544,29 @@ export function openQuickFeedbackPopup(skill) {
     });
   }
 
-  const body = modal.querySelector('#quickFbBody');
-  body.innerHTML = `
-    <form id="quickFbForm" class="feedback-form">
-      <div><strong>${esc(t('fb_scope_label'))}</strong>
-        <select id="qfbScope">
-          <option value="too_small">${esc(t('fb_scope_small'))}</option>
-          <option value="just_right" selected>${esc(t('fb_scope_right'))}</option>
-          <option value="too_big">${esc(t('fb_scope_big'))}</option>
-        </select>
-      </div>
-      <div><strong>${esc(t('fb_difficulty_label'))}</strong>
-        <input type="number" id="qfbDiff" min="1" max="5" value="3">
-      </div>
-      <div><strong>${esc(t('fb_example_label'))}</strong>
-        <select id="qfbExample">
-          <option value="3" selected>${esc(t('fb_example_yes'))}</option>
-          <option value="2">${esc(t('fb_example_part'))}</option>
-          <option value="1">${esc(t('fb_example_no'))}</option>
-        </select>
-      </div>
-      <div><strong>${esc(t('fb_why_label'))}</strong>
-        <input type="number" id="qfbWhy" min="1" max="5" value="4">
-      </div>
-      <div><strong>${esc(t('fb_use_label'))}</strong>
-        <input type="number" id="qfbUse" min="1" max="5" value="4">
-      </div>
-      <div><strong>${esc(t('fb_comment_label'))}</strong>
-        <textarea id="qfbComment" rows="2"></textarea>
-      </div>
-      <div style="display:flex; justify-content:flex-end; gap:8px;">
-        <button type="button" class="btn btn-sm btn-secondary" id="qfbLater">${esc(t('cancel'))}</button>
-        <button type="submit" class="btn btn-sm">${esc(t('fb_submit'))}</button>
-      </div>
-    </form>
-  `;
+  const existing = await fetchUserFeedbackForSkill(
+    state.user.id,
+    skill.id,
+    skill.lang || state.lang,
+    skill.version || 1
+  );
 
-  body.querySelector('#qfbLater').addEventListener('click', () => {
+  const body = modal.querySelector('#quickFbBody');
+  body.innerHTML = '';
+  const form = buildFeedbackFormElement(skill, existing, () => {
     modal.style.display = 'none';
   });
 
-  body.querySelector('#quickFbForm').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    try {
-      await saveSkillFeedback({
-        user_id: state.user.id,
-        skill_id: skill.id,
-        lang: skill.lang || state.lang,
-        skill_version: skill.version || 1,
-        scope_fit: body.querySelector('#qfbScope').value,
-        difficulty_score: Number(body.querySelector('#qfbDiff').value) || 3,
-        understood_example: Number(body.querySelector('#qfbExample').value) || 3,
-        understood_why: Number(body.querySelector('#qfbWhy').value) || 4,
-        knows_how_to_use: Number(body.querySelector('#qfbUse').value) || 4,
-        comment: body.querySelector('#qfbComment').value.trim(),
-        updated_at: new Date().toISOString()
-      });
-
-      state.mentorPointsEarned = await fetchMyMentorPoints(state.user.id);
-      callbacks.onStateChanged();
-    } catch (err) {
-      alert(`Kunne ikke gemme feedback: ${err.message}`);
-    } finally {
-      modal.style.display = 'none';
-    }
+  const cancelBtn = document.createElement('button');
+  cancelBtn.type = 'button';
+  cancelBtn.className = 'btn btn-sm btn-secondary';
+  cancelBtn.textContent = t('cancel');
+  cancelBtn.addEventListener('click', () => {
+    modal.style.display = 'none';
   });
+  form.querySelector('button[type="submit"]').before(cancelBtn);
 
+  body.appendChild(form);
   modal.style.display = 'flex';
 }
 
@@ -702,7 +757,7 @@ async function setSkillState(targetStatus, event) {
   await openSkillEnlargedModal(s, event, false, state.userProgress, state.userProofPaths);
 
   if (newStatus === 'achieved' || newStatus === 'pending') {
-    openQuickFeedbackPopup(s);
+    await openQuickFeedbackPopup(s);
   }
 }
 
