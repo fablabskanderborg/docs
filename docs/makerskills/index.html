@@ -342,6 +342,656 @@
     </div>
   </div>
 
+  <!-- ELEV SKILLTREE & HISTORIK OVERLAY (Lærer/Superuser/Admin) -->
+  <div class="student-tree-modal" id="studentTreeModal" role="dialog" aria-modal="true" aria-labelledby="studentTreeName">
+    <div class="student-tree-header">
+      <div>
+        <span style="font-size:0.8rem; color:var(--text-muted); text-transform:uppercase;" data-i18n="student_view">Elev Oversigt</span>
+        <h2 id="studentTreeName" style="margin:2px 0 0 0; color:var(--accent-primary); font-size:1.15rem;">Elev</h2>
+      </div>
+      <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
+        <div class="view-mode-group" role="group" aria-label="Skift elevvisning">
+          <button type="button" class="view-mode-btn" id="btnStudentViewTree" aria-pressed="true">🌳 Elevtræ</button>
+          <button type="button" class="view-mode-btn" id="btnStudentViewHistory" aria-pressed="false">📅 Historik (<span id="studentTodayCount">0</span> i dag)</button>
+        </div>
+        <button type="button" class="btn btn-sm btn-pending" id="btnApproveAllPending" style="display:none;">
+          ✓ Godkend alle afventende (<span id="pendingApproveCount">0</span>)
+        </button>
+        <div>
+          <span style="font-size:0.8rem; color:var(--text-muted);" data-i18n="student_achieved_title">Opnået titel:</span>
+          <strong id="studentTreeTitle" style="color:var(--accent-primary);">-</strong>
+        </div>
+        <div>
+          <span style="font-size:0.8rem; color:var(--text-muted);" data-i18n="student_goal">Udfordringer:</span>
+          <strong id="studentTreeScore" style="color:var(--active-achieved);">0 / 0</strong>
+        </div>
+        <button type="button" class="btn btn-secondary" id="btnCloseStudentTree" data-i18n="btn_close_student">✕ Luk Elev-visning</button>
+      </div>
+    </div>
+    <div class="student-tree-viewport">
+      <div class="molecular-stage-wrapper" id="studentHoneycombGrid"></div>
+      <div class="history-panel" id="studentHistoryView" style="display:none;"></div>
+    </div>
+  </div>
+
+  <!-- HOLD-OVERBLIK & HISTORIK OVERLAY (Samlet kompetencetræ + I dag / historik for hele holdet) -->
+  <div class="student-tree-modal" id="classOverviewModal" role="dialog" aria-modal="true" aria-labelledby="classOverviewTitle">
+    <div class="student-tree-header">
+      <div>
+        <span style="font-size:0.8rem; color:var(--text-muted); text-transform:uppercase;">Hold-overblik</span>
+        <h2 id="classOverviewTitle" style="margin:2px 0 0 0; color:var(--accent-primary); font-size:1.15rem;">Hold</h2>
+        <div id="classOverviewSubtitle" style="font-size:0.8rem; color:var(--text-muted); margin-top:2px;"></div>
+      </div>
+      <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
+        <div class="view-mode-group" role="group" aria-label="Skift holdvisning">
+          <button type="button" class="view-mode-btn" id="btnClassViewTree" aria-pressed="true">🌳 Holdtræ</button>
+          <button type="button" class="view-mode-btn" id="btnClassViewHistory" aria-pressed="false">📅 I dag &amp; Historik (<span id="classTodayCount">0</span>)</button>
+        </div>
+        <div class="class-overview-legend" id="classOverviewLegend" aria-label="Farveforklaring">
+          <span class="class-legend-item"><span class="class-legend-swatch all"></span> Alle opnået</span>
+          <span class="class-legend-item"><span class="class-legend-swatch partial"></span> Nogen i gang / opnået</span>
+          <span class="class-legend-item"><span class="class-legend-swatch none"></span> Ingen endnu</span>
+        </div>
+        <button type="button" class="btn btn-secondary" id="btnCloseClassOverview">✕ Luk Hold-overblik</button>
+      </div>
+    </div>
+    <div class="student-tree-viewport">
+      <div class="molecular-stage-wrapper" id="classOverviewGrid"></div>
+      <div class="history-panel" id="classHistoryView" style="display:none;"></div>
+    </div>
+  </div>
+
+  <!-- MANGLENDE ELEVER MODAL (Ved klik på en udfordring i Hold-overblik) -->
+  <div class="modal" id="classSkillMissingModal" style="z-index:18500;" role="dialog" aria-modal="true" aria-labelledby="classSkillMissingTitle">
+    <div class="modal-box" style="width:520px;">
+      <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px; margin-bottom:8px;">
+        <div>
+          <div id="classSkillMissingMeta" style="font-size:0.78rem; font-weight:700; color:var(--accent-primary); text-transform:uppercase;"></div>
+          <h2 id="classSkillMissingTitle" style="margin:2px 0 0 0; font-size:1.15rem;">Udfordring</h2>
+        </div>
+        <button type="button" class="btn btn-sm btn-secondary" id="btnCloseClassSkillMissing">✕</button>
+      </div>
+      <p id="classSkillMissingDesc" style="font-size:0.86rem; color:var(--text-muted); margin:0 0 14px 0;"></p>
+
+      <div class="admin-section" style="margin-bottom:12px;">
+        <h3 id="classSkillMissingHeading" style="margin-bottom:8px;">Elever der mangler denne udfordring</h3>
+        <div id="classSkillMissingList"></div>
+      </div>
+
+      <details id="classSkillAchievedDetails" style="margin-bottom:14px;">
+        <summary id="classSkillAchievedSummary" style="cursor:pointer; font-weight:700; font-size:0.86rem; color:var(--active-achieved);">
+          Har opnået udfordringen (0)
+        </summary>
+        <div id="classSkillAchievedList" style="margin-top:8px;"></div>
+      </details>
+
+      <div style="text-align:right;">
+        <button type="button" class="btn" id="btnDoneClassSkillMissing" data-i18n="btn_close">Luk</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- HOLD-PROMPT MODAL -->
+  <div class="modal" id="joinPromptModal" role="dialog" aria-modal="true" aria-labelledby="joinPromptHeading">
+    <div class="modal-box" style="border:2px solid var(--accent-primary);">
+      <h2 id="joinPromptHeading" style="margin-top:0; color:var(--accent-primary);" data-i18n="welcome_title">Velkommen!</h2>
+      <p style="font-size:0.9rem;" data-i18n="welcome_desc"></p>
+      <div style="display:flex; gap:8px; margin:14px 0;">
+        <label for="promptJoinCodeInput" class="sr-only">Holdkode</label>
+        <input type="text" id="promptJoinCodeInput" placeholder="EINDH" maxlength="5" style="text-transform:uppercase; font-weight:800; font-size:1.1rem; letter-spacing:2px; text-align:center; width:145px;">
+        <button type="button" class="btn" id="btnPromptJoin" data-i18n="btn_join_class">Tilmeld Hold</button>
+      </div>
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-top:16px; border-top:1px solid var(--inactive-border); padding-top:12px;">
+        <label style="font-size:0.82rem; color:var(--text-muted); display:flex; align-items:center; gap:6px; cursor:pointer;">
+          <input type="checkbox" id="dontShowJoinPromptAgain"> <span data-i18n="dont_show_again">Vis ikke igen</span>
+        </label>
+        <button type="button" class="btn btn-secondary" id="btnCloseJoinPrompt" data-i18n="btn_continue_guest">Fortsæt</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- AUTH MODAL -->
+  <div class="modal" id="authModal" role="dialog" aria-modal="true" aria-labelledby="authModalTitle">
+    <div class="modal-box">
+      <h2 id="authModalTitle" style="margin-top:0;" data-i18n="login_title">Log ind</h2>
+      <form id="authForm" class="input-group">
+        <div id="nameInputWrapper" style="display:none;">
+          <label for="authName" data-i18n="full_name">Dit fulde navn:</label>
+          <input type="text" id="authName" placeholder="F.eks. Lærke Jensen">
+
+          <label for="authPrefLang" style="display:block; margin-top:8px;" data-i18n="pref_lang">Foretrukket sprog:</label>
+          <select id="authPrefLang">
+            <option value="da">🇩🇰 Dansk</option>
+            <option value="en">🇬🇧 English</option>
+            <option value="uk">🇺🇦 Українська</option>
+          </select>
+
+          <label for="authPrefTheme" style="display:block; margin-top:8px;" data-i18n="choose_theme">Vælg tema:</label>
+          <select id="authPrefTheme">
+            <option value="green-dark" data-i18n="theme_green">Grøn / Sort</option>
+            <option value="blue-dark" data-i18n="theme_blue">Blå / Sort</option>
+            <option value="nordic-light" data-i18n="theme_light">Nordic Light</option>
+          </select>
+        </div>
+
+        <div>
+          <label for="authEmail" data-i18n="email">E-mail:</label>
+          <input type="email" id="authEmail" autocomplete="username" required placeholder="elev@skole.dk">
+        </div>
+        <div>
+          <label for="authPassword" data-i18n="password">Kodeord:</label>
+          <input type="password" id="authPassword" autocomplete="current-password" required placeholder="••••••••">
+        </div>
+
+        <div style="margin-top:8px; display:flex; gap:10px; justify-content:flex-end;">
+          <button type="button" class="btn btn-secondary" id="btnCancelAuth" data-i18n="cancel">Annuller</button>
+          <button type="submit" class="btn" id="authSubmitBtn" data-i18n="btn_login">Log ind</button>
+        </div>
+      </form>
+      <div style="margin-top:14px; text-align:center;">
+        <button type="button" id="authToggleLink" class="btn btn-sm btn-secondary" data-i18n="link_no_account">Har du ikke en bruger? Opret her</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MIT HOLD MODAL -->
+  <div class="modal" id="teamModal" role="dialog" aria-modal="true" aria-labelledby="teamModalHeading">
+    <div class="modal-box">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+        <h2 id="teamModalHeading" style="margin:0;" data-i18n="my_team_header">Mit Hold</h2>
+        <button type="button" class="btn btn-sm btn-secondary" id="btnCloseTeamTop">✕</button>
+      </div>
+      <div class="admin-section">
+        <h3 data-i18n="join_team_sub">Tilmeld dig et hold</h3>
+        <p style="font-size:0.85rem; color:var(--text-muted); margin:0 0 10px 0;" data-i18n="join_code_desc"></p>
+        <div style="display:flex; gap:8px;">
+          <label for="joinCodeInput" class="sr-only">Holdkode</label>
+          <input type="text" id="joinCodeInput" placeholder="EINDH" maxlength="5" style="text-transform:uppercase; font-weight:800; font-size:1.1rem; letter-spacing:2px; text-align:center; width:145px;">
+          <button type="button" class="btn" id="btnJoinClass" data-i18n="btn_join">Tilmeld</button>
+        </div>
+      </div>
+      <div class="admin-section" style="border-bottom:none;">
+        <h3 data-i18n="enrolled_teams_sub">Dine tilmeldte hold</h3>
+        <div id="userClassList"></div>
+      </div>
+      <div style="text-align:right;">
+        <button type="button" class="btn" id="btnCloseTeamBottom" data-i18n="btn_close">Luk</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- HOLD & ADMIN MODAL -->
+  <div class="modal" id="adminModal" role="dialog" aria-modal="true" aria-labelledby="adminModalHeading">
+    <div class="modal-box admin-modal-wide">
+      <div class="admin-sticky-header">
+        <div>
+          <h2 id="adminModalHeading" style="margin:0; font-size:1.2rem;">⚙️ Hold, Elever &amp; Administration</h2>
+          <span id="adminRoleSubtitle" style="font-size:0.82rem; color:var(--text-muted);"></span>
+        </div>
+        <button type="button" class="btn btn-secondary" id="btnCloseAdmin">✕ Luk</button>
+      </div>
+
+      <div class="admin-body-grid">
+        <div>
+          <div class="admin-card">
+            <h3>1. Opret nyt Hold</h3>
+            <div style="display:flex; gap:8px; margin-bottom:10px;">
+              <label for="newClassNameInput" class="sr-only">Holdnavn</label>
+              <input type="text" id="newClassNameInput" placeholder="Holdnavn (f.eks. Makerspace 8.B)">
+              <button type="button" class="btn" id="btnCreateClass" style="white-space:nowrap;">➕ Opret Hold</button>
+            </div>
+            <label style="font-size:0.84rem; display:flex; align-items:center; gap:8px; cursor:pointer;">
+              <input type="checkbox" id="newClassRequireValidation">
+              <span data-i18n="lbl_require_validation">Kræv lærer-validering</span>
+            </label>
+          </div>
+
+          <div class="admin-card">
+            <h3>2. Dine Hold, Grene &amp; Elever</h3>
+            <div id="adminClassList"></div>
+
+            <div id="adminStudentProgressView" style="display:none; margin-top:14px; background:var(--card-bg); padding:14px; border-radius:8px; border:2px solid var(--accent-primary);">
+              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; gap:8px; flex-wrap:wrap;">
+                <strong id="progressClassTitle" style="color:var(--accent-primary);">Elever på holdet</strong>
+                <button type="button" class="btn btn-sm btn-secondary" id="btnCloseProgressView">✕ Luk elevliste</button>
+              </div>
+              <div id="studentProgressList"></div>
+            </div>
+
+            <div id="adminClassCategoriesView" style="display:none; margin-top:14px; background:var(--card-bg); padding:14px; border-radius:8px; border:2px solid var(--accent-primary);">
+              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+                <strong id="classCategoriesTitle" style="color:var(--accent-primary);">Vælg aktive grene</strong>
+                <button type="button" class="btn btn-sm btn-secondary" id="btnCloseClassCats">✕ Luk</button>
+              </div>
+              <div class="toolbar-btns">
+                <button type="button" class="btn btn-sm btn-secondary" id="btnSelectAllClassCats">✓ Vælg alle</button>
+                <button type="button" class="btn btn-sm btn-secondary" id="btnDeselectAllClassCats">✕ Fjern alle</button>
+              </div>
+              <div id="classCategoriesCheckboxes" style="max-height:260px; overflow-y:auto; margin-bottom:12px;"></div>
+              <button type="button" class="btn" id="btnSaveClassCats" style="width:100%;">💾 Gem Hold-Grene</button>
+            </div>
+          </div>
+
+          <div class="admin-card">
+            <h3>3. Bruger- &amp; Superbruger-udfordringer</h3>
+            <p style="font-size:0.82rem; color:var(--text-muted); margin-top:0;">
+              Udfordringer oprettet af superbrugere og deltagere, der har mestret en gren.
+            </p>
+            <div id="adminCustomSkillsList"></div>
+          </div>
+        </div>
+
+        <div>
+          <div class="admin-card" id="adminOnlyEditorCard" style="display:none;">
+            <h3>4. Officielt Kompetencetræ (Kun Admin)</h3>
+            <div class="toolbar-btns">
+              <button type="button" class="btn btn-success" id="btnOpenVisualEditorFromAdmin">🚀 Åbn Visuel Gren-Editor</button>
+            </div>
+            <div style="background:var(--card-bg); padding:10px; border-radius:6px; border:1px solid var(--inactive-border); margin:12px 0;">
+              <label for="csvFileInput" style="font-size:0.82rem; font-weight:700; color:var(--accent-primary); display:block; margin-bottom:6px;">📤 Upload CSV til Supabase:</label>
+              <div style="display:flex; gap:8px;">
+                <input type="file" id="csvFileInput" accept=".csv">
+                <button type="button" class="btn" id="btnUploadCsv" style="white-space:nowrap;">Upload</button>
+              </div>
+            </div>
+            <div class="toolbar-btns">
+              <button type="button" class="btn btn-sm btn-secondary" id="btnExportCsv">📥 Eksporter hele CSV</button>
+              <button type="button" class="btn btn-sm btn-secondary" id="btnExportFeedbackCsv">📊 Eksporter Feedback-oversigt (CSV)</button>
+            </div>
+          </div>
+
+          <div class="admin-card">
+            <h3>5. Generelt Synlige Grene (Lokal visning)</h3>
+            <div class="toolbar-btns">
+              <button type="button" class="btn btn-sm btn-secondary" id="btnShowAllGlobal">✓ Vis alle</button>
+              <button type="button" class="btn btn-sm btn-secondary" id="btnHideAllGlobal">✕ Skjul alle</button>
+            </div>
+            <div id="adminCategoryList" style="max-height:240px; overflow-y:auto;"></div>
+          </div>
+
+          <div class="admin-card" style="margin-bottom:0;">
+            <h3>6. Data &amp; Synkronisering</h3>
+            <div class="toolbar-btns">
+              <button type="button" class="btn btn-secondary" id="btnReloadSupabase">🔄 Hent friske data</button>
+              <button type="button" class="btn btn-danger" id="btnClearCache">🗑️ Ryd Lokal Cache</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- TITLE SPLASH -->
+  <div class="splash-modal" id="titleSplash" role="dialog" aria-modal="true" aria-labelledby="splashHeader">
+    <div class="splash-card">
+      <div style="font-size:3rem; margin-bottom:10px;" id="splashIcon" aria-hidden="true">👑</div>
+      <h2 style="color:var(--active-achieved); margin:0 0 6px 0;" id="splashHeader" data-i18n="splash_new_title">NY TITEL OPNÅET!</h2>
+      <p style="color:var(--text-muted); margin-bottom:18px;" id="splashSub"></p>
+      <div id="splashTitleText" style="font-size:1.35rem; font-weight:800; color:var(--accent-primary); margin-bottom:22px;">-</div>
+      <button type="button" class="btn" id="btnCloseSplash" style="width:100%;" data-i18n="btn_continue">Fortsæt!</button>
+    </div>
+  </div>
+
+  <!-- TUTORIAL -->
+  <div class="tutorial-overlay" id="tutorialOverlay"></div>
+  <div class="tutorial-box" id="tutorialBox" style="display:none;" role="dialog" aria-labelledby="tutTitle">
+    <h4 id="tutTitle">Velkommen!</h4>
+    <p id="tutText"></p>
+    <div class="tutorial-nav">
+      <span id="tutStepCount" style="font-size:0.8rem; color:var(--text-muted);"></span>
+      <div>
+        <button type="button" class="btn btn-sm btn-secondary" id="btnTutSkip" data-i18n="tut_skip">Spring over</button>
+        <button type="button" class="btn btn-sm" id="tutNextBtn" style="margin-left:6px;">Næste ➔</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./js/main.js"></script>
+</body>
+</html><!DOCTYPE html>
+<html lang="da" data-theme="green-dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Maker Skill Tree</title>
+
+  <!-- Modulær CSS (WCAG 2.1 AA + 6-kant + Molekylær + A4-print) -->
+  <link rel="stylesheet" href="./css/tokens.css">
+  <link rel="stylesheet" href="./css/layout.css">
+  <link rel="stylesheet" href="./css/molecular.css">
+  <link rel="stylesheet" href="./css/hex.css">
+  <link rel="stylesheet" href="./css/editor.css">
+  <link rel="stylesheet" href="./css/print.css" media="print">
+
+  <!-- Låste CDN-versioner for høj driftsstabilitet -->
+  <script defer src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.1/dist/umd/supabase.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.6/Sortable.min.js"></script>
+</head>
+<body>
+  <a href="#mainContent" class="skip-link" data-i18n="skip_to_content">Spring til indhold</a>
+
+  <header>
+    <h1 data-i18n="app_title">MAKER SKILL TREE</h1>
+    <nav class="header-btns" aria-label="Hovednavigation">
+      <label for="userLangSelect" class="sr-only" data-i18n="pref_lang">Sprog</label>
+      <select id="userLangSelect" class="lang-select">
+        <option value="da">🇩🇰 Dansk</option>
+        <option value="en">🇬🇧 English</option>
+        <option value="uk">🇺🇦 Українська</option>
+      </select>
+
+      <label for="userViewFilterSelect" class="sr-only">Visningsfilter</label>
+      <select id="userViewFilterSelect" class="view-filter-select">
+        <option value="MAKER_DEFAULT" data-i18n="maker_default">🛠️ Maker Skills (Standard)</option>
+        <option value="ALL" data-i18n="show_all">🌐 Vis Alt (Alle moduler)</option>
+      </select>
+
+      <div class="view-mode-group" role="group" aria-label="Skift visning">
+        <button type="button" class="view-mode-btn" id="btnModeTree" aria-pressed="true" data-i18n="view_tree">🫧 Trævisning</button>
+        <button type="button" class="view-mode-btn" id="btnModeList" aria-pressed="false" data-i18n="view_list">📋 Listevisning</button>
+      </div>
+
+      <button type="button" class="btn btn-secondary" id="printBtn" data-i18n="btn_print">🖨️ Print A4</button>
+      <button type="button" class="btn btn-secondary" id="settingsBtn">🎨 <span data-i18n="btn_theme">Tema</span></button>
+      <button type="button" class="btn btn-secondary" id="guideBtn" data-i18n="btn_guide">❓ Guide</button>
+      <button type="button" class="btn" id="teamBtn" data-i18n="btn_team">👥 Mit Hold</button>
+      <button type="button" class="btn btn-success" id="createCustomBtn" style="display:none;" data-i18n="btn_create_custom">➕ Egen udfordring</button>
+      <button type="button" class="btn btn-warning" id="adminLiveEditBtn" style="display:none;">✏️ <span data-i18n="btn_edit_tree">Rediger Træ</span></button>
+      <button type="button" class="btn" id="adminBtn" style="display:none;" data-i18n="btn_admin">⚙️ Hold &amp; Admin</button>
+      <button type="button" class="btn" id="authBtn" data-i18n="btn_login">🔑 Log ind</button>
+    </nav>
+  </header>
+
+  <main id="mainContent" class="main-container" tabindex="-1">
+    <div class="viewport">
+      <div id="emptyState" class="empty-state" style="display:none;" role="status" aria-live="polite">
+        <i data-lucide="upload-cloud" aria-hidden="true" style="width:48px; height:48px; margin-bottom:14px; color:var(--accent-primary);"></i><br>
+        <strong id="emptyTitle">Indlæser...</strong><br>
+        <span id="emptyDesc">Henter udfordringer fra databasen.</span>
+      </div>
+
+      <div class="molecular-stage-wrapper" id="honeycombGrid"></div>
+      <div class="accessible-list-view" id="accessibleListView" style="display:none;"></div>
+    </div>
+  </main>
+
+  <!-- Papirudgave (skjult på skærm, vises ved Print / PDF) -->
+  <section id="printOnlyContainer" class="print-only-container" aria-hidden="true"></section>
+
+  <footer>
+    <div class="footer-info">
+      <div id="targetUser">
+        <span class="footer-label" data-i18n="lbl_name">Navn:</span>
+        <span class="footer-val" id="footerUserName">Gæst</span>
+      </div>
+      <div>
+        <span class="footer-label" data-i18n="lbl_role">Rolle:</span>
+        <span class="footer-val" id="footerUserRole">Deltager</span>
+      </div>
+      <div>
+        <span class="footer-label" data-i18n="lbl_class">Hold:</span>
+        <span class="footer-val" id="footerUserClass" style="color:var(--accent-primary);">Intet hold</span>
+      </div>
+      <div>
+        <span class="footer-label" data-i18n="lbl_title">Titel:</span>
+        <span class="footer-val" id="footerUserTitle" style="color:var(--accent-primary);">Deltager</span>
+      </div>
+      <div id="targetScore">
+        <span class="footer-label" data-i18n="lbl_score">Opnåede udfordringer:</span>
+        <span class="footer-val" id="footerScore" style="color:var(--active-achieved);">0 / 0</span>
+      </div>
+      <div>
+        <span class="footer-label" data-i18n="lbl_points">Point:</span>
+        <span class="footer-val" id="footerPoints" style="color:var(--in-progress-color);">0 pt</span>
+      </div>
+      <div>
+        <span class="footer-label" data-i18n="lbl_mentor_points">Giv det videre:</span>
+        <span class="footer-val" id="footerMentorPoints" style="color:var(--accent-primary);">🤝 0 pt</span>
+      </div>
+    </div>
+  </footer>
+
+  <!-- FORSTØRRET UDFORDRINGS-MODAL -->
+  <div class="enlarged-hex-modal" id="enlargedHexModal" role="dialog" aria-modal="true" aria-labelledby="enlargedTitle">
+    <div class="enlarged-popup-layout" id="enlargedPopupLayout">
+      <div class="enlarged-popup-wrapper">
+        <div class="enlarged-outer-header">
+          <span id="enlargedMeta">Gren • Trin 1</span>
+          <button type="button" id="enlargedAdminEditBtn" class="btn btn-sm btn-warning" style="display:none;">✏️ Rediger</button>
+          <button type="button" id="enlargedOwnerDeleteBtn" class="btn btn-sm btn-danger" style="display:none;">🗑️ Slet egen</button>
+        </div>
+
+        <div class="enlarged-circle-svg-wrap" id="enlargedHexWrap">
+          <svg class="circle-svg" viewBox="0 0 100 100" aria-hidden="true">
+            <circle class="circle-outer-ring" cx="50" cy="50" r="46" />
+            <circle class="circle-inner-ring" cx="50" cy="50" r="40" />
+          </svg>
+
+          <div class="enlarged-circle-inner-content">
+            <div class="enlarged-icon-wrap" id="enlargedIconWrap" aria-hidden="true">
+              <i data-lucide="box" id="enlargedIcon" style="width:22px; height:22px;"></i>
+            </div>
+            <h2 class="enlarged-title" id="enlargedTitle">Udfordring</h2>
+
+            <div class="skill-tabs" role="tablist">
+              <button type="button" role="tab" class="skill-tab-btn active" id="tabBtnDesc" data-tab="desc" aria-selected="true" data-i18n="tab_desc">Mål</button>
+              <button type="button" role="tab" class="skill-tab-btn" id="tabBtnGuide" data-tab="guide" aria-selected="false" data-i18n="tab_guide">Vejledning</button>
+              <button type="button" role="tab" class="skill-tab-btn" id="tabBtnInfo" data-tab="info" aria-selected="false" data-i18n="tab_info">Info</button>
+              <button type="button" role="tab" class="skill-tab-btn" id="tabBtnProof" data-tab="proof" aria-selected="false">📷 <span data-i18n="tab_proof">Foto</span></button>
+              <button type="button" role="tab" class="skill-tab-btn" id="tabBtnFeedback" data-tab="feedback" aria-selected="false">💬 <span data-i18n="tab_feedback">Feedback</span></button>
+            </div>
+
+            <div class="enlarged-tab-panel" id="enlargedTabContent" role="tabpanel"></div>
+
+            <div class="enlarged-reward" id="enlargedReward" style="display:none;">
+              <span aria-hidden="true">🎖️</span> <span id="enlargedRewardText"></span>
+            </div>
+          </div>
+        </div>
+
+        <div class="enlarged-actions" id="enlargedActionsWrap">
+          <div class="enlarged-connections-box" id="enlargedConnectionsBox"></div>
+
+          <!-- Pay-it-forward (2-sekunders mentor-valg) -->
+          <div class="mentor-box" id="mentorBox" style="display:none;">
+            <label for="mentorSelect" data-i18n="mentor_prompt">🤝 Lærte du dette med hjælp fra en anden? (Valgfri)</label>
+            <div style="display:flex; gap:8px;">
+              <select id="mentorSelect"></select>
+              <button type="button" class="btn btn-sm" id="btnSaveMentor" data-i18n="save">Gem</button>
+            </div>
+            <div id="mentorStatusMsg" style="font-size:0.78rem; color:var(--active-achieved);"></div>
+          </div>
+
+          <div class="proof-upload-box" id="proofUploadBox">
+            <div id="proofPreviewContainer" style="display:none; width:100%; text-align:center;">
+              <img id="proofPreviewImg" class="proof-preview-img" src="" alt="Uploadet dokumentationsbillede">
+              <div style="margin-top:6px; display:flex; justify-content:center; gap:8px;">
+                <button type="button" class="btn btn-sm btn-danger" id="btnRemoveProof">🗑️ <span data-i18n="remove_photo">Fjern billede</span></button>
+              </div>
+            </div>
+            <label id="proofUploadLabel" for="proofFileInput" class="btn btn-sm btn-secondary" style="cursor:pointer;">
+              <i data-lucide="camera" aria-hidden="true" style="width:16px; height:16px;"></i>
+              <span id="proofUploadText" data-i18n="upload_proof">Upload dokumentationsbillede</span>
+              <input type="file" id="proofFileInput" accept="image/*" class="sr-only">
+            </label>
+          </div>
+
+          <div class="locked-validation-notice" id="lockedValidationNotice" data-i18n="locked_by_teacher">
+            🔒 Godkendt af underviser
+          </div>
+
+          <div class="state-buttons-row" id="studentStateButtonsRow">
+            <button type="button" class="btn-state in-progress-btn" id="btnStateInProgress">
+              <i data-lucide="clock" aria-hidden="true" style="width:17px; height:17px;"></i>
+              <span data-i18n="state_in_progress">Kan næsten</span>
+            </button>
+            <button type="button" class="btn-state achieved-btn" id="btnStateAchieved">
+              <i data-lucide="check-circle-2" aria-hidden="true" style="width:17px; height:17px;"></i>
+              <span id="btnStateAchievedText" data-i18n="state_achieved">Kan</span>
+            </button>
+          </div>
+
+          <div class="state-buttons-row" id="teacherVerifyButtonsRow" style="display:none;">
+            <button type="button" class="btn btn-success" style="flex:1;" id="btnTeacherApprove">✓ <span data-i18n="btn_approve_skill">Godkend</span></button>
+            <button type="button" class="btn btn-warning" style="flex:1;" id="btnTeacherReject">⏳ <span data-i18n="btn_reject_skill">Tilbage til øver</span></button>
+            <button type="button" class="btn btn-danger" id="btnTeacherClear" aria-label="Fjern status">🗑️</button>
+          </div>
+
+          <button type="button" class="btn btn-secondary" id="btnCloseEnlarged" style="width:100%;" data-i18n="btn_close">Luk</button>
+        </div>
+      </div>
+
+      <aside class="next-skill-panel" id="nextSkillPanel" style="display:none;" aria-label="Foreslået næste udfordring">
+        <div class="next-skill-label" id="nextSkillHeaderLabel" data-i18n="next_relevant_skill">Næste relevante udfordring</div>
+        <button type="button" class="next-skill-circle" id="nextSkillCircle">
+          <svg class="circle-svg" viewBox="0 0 100 100" aria-hidden="true">
+            <circle class="circle-outer-ring" cx="50" cy="50" r="46" />
+            <circle class="circle-inner-ring" cx="50" cy="50" r="40" />
+          </svg>
+          <div class="circle-content">
+            <i data-lucide="arrow-right-circle" id="nextSkillIcon" class="circle-icon" aria-hidden="true"></i>
+            <div class="circle-text" id="nextSkillShortTitle"></div>
+            <div class="circle-level" id="nextSkillMetaLvl"></div>
+          </div>
+        </button>
+      </aside>
+    </div>
+  </div>
+
+  <!-- OPRET EGEN UDFORDRING MODAL -->
+  <div class="modal" id="customSkillModal" role="dialog" aria-modal="true" aria-labelledby="customModalTitle">
+    <div class="modal-box">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+        <h2 id="customModalTitle" style="margin:0;" data-i18n="custom_modal_title">Opret din egen udfordring</h2>
+        <button type="button" class="btn btn-sm btn-secondary" id="btnCloseCustomModal">✕</button>
+      </div>
+      <p id="customModalDesc" style="font-size:0.86rem; color:var(--text-muted); margin-top:0;"></p>
+      <form id="customSkillForm" class="input-group">
+        <div>
+          <label for="customBranchSelect">Gren:</label>
+          <select id="customBranchSelect" required></select>
+        </div>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+          <div>
+            <label for="customLevelInput">Trin:</label>
+            <input type="number" id="customLevelInput" min="1" max="10" value="5" required>
+          </div>
+          <div>
+            <label for="customPointsInput">Point:</label>
+            <input type="number" id="customPointsInput" min="5" max="100" step="5" value="15" required>
+          </div>
+        </div>
+        <div>
+          <label for="customShortDesc">Kort titel (maks 35 tegn):</label>
+          <input type="text" id="customShortDesc" maxlength="35" required placeholder="F.eks. Flerlags-akryl skilt">
+        </div>
+        <div>
+          <label for="customFullDesc">Beskrivelse af udfordringen (Mål):</label>
+          <textarea id="customFullDesc" rows="3" required placeholder="Hvad skal man kunne fremstille eller demonstrere?"></textarea>
+        </div>
+        <div>
+          <label for="customGuideText">Vejledning / tips (valgfri):</label>
+          <textarea id="customGuideText" rows="2" placeholder="Hvordan kommer man i gang?"></textarea>
+        </div>
+        <div style="display:flex; justify-content:flex-end; gap:10px; margin-top:6px;">
+          <button type="button" class="btn btn-secondary" id="btnCancelCustomModal" data-i18n="cancel">Annuller</button>
+          <button type="submit" class="btn btn-success" data-i18n="save">Gem</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- VISUEL GREN-EDITOR (KUN ADMIN) -->
+  <div class="visual-editor-modal" id="visualEditorModal" role="dialog" aria-modal="true" aria-label="Visuel Udfordrings-Editor">
+    <div class="ve-topbar">
+      <strong style="color:var(--accent-primary);">✏️ Admin Udfordrings-Editor</strong>
+      <select id="veLangSelect" aria-label="Vælg sprog i editor">
+        <option value="da">🇩🇰 Dansk</option>
+        <option value="en">🇬🇧 English</option>
+        <option value="uk">🇺🇦 Українська</option>
+      </select>
+      <select id="veBranchSelect" aria-label="Vælg gren i editor"></select>
+      <button type="button" class="btn btn-sm btn-secondary" id="veAddBranchBtn">➕ Ny gren</button>
+      <button type="button" class="btn btn-sm btn-red-outline" id="veConnectModeBtn">🔗 Tegn rød forbindelse</button>
+      <span class="ve-dirty-badge" id="veDirtyBadge" role="status" aria-live="polite">Ingen ugemte ændringer</span>
+      <div style="margin-left:auto; display:flex; gap:8px; flex-wrap:wrap;">
+        <button type="button" class="btn btn-sm btn-success" id="vePushBtn" disabled>💾 Skub til Supabase (0)</button>
+        <button type="button" class="btn btn-sm btn-secondary" id="veCloseBtn">✕ Luk</button>
+      </div>
+    </div>
+
+    <div class="ve-connect-banner" id="veConnectBanner">
+      <span id="veConnectBannerText"></span>
+      <button type="button" class="btn btn-sm btn-secondary" id="veExitConnectBtn">Afslut tegning</button>
+    </div>
+
+    <div class="ve-workspace">
+      <div class="ve-board-scroll" id="veBoardScroll">
+        <div class="ve-board" id="veBoard">
+          <svg class="ve-svg-overlay" id="veSvgOverlay"></svg>
+        </div>
+      </div>
+      <aside class="ve-inspector" id="veInspector"></aside>
+    </div>
+  </div>
+
+  <!-- INDSTILLINGER, TRÆ-DESIGN & TEMA MODAL -->
+  <div class="modal" id="settingsModal" role="dialog" aria-modal="true" aria-labelledby="settingsHeading">
+    <div class="modal-box" style="width:460px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+        <h2 id="settingsHeading" style="margin:0;" data-i18n="settings_title">Brugerindstillinger &amp; Tema</h2>
+        <button type="button" class="btn btn-sm btn-secondary" id="btnCloseSettings">✕</button>
+      </div>
+
+      <div class="admin-section">
+        <h3>Træ-design (Layout)</h3>
+        <div class="theme-cards" style="grid-template-columns:repeat(2, 1fr);">
+          <button type="button" class="theme-card" data-tree-style="hex" aria-pressed="true">
+            <div style="font-size:1.4rem; margin-bottom:4px;">⬡</div>
+            <span>6-kant (Bikube)</span>
+          </button>
+          <button type="button" class="theme-card" data-tree-style="molecular" aria-pressed="false">
+            <div style="font-size:1.4rem; margin-bottom:4px;">🫧</div>
+            <span>Molekylær</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="admin-section">
+        <h3 data-i18n="choose_theme">Vælg farvetema</h3>
+        <div class="theme-cards">
+          <button type="button" class="theme-card" data-theme-choice="green-dark">
+            <div class="theme-preview-dots"><span class="theme-dot" style="background:#07120e;"></span><span class="theme-dot" style="background:#34d399;"></span></div>
+            <span data-i18n="theme_green">Grøn / Sort</span>
+          </button>
+          <button type="button" class="theme-card" data-theme-choice="blue-dark">
+            <div class="theme-preview-dots"><span class="theme-dot" style="background:#0b1329;"></span><span class="theme-dot" style="background:#38bdf8;"></span></div>
+            <span data-i18n="theme_blue">Blå / Sort</span>
+          </button>
+          <button type="button" class="theme-card" data-theme-choice="nordic-light">
+            <div class="theme-preview-dots"><span class="theme-dot" style="background:#f4f1ea;"></span><span class="theme-dot" style="background:#0f766e;"></span></div>
+            <span data-i18n="theme_light">Nordic Light</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="admin-section" style="border-bottom:none;">
+        <label for="settingsLangSelect"><h3 data-i18n="pref_lang">Foretrukket sprog</h3></label>
+        <select id="settingsLangSelect">
+          <option value="da">🇩🇰 Dansk</option>
+          <option value="en">🇬🇧 English</option>
+          <option value="uk">🇺🇦 Українська</option>
+        </select>
+      </div>
+
+      <div style="text-align:right;">
+        <button type="button" class="btn" id="btnDoneSettings" data-i18n="btn_close">Luk</button>
+      </div>
+    </div>
+  </div>
+
   <!-- ELEV SKILLTREE OVERLAY (Lærer/Superuser/Admin) -->
   <div class="student-tree-modal" id="studentTreeModal" role="dialog" aria-modal="true" aria-labelledby="studentTreeName">
     <div class="student-tree-header">
