@@ -627,3 +627,13 @@ footer {
     transition-duration: 0.01ms !important;
   }
 }
+.feedback-quick-modal {
+  display: none;
+  position: fixed;
+  inset: 0;
+  background: var(--modal-backdrop);
+  z-index: 22000;
+  justify-content: center;
+  align-items: center;
+  padding: 16px;
+}
