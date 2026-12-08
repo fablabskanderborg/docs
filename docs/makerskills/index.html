@@ -5,10 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Maker Skill Tree</title>
 
-  <!-- Modulær CSS (WCAG 2.1 AA + A4-print) -->
+  <!-- Modulær CSS (WCAG 2.1 AA + 6-kant + Molekylær + A4-print) -->
   <link rel="stylesheet" href="./css/tokens.css">
   <link rel="stylesheet" href="./css/layout.css">
   <link rel="stylesheet" href="./css/molecular.css">
+  <link rel="stylesheet" href="./css/hex.css">
   <link rel="stylesheet" href="./css/editor.css">
   <link rel="stylesheet" href="./css/print.css" media="print">
 
@@ -209,7 +210,7 @@
     </div>
   </div>
 
-  <!-- OPRET EGEN UDFORDRING MODAL (Superuser & Student med mestret gren) -->
+  <!-- OPRET EGEN UDFORDRING MODAL -->
   <div class="modal" id="customSkillModal" role="dialog" aria-modal="true" aria-labelledby="customModalTitle">
     <div class="modal-box">
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
@@ -286,13 +287,28 @@
     </div>
   </div>
 
-  <!-- INDSTILLINGER & TEMA MODAL -->
+  <!-- INDSTILLINGER, TRÆ-DESIGN & TEMA MODAL -->
   <div class="modal" id="settingsModal" role="dialog" aria-modal="true" aria-labelledby="settingsHeading">
-    <div class="modal-box" style="width:450px;">
+    <div class="modal-box" style="width:460px;">
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
         <h2 id="settingsHeading" style="margin:0;" data-i18n="settings_title">Brugerindstillinger &amp; Tema</h2>
         <button type="button" class="btn btn-sm btn-secondary" id="btnCloseSettings">✕</button>
       </div>
+
+      <div class="admin-section">
+        <h3>Træ-design (Layout)</h3>
+        <div class="theme-cards" style="grid-template-columns:repeat(2, 1fr);">
+          <button type="button" class="theme-card" data-tree-style="hex" aria-pressed="true">
+            <div style="font-size:1.4rem; margin-bottom:4px;">⬡</div>
+            <span>6-kant (Bikube)</span>
+          </button>
+          <button type="button" class="theme-card" data-tree-style="molecular" aria-pressed="false">
+            <div style="font-size:1.4rem; margin-bottom:4px;">🫧</div>
+            <span>Molekylær</span>
+          </button>
+        </div>
+      </div>
+
       <div class="admin-section">
         <h3 data-i18n="choose_theme">Vælg farvetema</h3>
         <div class="theme-cards">
@@ -310,6 +326,7 @@
           </button>
         </div>
       </div>
+
       <div class="admin-section" style="border-bottom:none;">
         <label for="settingsLangSelect"><h3 data-i18n="pref_lang">Foretrukket sprog</h3></label>
         <select id="settingsLangSelect">
@@ -318,6 +335,7 @@
           <option value="uk">🇺🇦 Українська</option>
         </select>
       </div>
+
       <div style="text-align:right;">
         <button type="button" class="btn" id="btnDoneSettings" data-i18n="btn_close">Luk</button>
       </div>
@@ -396,11 +414,11 @@
 
         <div>
           <label for="authEmail" data-i18n="email">E-mail:</label>
-          <input type="email" id="authEmail" required placeholder="elev@skole.dk">
+          <input type="email" id="authEmail" autocomplete="username" required placeholder="elev@skole.dk">
         </div>
         <div>
           <label for="authPassword" data-i18n="password">Kodeord:</label>
-          <input type="password" id="authPassword" required placeholder="••••••••">
+          <input type="password" id="authPassword" autocomplete="current-password" required placeholder="••••••••">
         </div>
 
         <div style="margin-top:8px; display:flex; gap:10px; justify-content:flex-end;">
@@ -440,7 +458,7 @@
     </div>
   </div>
 
-  <!-- HOLD & ADMIN MODAL (Lærer, Superuser & Admin — sektioner tilpasses rolle) -->
+  <!-- HOLD & ADMIN MODAL -->
   <div class="modal" id="adminModal" role="dialog" aria-modal="true" aria-labelledby="adminModalHeading">
     <div class="modal-box admin-modal-wide">
       <div class="admin-sticky-header">
@@ -492,7 +510,6 @@
             </div>
           </div>
 
-          <!-- Egne / elevoprettede udfordringer (synlige for lærer, superuser & admin) -->
           <div class="admin-card">
             <h3>3. Bruger- &amp; Superbruger-udfordringer</h3>
             <p style="font-size:0.82rem; color:var(--text-muted); margin-top:0;">
@@ -503,7 +520,6 @@
         </div>
 
         <div>
-          <!-- Kun Admin: Officiel træ-editor & CSV -->
           <div class="admin-card" id="adminOnlyEditorCard" style="display:none;">
             <h3>4. Officielt Kompetencetræ (Kun Admin)</h3>
             <div class="toolbar-btns">
@@ -568,7 +584,6 @@
     </div>
   </div>
 
-  <!-- App-entrypoint (ES Module) -->
   <script type="module" src="./js/main.js"></script>
 </body>
 </html>
