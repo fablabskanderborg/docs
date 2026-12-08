@@ -34,42 +34,26 @@
   z-index: 1;
 }
 
-.mol-bond-line {
+.mol-bond-line,
+.mol-exception-line {
+  fill: none;
   stroke: var(--bond-color);
-  stroke-width: 6;
+  stroke-width: 4.5;
   stroke-linecap: round;
+  opacity: 0.85;
+  pointer-events: none;
   transition: stroke 0.3s, stroke-width 0.3s;
 }
 .mol-bond-line.active-bond {
   stroke: var(--accent-primary);
-  stroke-width: 8.5;
+  stroke-width: 6;
 }
 .mol-bond-line.achieved-bond {
   stroke: var(--active-achieved);
-  stroke-width: 8;
+  stroke-width: 6;
 }
 
-/* Røde undtagelsesforbindelser */
-.mol-exception-line {
-  fill: none;
-  stroke: var(--exception-red);
-  stroke-width: 2.6;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  opacity: 0.58;
-  pointer-events: none;
-  transition: opacity 0.2s, stroke-width 0.2s;
-}
-.mol-exception-line.pending-exc { stroke-dasharray: 6 4; opacity: 0.45; }
-.mol-exception-line.achieved-exc { opacity: 0.88; stroke-width: 3.1; }
-.mol-exception-line.highlighted {
-  opacity: 1 !important;
-  stroke-width: 4.4 !important;
-  filter: drop-shadow(0 0 6px rgba(239, 68, 68, 0.85));
-}
-.mol-exception-line.dimmed { opacity: 0.12 !important; }
-
-/* Molekyle-bobler (rigtige <button>-elementer for fuld tastaturstøtte) */
+/* Molekyle-bobler */
 .mol-node {
   position: absolute;
   border-radius: 50%;
@@ -123,6 +107,42 @@
   transition: stroke 0.25s, fill 0.25s;
 }
 
+.mol-node.trunk-node .circle-outer-ring {
+  stroke: var(--accent-primary);
+  stroke-width: 4.5;
+  fill: var(--card-bg);
+}
+
+.trunk-avatar-wrap {
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  overflow: hidden;
+  border: 2.5px solid var(--accent-primary);
+  background: var(--inner-bg);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.trunk-avatar-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.trunk-avatar-label {
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: var(--text-main);
+  max-width: 90%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .mol-node.domain-node .circle-outer-ring { stroke-width: 3.8; stroke: var(--accent-primary); }
 .mol-node.domain-node.active-domain .circle-outer-ring {
   stroke-width: 4.5;
@@ -164,39 +184,49 @@
 .mol-node.pending .circle-icon { color: var(--pending-color); }
 
 .mol-node.achieved .circle-outer-ring,
+.mol-node.class-all .circle-outer-ring,
 .enlarged-circle-svg-wrap.achieved .circle-outer-ring {
   stroke: var(--active-achieved);
   fill: var(--achieved-fill);
 }
 .mol-node.achieved .circle-inner-ring,
+.mol-node.class-all .circle-inner-ring,
 .enlarged-circle-svg-wrap.achieved .circle-inner-ring { stroke: var(--active-achieved); }
 
-.mol-node.exception-unlocked .circle-outer-ring {
-  stroke: var(--exception-red);
-  stroke-dasharray: 6 3;
+/* HOLD-OVERBLIK: Nogen i gang / opnået -> IKKE fyldt ud, tydelig kantfarve */
+.mol-node.class-partial .circle-outer-ring {
+  fill: var(--card-bg);
+  stroke: var(--in-progress-color);
+  stroke-width: 4.2;
+  stroke-dasharray: none;
+  filter: drop-shadow(0 0 6px rgba(245, 158, 11, 0.45));
 }
+.mol-node.class-partial .circle-inner-ring {
+  fill: var(--inner-bg);
+  stroke: var(--in-progress-color);
+}
+
+.mol-class-counter {
+  font-size: 0.7rem;
+  font-weight: 800;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--card-bg);
+  border: 1px solid var(--inactive-border);
+  color: var(--text-main);
+}
+.mol-node.class-all .mol-class-counter {
+  border-color: var(--active-achieved);
+  color: var(--active-achieved);
+}
+.mol-node.class-partial .mol-class-counter {
+  border-color: var(--in-progress-color);
+  color: var(--in-progress-color);
+}
+
 .mol-node.custom-skill .circle-outer-ring {
   stroke: #38bdf8;
   stroke-dasharray: 4 3;
-}
-
-/* Knopper på uåbnede hovedbobler */
-.mol-bud-orbit {
-  position: absolute;
-  border-radius: 50%;
-  background: var(--card-bg);
-  border: 2.5px solid var(--inactive-border);
-  transform: translate(-50%, -50%);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 6;
-  cursor: pointer;
-  padding: 0;
-}
-.mol-bud-orbit.done {
-  border-color: var(--active-achieved);
-  background: var(--achieved-fill);
 }
 
 .circle-content {
@@ -211,6 +241,11 @@
   gap: 2px;
   padding: 10px;
   pointer-events: none;
+}
+
+.mol-node.skill-node .circle-content {
+  padding: 12px;
+  gap: 4px;
 }
 
 .circle-icon { color: var(--accent-primary); width: 18px; height: 18px; flex-shrink: 0; }
@@ -230,6 +265,13 @@
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
+
+.mol-node.skill-node .circle-text {
+  font-size: 0.82rem;
+  font-weight: 800;
+  line-height: 1.16;
+}
+
 .circle-level { font-size: 0.68rem; font-weight: 700; color: var(--text-muted); line-height: 1.1; }
 .cat-badge-label {
   font-size: 0.66rem;
@@ -241,47 +283,34 @@
   white-space: nowrap;
 }
 
-.proof-mini-badge {
+/* Satellitbobler (~1/3 overlap på yderkanten) */
+.skill-satellite-orbit {
   position: absolute;
-  bottom: 2px;
-  right: 4px;
-  background: var(--card-bg);
-  border: 1.5px solid var(--accent-primary);
+  width: 30px;
+  height: 30px;
   border-radius: 50%;
-  width: 22px;
-  height: 22px;
-  font-size: 0.68rem;
+  background: var(--card-bg);
+  border: 2px solid var(--accent-primary);
+  color: var(--text-main);
   display: flex;
   align-items: center;
   justify-content: center;
-  z-index: 6;
+  padding: 0;
+  cursor: pointer;
+  z-index: 8;
+  transform: translate(-50%, -50%);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
 }
 
-.cross-branch-badge {
-  position: absolute;
-  top: 0;
-  left: 2px;
-  background: var(--danger-bg);
-  color: #ffffff;
-  border-radius: 999px;
-  padding: 2px 6px;
-  font-size: 0.65rem;
-  font-weight: 800;
-  z-index: 7;
-  pointer-events: none;
+.skill-satellite-orbit:hover,
+.skill-satellite-orbit:focus-visible {
+  transform: translate(-50%, -50%) scale(1.12);
+  border-color: var(--active-achieved);
 }
 
-.custom-mini-badge {
-  position: absolute;
-  top: 0;
-  right: 2px;
-  background: var(--accent-primary);
-  color: var(--accent-contrast-text);
-  border-radius: 999px;
-  padding: 1px 6px;
-  font-size: 0.62rem;
-  font-weight: 800;
-  z-index: 7;
+.skill-satellite-orbit.is-empty {
+  opacity: 0.55;
+  border-style: dashed;
 }
 
 /* FORSTØRRET UDFORDRINGS-MODAL (z-index 18000) */
@@ -561,247 +590,4 @@
   cursor: pointer;
   padding: 0;
   color: inherit;
-}
-/* Stamme-bobbel med bruger-avatar */
-.mol-node.trunk-node .circle-outer-ring {
-  stroke: var(--accent-primary);
-  stroke-width: 4.5;
-  fill: var(--card-bg);
-}
-
-.trunk-avatar-wrap {
-  width: 68px;
-  height: 68px;
-  border-radius: 50%;
-  overflow: hidden;
-  border: 2.5px solid var(--accent-primary);
-  background: var(--inner-bg);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-
-.trunk-avatar-img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
-}
-
-.trunk-avatar-label {
-  font-size: 0.72rem;
-  font-weight: 800;
-  color: var(--text-main);
-  max-width: 92%;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-/* Almindelige forbindelseslinjer (inkl. undtagelser uden rød farve) */
-.mol-bond-line,
-.mol-exception-line {
-  fill: none;
-  stroke: var(--bond-color);
-  stroke-width: 4.5;
-  stroke-linecap: round;
-  opacity: 0.85;
-  pointer-events: none;
-}
-
-.mol-bond-line.active-bond {
-  stroke: var(--accent-primary);
-  stroke-width: 6;
-}
-
-.mol-bond-line.achieved-bond {
-  stroke: var(--active-achieved);
-  stroke-width: 6;
-}
-
-/* Ryddelig udfordringsboble: udfordringsteksten som det primære */
-.mol-node.skill-node .circle-content {
-  padding: 12px;
-  gap: 4px;
-}
-
-.mol-node.skill-node .circle-text {
-  font-size: 0.84rem;
-  font-weight: 800;
-  line-height: 1.18;
-  color: var(--text-main);
-  max-width: 88%;
-  -webkit-line-clamp: 3;
-}
-
-.mol-node.skill-node .circle-level {
-  font-size: 0.68rem;
-  font-weight: 700;
-  color: var(--text-muted);
-  opacity: 0.9;
-}
-
-/* Små satellitbobler (vejledning, info, foto) ~1/3 ind over yderkanten */
-.skill-satellite-orbit {
-  position: absolute;
-  width: 30px;
-  height: 30px;
-  border-radius: 50%;
-  background: var(--card-bg);
-  border: 2px solid var(--accent-primary);
-  color: var(--text-main);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0;
-  cursor: pointer;
-  z-index: 8;
-  transform: translate(-50%, -50%);
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
-}
-
-.skill-satellite-orbit:hover,
-.skill-satellite-orbit:focus-visible {
-  transform: translate(-50%, -50%) scale(1.12);
-  border-color: var(--active-achieved);
-}
-
-.skill-satellite-orbit.is-empty {
-  opacity: 0.55;
-  border-style: dashed;
-}
-
-/* Hurtig feedback-popup ved markering som "Kan" eller "Afventer godkendelse" */
-.feedback-popup-modal {
-  display: none;
-  position: fixed;
-  inset: 0;
-  background: var(--modal-backdrop);
-  z-index: 22000;
-  justify-content: center;
-  align-items: center;
-  padding: 16px;
-}
-/* ============================================================================
-   STAMME-AVATAR, VANDRETTE LINJER, SATELLITBOBLER & FEEDBACK-POPUP
-   ============================================================================ */
-.mol-node.trunk-node .circle-outer-ring {
-  stroke: var(--accent-primary);
-  stroke-width: 4.5;
-  fill: var(--card-bg);
-}
-
-.trunk-avatar-wrap {
-  width: 64px;
-  height: 64px;
-  border-radius: 50%;
-  overflow: hidden;
-  border: 2.5px solid var(--accent-primary);
-  background: var(--inner-bg);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-
-.trunk-avatar-img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
-}
-
-.trunk-avatar-label {
-  font-size: 0.72rem;
-  font-weight: 800;
-  color: var(--text-main);
-  max-width: 90%;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-/* Almindelige forbindelseslinjer (inkl. undtagelser uden rød farve) */
-.mol-bond-line,
-.mol-exception-line {
-  fill: none;
-  stroke: var(--bond-color);
-  stroke-width: 4.5;
-  stroke-linecap: round;
-  opacity: 0.85;
-  pointer-events: none;
-}
-
-.mol-bond-line.active-bond {
-  stroke: var(--accent-primary);
-  stroke-width: 6;
-}
-
-.mol-bond-line.achieved-bond {
-  stroke: var(--active-achieved);
-  stroke-width: 6;
-}
-
-/* Ryddelig udfordringsboble med udfordringsteksten som det primære */
-.mol-node.skill-node .circle-content {
-  padding: 12px;
-  gap: 4px;
-}
-
-.mol-node.skill-node .circle-text {
-  font-size: 0.84rem;
-  font-weight: 800;
-  line-height: 1.18;
-  color: var(--text-main);
-  max-width: 88%;
-  -webkit-line-clamp: 3;
-}
-
-.mol-node.skill-node .circle-level {
-  font-size: 0.68rem;
-  font-weight: 700;
-  color: var(--text-muted);
-}
-
-/* Små satellitbobler (~1/3 overlap på yderkanten) */
-.skill-satellite-orbit {
-  position: absolute;
-  width: 30px;
-  height: 30px;
-  border-radius: 50%;
-  background: var(--card-bg);
-  border: 2px solid var(--accent-primary);
-  color: var(--text-main);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0;
-  cursor: pointer;
-  z-index: 8;
-  transform: translate(-50%, -50%);
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
-}
-
-.skill-satellite-orbit:hover,
-.skill-satellite-orbit:focus-visible {
-  transform: translate(-50%, -50%) scale(1.12);
-  border-color: var(--active-achieved);
-}
-
-.skill-satellite-orbit.is-empty {
-  opacity: 0.55;
-  border-style: dashed;
-}
-
-/* Hurtig feedback-popup */
-.feedback-quick-modal {
-  display: none;
-  position: fixed;
-  inset: 0;
-  background: var(--modal-backdrop);
-  z-index: 22000;
-  justify-content: center;
-  align-items: center;
-  padding: 16px;
 }
