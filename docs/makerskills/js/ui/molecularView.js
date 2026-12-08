@@ -2,7 +2,7 @@ import { DEFAULT_POINTS, DOMAIN_ICONS, DOMAIN_MAP, DOMAIN_ORDER } from '../confi
 import { state } from '../state.js';
 import { t } from '../i18n.js';
 import { esc, sortCategoriesConsistently } from '../utils.js';
-import { resolveProofDisplayUrl } from '../api.js';
+import { resolveAvatarDisplayUrl } from '../api.js';
 import {
   computeBranchProgression,
   getLatestCategoryTitle,
@@ -47,15 +47,15 @@ export async function renderMolecularIntoContainer(
   }
   container.appendChild(topBar);
 
-  // Vandrette rækker nedefra og op (y=0 er øverst, større y er længere nede)
+  // Vandrette linjer nedefra (stamme) og opad (grundgrene -> grene -> udfordringstrin)
   const rowGap = 155;
-  const colSpacing = 145;
-  let currentY = 420;
+  const colSpacing = 148;
+  let currentY = 440;
 
   const nodes = [];
   const bonds = [];
 
-  // 1. Stam-bobbel nederst på linje i midten
+  // 1. Stam-bobbel nederst i midten med brugerens cirkelbeskårede avatar
   const trunkNode = {
     id: 'TRUNK_AVATAR',
     type: 'trunk',
@@ -65,7 +65,7 @@ export async function renderMolecularIntoContainer(
   };
   nodes.push(trunkNode);
 
-  // 2. Grundgrene på linje ovenover stammen
+  // 2. Grundgrene på linje over stammen
   currentY -= rowGap;
   const domainNodes = [];
   const domCount = orderedDomains.length;
@@ -90,13 +90,17 @@ export async function renderMolecularIntoContainer(
     bonds.push({ source: trunkNode, target: dNode, isActive: dNode.isExpanded });
   });
 
-  // 3. Grenene (kategorierne) på linje ovenover aktive grundgrene
+  // 3. Grenene på linje ovenover aktive grundgrene
   const activeCats = [];
   domainNodes.forEach((dNode) => {
     if (!dNode.isExpanded) return;
     const cats = sortCategoriesConsistently([...new Set(dNode.skills.map((s) => s.cat))]);
     cats.forEach((catName) => {
-      activeCats.push({ catName, parentDomain: dNode, skills: dNode.skills.filter((s) => s.cat === catName) });
+      activeCats.push({
+        catName,
+        parentDomain: dNode,
+        skills: dNode.skills.filter((s) => s.cat === catName)
+      });
     });
   });
 
@@ -123,12 +127,12 @@ export async function renderMolecularIntoContainer(
     });
   }
 
-  // 4. Ledige udfordringer pr. trin lagt ud på linje over deres gren
+  // 4. Ledige udfordringer pr. trin lagt ud på vandret linje over deres gren
   const skillNodeById = {};
   const openCats = catNodes.filter((c) => c.isExpanded && c.skills.length > 0);
 
   if (openCats.length > 0) {
-    const levelBuckets = new Map(); // level -> [{ skill, parentAnchor, isExcOnly }]
+    const levelBuckets = new Map();
 
     openCats.forEach((cNode) => {
       const progState = computeBranchProgression(cNode.catName, cNode.skills, progressMap);
@@ -140,16 +144,9 @@ export async function renderMolecularIntoContainer(
         if (!levelBuckets.has(lvl)) levelBuckets.set(lvl, []);
 
         lvlObj.visibleSkills.forEach((s) => {
-          const isExcOnly =
-            !lvlObj.isUnlocked &&
-            s.isOfficial &&
-            progState.exceptionUnlockedIds.has(s.id) &&
-            !isSkillAchieved(progressMap, s.id);
-
           levelBuckets.get(lvl).push({
             skill: s,
-            parentAnchor: prevAnchor,
-            isExcOnly
+            parentAnchor: prevAnchor
           });
         });
 
@@ -170,10 +167,9 @@ export async function renderMolecularIntoContainer(
           id: `SKILL_${entry.skill.id}`,
           type: 'skill',
           skill: entry.skill,
-          isExceptionUnlocked: entry.isExcOnly,
           x: startX + idx * (colSpacing * 1.15),
           y: currentY,
-          r: 44
+          r: 45
         };
         nodes.push(sNode);
         skillNodeById[entry.skill.id] = sNode;
@@ -192,7 +188,7 @@ export async function renderMolecularIntoContainer(
       });
     });
 
-    // Forbindelser (inkl. undtagelser) tegnes som almindelige forbindelseslinjer uden rød farve
+    // Undtagelsesforbindelser vises som almindelige forbindelser uden rød farve
     state.skillConnections.forEach((conn) => {
       const src = skillNodeById[conn.from_skill_id];
       const trg = skillNodeById[conn.to_skill_id];
@@ -216,7 +212,12 @@ export async function renderMolecularIntoContainer(
     if (n.y + pad > maxY) maxY = n.y + pad;
   });
 
-  if (!Number.isFinite(minX)) { minX = -320; maxX = 320; minY = -300; maxY = 500; }
+  if (!Number.isFinite(minX)) {
+    minX = -320;
+    maxX = 320;
+    minY = -300;
+    maxY = 520;
+  }
 
   const canvasW = Math.max(720, Math.round(maxX - minX));
   const canvasH = Math.max(540, Math.round(maxY - minY));
@@ -246,7 +247,7 @@ export async function renderMolecularIntoContainer(
   canvasEl.appendChild(bondsSvg);
 
   const langSkills = state.allSkills.filter((s) => (s.lang || 'da') === state.lang);
-  const avatarUrl = state.avatarPath ? await resolveProofDisplayUrl(state.avatarPath) : '';
+  const avatarUrl = !isReadOnly && state.avatarPath ? await resolveAvatarDisplayUrl(state.avatarPath) : '';
 
   nodes.forEach((n) => {
     const cx = Math.round(n.x + offsetX);
@@ -258,7 +259,7 @@ export async function renderMolecularIntoContainer(
       btn.type = 'button';
       btn.className = 'mol-node trunk-node';
       btn.style.cssText = `width:${diameter}px; height:${diameter}px; left:${cx}px; top:${cy}px;`;
-      btn.setAttribute('aria-label', `${state.userName} – klik for at vælge avatarbillede`);
+      btn.setAttribute('aria-label', `${state.userName} – klik for at uploade avatarbillede`);
       btn.innerHTML = `
         <svg class="circle-svg" viewBox="0 0 100 100" aria-hidden="true">
           <circle class="circle-outer-ring" cx="50" cy="50" r="46" />
@@ -266,9 +267,11 @@ export async function renderMolecularIntoContainer(
         </svg>
         <div class="circle-content" style="padding:8px;">
           <div class="trunk-avatar-wrap">
-            ${avatarUrl
-              ? `<img src="${esc(avatarUrl)}" alt="${esc(state.userName)}" class="trunk-avatar-img">`
-              : `<i data-lucide="user-circle" aria-hidden="true" style="width:38px; height:38px; color:var(--accent-primary);"></i>`}
+            ${
+              avatarUrl
+                ? `<img src="${esc(avatarUrl)}" alt="${esc(state.userName)}" class="trunk-avatar-img">`
+                : `<i data-lucide="user-circle" aria-hidden="true" style="width:36px; height:36px; color:var(--accent-primary);"></i>`
+            }
           </div>
           <span class="trunk-avatar-label">${esc(state.userName)}</span>
         </div>
@@ -371,7 +374,7 @@ export async function renderMolecularIntoContainer(
       btn.addEventListener('click', (e) => onOpenSkill(s, e, isReadOnly, progressMap, activeProofs, 'desc'));
       canvasEl.appendChild(btn);
 
-      // Små satellitbobler forskudt ca. 1/3 ind over yderkanten (radius forskydning = n.r - 10)
+      // Satellitbobler i yderkanten (~1/3 overlap) til Vejledning, Info og Foto
       const satOffset = n.r - 10;
       const satellites = [
         { tab: 'guide', icon: 'book-open', angleDeg: -145, hasContent: !!(s.guideText || s.guideUrl), title: t('tab_guide') },
