@@ -2,6 +2,7 @@ export const state = {
   lang: localStorage.getItem('ms_language') || 'da',
   theme: localStorage.getItem('ms_theme') || 'green-dark',
   viewMode: localStorage.getItem('ms_viewMode') || 'tree', // 'tree' | 'list'
+  treeStyle: localStorage.getItem('ms_treeStyle') || 'hex', // 'hex' | 'molecular'
   selectedViewFilter: localStorage.getItem('ms_selectedViewFilter') || 'MAKER_DEFAULT',
   hiddenCats: JSON.parse(localStorage.getItem('ms_hiddenCats') || '[]'),
 
@@ -25,7 +26,7 @@ export const state = {
   userProofPaths: {},    // skillId -> storage path eller gammel base64
   signedUrlCache: {},    // path -> signedUrl
 
-  // UI-tilstand for bobletræet
+  // UI-tilstand for trævisninger
   expandedDomains: new Set(),
   expandedCategories: new Set(),
   manuallyExpandedBatches: {},
@@ -33,7 +34,7 @@ export const state = {
   // Elev-inspektion (lærer/superuser/admin)
   studentViewExpandedDomains: new Set(),
   studentViewExpandedCategories: new Set(),
-  inspectedStudent: null, // { id, name, progress, proofs, classId, className, classCategories }
+  inspectedStudent: null,
 
   // Aktiv modal-udfordring
   activeSkill: null,
