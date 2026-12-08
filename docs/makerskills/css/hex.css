@@ -1,5 +1,5 @@
 /* ============================================================================
-   6-KANT DESIGN (BIKUBE MED SAMMENFLETTEDE SØJLER & KOLLAPSEREDE TRIN)
+   6-KANT DESIGN (BIKUBE MED SAMMENFLETTEDE SØJLER & HOLD-OVERBLIK)
    ============================================================================ */
 .hex-grid-wrapper {
   width: 100%;
@@ -49,7 +49,6 @@
   position: relative;
 }
 
-/* Sammenflettet bikube-forskydning mellem nabosøjler */
 .hex-domain-columns .hex-column:not(:last-child) {
   margin-right: -18px;
 }
@@ -76,7 +75,7 @@
   color: var(--accent-primary);
 }
 
-/* SEKSKANT-KNAP (Fuld tastatur- og touch-støtte) */
+/* SEKSKANT-KNAP */
 .hex-container {
   width: 112px;
   height: 97px;
@@ -182,14 +181,52 @@
 .hex-container.pending .hex-inner-frame { stroke: var(--pending-color); }
 .hex-container.pending .hex-icon { color: var(--pending-color); }
 
-.hex-container.active .hex-outer-frame {
+.hex-container.active .hex-outer-frame,
+.hex-container.class-all .hex-outer-frame {
   stroke: var(--active-achieved);
   stroke-dasharray: none;
   fill: var(--achieved-fill);
   filter: drop-shadow(0 0 9px rgba(34, 197, 94, 0.5));
 }
-.hex-container.active .hex-inner-frame { stroke: var(--active-achieved); }
-.hex-container.active .hex-icon { color: var(--active-achieved); }
+.hex-container.active .hex-inner-frame,
+.hex-container.class-all .hex-inner-frame { stroke: var(--active-achieved); }
+.hex-container.active .hex-icon,
+.hex-container.class-all .hex-icon { color: var(--active-achieved); }
+
+/* HOLD-OVERBLIK: Nogen har lavet / er i gang -> IKKE fyldt ud, men tydelig kantfarve */
+.hex-container.class-partial .hex-outer-frame {
+  fill: var(--card-bg);
+  stroke: var(--in-progress-color);
+  stroke-width: 3.8;
+  stroke-dasharray: none;
+  filter: drop-shadow(0 0 6px rgba(245, 158, 11, 0.45));
+}
+.hex-container.class-partial .hex-inner-frame {
+  fill: var(--inner-bg);
+  stroke: var(--in-progress-color);
+}
+.hex-container.class-partial .hex-icon {
+  color: var(--in-progress-color);
+}
+
+.hex-class-counter {
+  font-size: 0.66rem;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--card-bg);
+  border: 1px solid var(--inactive-border);
+  color: var(--text-main);
+  line-height: 1.2;
+}
+.hex-container.class-all .hex-class-counter {
+  border-color: var(--active-achieved);
+  color: var(--active-achieved);
+}
+.hex-container.class-partial .hex-class-counter {
+  border-color: var(--in-progress-color);
+  color: var(--in-progress-color);
+}
 
 .hex-container.custom-skill .hex-outer-frame {
   stroke-dasharray: 4 3;
@@ -309,7 +346,47 @@
   pointer-events: none;
 }
 
-/* Mobil / smal skærm */
+/* Farveforklaring i Hold-overblik header */
+.class-overview-legend {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.class-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--text-main);
+}
+
+.class-legend-swatch {
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  display: inline-block;
+  border: 2.5px solid var(--inactive-border);
+  background: var(--card-bg);
+}
+
+.class-legend-swatch.all {
+  background: var(--achieved-fill);
+  border-color: var(--active-achieved);
+}
+
+.class-legend-swatch.partial {
+  background: var(--card-bg);
+  border-color: var(--in-progress-color);
+}
+
+.class-legend-swatch.none {
+  background: var(--card-bg);
+  border-color: var(--inactive-border);
+}
+
 @media (max-width: 768px) {
   .hex-grid-wrapper {
     gap: 28px 18px;
