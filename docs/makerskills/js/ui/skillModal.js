@@ -47,7 +47,6 @@ function createEmptyFeedbackDraft(existing = null) {
   };
 }
 
-// 0–5 bobler hvor klik på boble N vælger 1..N (og klik på samme valgte boble sætter til N-1 eller 0)
 function buildBubbleScale0to5(labelText, fieldKey, draftObj) {
   const wrap = document.createElement('div');
 
@@ -93,7 +92,6 @@ function buildBubbleScale0to5(labelText, fieldKey, draftObj) {
     btn.textContent = String(i);
     btn.setAttribute('aria-label', `${labelText}: ${i} af 5`);
     btn.addEventListener('click', () => {
-      // Klik på boble i fylder 1..i; klik på eksakt nuværende maksimum nulstiller til i-1
       draftObj[fieldKey] = draftObj[fieldKey] === i ? i - 1 : i;
       syncVisuals();
     });
@@ -764,12 +762,27 @@ async function setSkillState(targetStatus, event) {
 async function teacherVerifySkill(newStatus) {
   if (!state.activeSkill || !state.inspectedStudent || !state.user) return;
   const skillId = state.activeSkill.id;
-  const { id: studentId, progress } = state.inspectedStudent;
+  const stu = state.inspectedStudent;
 
   try {
-    await teacherSetStudentSkill(studentId, skillId, newStatus, state.user.id);
-    if (newStatus) progress[skillId] = newStatus;
-    else delete progress[skillId];
+    await teacherSetStudentSkill(stu.id, skillId, newStatus, state.user.id);
+    if (!stu.completedAt) stu.completedAt = {};
+    if (!stu.verifiedBy) stu.verifiedBy = {};
+
+    if (newStatus) {
+      stu.progress[skillId] = newStatus;
+      if (newStatus === 'achieved') {
+        stu.completedAt[skillId] = new Date().toISOString();
+        stu.verifiedBy[skillId] = state.user.id;
+      } else {
+        delete stu.verifiedBy[skillId];
+      }
+    } else {
+      delete stu.progress[skillId];
+      delete stu.completedAt[skillId];
+      delete stu.verifiedBy[skillId];
+    }
+
     closeEnlargedHexModal();
     callbacks.onStudentTreeChanged();
   } catch (err) {
