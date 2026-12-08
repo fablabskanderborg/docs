@@ -31,7 +31,181 @@ import { renderClassMolecularIntoContainer, renderMolecularIntoContainer } from 
 import { renderClassHexViewIntoContainer, renderHexViewIntoContainer } from './hexView.js';
 
 let cbs = {};
-let activeClassOverview = null; // { cls, skills, stats, expandedDomains, expandedCategories }
+let activeClassOverview = null; // { cls, skills, stats, expandedDomains, expandedCategories, tab, range, specificDate, branchFilter, studentFilter }
+let studentOverlayTab = 'tree'; // 'tree' | 'history'
+let studentHistoryRange = 'all'; // 'today' | '7d' | '30d' | 'all'
+
+// === DATO-HJÆLPERE (LOKAL DANSK TIDSZONE) ===
+function toLocalDateKey(dateObj) {
+  if (!(dateObj instanceof Date) || Number.isNaN(dateObj.getTime())) return null;
+  const y = dateObj.getFullYear();
+  const m = String(dateObj.getMonth() + 1).padStart(2, '0');
+  const d = String(dateObj.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function getTodayDateKey() {
+  return toLocalDateKey(new Date());
+}
+
+function getOffsetDateKey(daysBack) {
+  const d = new Date();
+  d.setDate(d.getDate() - daysBack);
+  return toLocalDateKey(d);
+}
+
+function formatDateHeading(dateKey) {
+  if (!dateKey || dateKey === 'UNKNOWN') return 'Tidligere (uden tidsstempel)';
+  const todayKey = getTodayDateKey();
+  const yesterdayKey = getOffsetDateKey(1);
+
+  const [y, m, d] = dateKey.split('-').map(Number);
+  const dateObj = new Date(y, m - 1, d);
+  const formatted = dateObj.toLocaleDateString('da-DK', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric'
+  });
+  const cap = formatted.charAt(0).toUpperCase() + formatted.slice(1);
+
+  if (dateKey === todayKey) return `I dag – ${cap}`;
+  if (dateKey === yesterdayKey) return `I går – ${cap}`;
+  return cap;
+}
+
+function formatClockTime(isoString) {
+  if (!isoString) return '--:--';
+  const d = new Date(isoString);
+  if (Number.isNaN(d.getTime())) return '--:--';
+  return d.toLocaleTimeString('da-DK', { hour: '2-digit', minute: '2-digit' });
+}
+
+function getSkillMetaMap(skillsList) {
+  const map = new Map();
+  skillsList.forEach((s) => map.set(s.id, s));
+  return map;
+}
+
+function buildAchievedHistoryEntries(students, allowedSkills) {
+  const skillMap = getSkillMetaMap(allowedSkills);
+  const fallbackMap = getSkillMetaMap(state.allSkills);
+  const entries = [];
+
+  students.forEach((stu) => {
+    const prog = stu.progress || {};
+    const compMap = stu.completedAt || {};
+    const verMap = stu.verifiedBy || {};
+
+    Object.keys(prog).forEach((skillId) => {
+      if (!isSkillAchieved(prog, skillId)) return;
+      const skill = skillMap.get(skillId);
+      if (!skill) return; // Kun udfordringer der hører til holdets aktive grene
+
+      const rawTs = compMap[skillId] || null;
+      const dateObj = rawTs ? new Date(rawTs) : null;
+      const validDate = dateObj && !Number.isNaN(dateObj.getTime()) ? dateObj : null;
+      const dateKey = validDate ? toLocalDateKey(validDate) : 'UNKNOWN';
+
+      entries.push({
+        studentId: stu.id,
+        studentName: stu.name,
+        skillId: skill.id,
+        skillTitle: skill.shortDesc || fallbackMap.get(skillId)?.shortDesc || skillId,
+        category: skill.cat,
+        level: skill.level,
+        points: skill.points ?? DEFAULT_POINTS,
+        verified: !!verMap[skillId],
+        completedAt: rawTs,
+        timestampMs: validDate ? validDate.getTime() : 0,
+        dateKey
+      });
+    });
+  });
+
+  entries.sort((a, b) => b.timestampMs - a.timestampMs || a.studentName.localeCompare(b.studentName, 'da'));
+  return entries;
+}
+
+function filterHistoryEntries(entries, { range = 'all', specificDate = '', branch = '', studentId = '' }) {
+  const todayKey = getTodayDateKey();
+  const min7Key = getOffsetDateKey(6);
+  const min30Key = getOffsetDateKey(29);
+
+  return entries.filter((e) => {
+    if (branch && e.category !== branch) return false;
+    if (studentId && e.studentId !== studentId) return false;
+
+    if (specificDate) {
+      return e.dateKey === specificDate;
+    }
+    if (range === 'today') {
+      return e.dateKey === todayKey;
+    }
+    if (range === '7d') {
+      return e.dateKey !== 'UNKNOWN' && e.dateKey >= min7Key;
+    }
+    if (range === '30d') {
+      return e.dateKey !== 'UNKNOWN' && e.dateKey >= min30Key;
+    }
+    return true;
+  });
+}
+
+function countTodayForStudent(stu, allowedSkills) {
+  const todayKey = getTodayDateKey();
+  const entries = buildAchievedHistoryEntries([stu], allowedSkills);
+  return entries.filter((e) => e.dateKey === todayKey).length;
+}
+
+function renderGroupedHistoryMarkup(entries, { showStudentName = true }) {
+  if (entries.length === 0) {
+    return '<div class="history-empty">Ingen opnåede udfordringer fundet for det valgte tidsrum / filter.</div>';
+  }
+
+  const byDate = new Map();
+  entries.forEach((e) => {
+    if (!byDate.has(e.dateKey)) byDate.set(e.dateKey, []);
+    byDate.get(e.dateKey).push(e);
+  });
+
+  let html = '';
+  byDate.forEach((dayItems, dateKey) => {
+    const dayPoints = dayItems.reduce((sum, x) => sum + x.points, 0);
+    html += `
+      <section class="history-day-group">
+        <div class="history-day-header">
+          <span>📅 ${esc(formatDateHeading(dateKey))}</span>
+          <span>${dayItems.length} opnåede • ${dayPoints} pt</span>
+        </div>
+        <div class="history-day-list">
+          ${dayItems
+            .map(
+              (item) => `
+              <div class="history-entry-row">
+                <div class="history-entry-main">
+                  <span class="history-entry-time">${esc(formatClockTime(item.completedAt))}</span>
+                  <div>
+                    <div>
+                      ${showStudentName ? `<strong>${esc(item.studentName)}</strong> — ` : ''}
+                      <strong>${esc(item.skillTitle)}</strong>
+                      ${item.verified ? '<span style="margin-left:6px; font-size:0.74rem; color:var(--active-achieved); font-weight:700;">🔒 Godkendt</span>' : ''}
+                    </div>
+                    <div class="history-entry-meta">${esc(item.category)} • ${esc(t('level'))} ${item.level}</div>
+                  </div>
+                </div>
+                <strong style="color:var(--active-achieved); white-space:nowrap;">+${item.points} pt</strong>
+              </div>
+            `
+            )
+            .join('')}
+        </div>
+      </section>
+    `;
+  });
+
+  return html;
+}
 
 export function initAdminView(callbacks) {
   cbs = callbacks;
@@ -73,8 +247,27 @@ export function initAdminView(callbacks) {
 
   document.getElementById('btnCloseStudentTree').addEventListener('click', closeStudentTreeModal);
   document.getElementById('btnApproveAllPending').addEventListener('click', approveAllPendingForInspected);
+  document.getElementById('btnStudentViewTree').addEventListener('click', () => {
+    studentOverlayTab = 'tree';
+    renderStudentTreeOverlay();
+  });
+  document.getElementById('btnStudentViewHistory').addEventListener('click', () => {
+    studentOverlayTab = 'history';
+    renderStudentTreeOverlay();
+  });
 
   document.getElementById('btnCloseClassOverview').addEventListener('click', closeClassOverviewModal);
+  document.getElementById('btnClassViewTree').addEventListener('click', () => {
+    if (!activeClassOverview) return;
+    activeClassOverview.tab = 'tree';
+    renderClassOverviewContent();
+  });
+  document.getElementById('btnClassViewHistory').addEventListener('click', () => {
+    if (!activeClassOverview) return;
+    activeClassOverview.tab = 'history';
+    renderClassOverviewContent();
+  });
+
   document.getElementById('btnCloseClassSkillMissing').addEventListener('click', closeClassSkillMissingModal);
   document.getElementById('btnDoneClassSkillMissing').addEventListener('click', closeClassSkillMissingModal);
   document.getElementById('classSkillMissingModal').addEventListener('click', (e) => {
@@ -98,6 +291,7 @@ export function closeAdminModal() {
 export function closeClassOverviewModal() {
   document.getElementById('classOverviewModal').style.display = 'none';
   document.getElementById('classOverviewGrid').innerHTML = '';
+  document.getElementById('classHistoryView').innerHTML = '';
   activeClassOverview = null;
 }
 
@@ -256,7 +450,13 @@ async function renderManagedClasses() {
     overviewBtn.type = 'button';
     overviewBtn.className = 'btn btn-sm';
     overviewBtn.textContent = '📊 Hold-overblik';
-    overviewBtn.addEventListener('click', () => openClassOverviewModal(cls));
+    overviewBtn.addEventListener('click', () => openClassOverviewModal(cls, 'tree'));
+
+    const todayBtn = document.createElement('button');
+    todayBtn.type = 'button';
+    todayBtn.className = 'btn btn-sm btn-success';
+    todayBtn.textContent = '📅 I dag & Historik';
+    todayBtn.addEventListener('click', () => openClassOverviewModal(cls, 'history'));
 
     const valBtn = document.createElement('button');
     valBtn.type = 'button';
@@ -293,7 +493,7 @@ async function renderManagedClasses() {
       cbs.onAppChanged();
     });
 
-    btns.append(overviewBtn, stuBtn, catBtn, valBtn, delBtn);
+    btns.append(overviewBtn, todayBtn, stuBtn, catBtn, valBtn, delBtn);
     tag.appendChild(btns);
     container.appendChild(tag);
   });
@@ -383,6 +583,7 @@ async function viewClassProgress(cls) {
     }
 
     let classSkills = state.allSkills.filter((s) => (s.lang || 'da') === state.lang);
+    if (classSkills.length === 0) classSkills = state.allSkills.filter((s) => (s.lang || 'da') === 'da');
     if (cls.active_categories?.length) {
       const allowedIds = new Set(state.allSkills.filter((s) => cls.active_categories.includes(s.cat)).map((s) => s.id));
       classSkills = classSkills.filter((s) => allowedIds.has(s.id));
@@ -394,6 +595,7 @@ async function viewClassProgress(cls) {
     students.forEach((stu) => {
       const done = classSkills.filter((s) => isSkillAchieved(stu.progress, s.id)).length;
       const pending = classSkills.filter((s) => isSkillPending(stu.progress, s.id)).length;
+      const todayCount = countTodayForStudent(stu, classSkills);
       const title = calculateGlobalTitle(langSkills, stu.progress);
 
       const row = document.createElement('div');
@@ -401,6 +603,7 @@ async function viewClassProgress(cls) {
       row.innerHTML = `
         <div>
           <strong>${esc(stu.name)}</strong>
+          ${todayCount > 0 ? `<span class="today-pill-badge">✨ ${todayCount} i dag</span>` : ''}
           ${pending > 0 ? `<span style="margin-left:6px; background:var(--pending-btn-bg); color:#fff; padding:2px 8px; border-radius:999px; font-size:0.74rem;">⏳ ${pending} afventer</span>` : ''}
           <br><span style="font-size:0.78rem; color:var(--accent-primary);">${esc(title)}</span>
         </div>
@@ -410,20 +613,32 @@ async function viewClassProgress(cls) {
       right.style.cssText = 'display:flex; align-items:center; gap:8px; flex-wrap:wrap;';
       right.innerHTML = `<span><strong style="color:var(--active-achieved);">${done}</strong> / ${classSkills.length}</span>`;
 
-      const viewBtn = document.createElement('button');
-      viewBtn.type = 'button';
-      viewBtn.className = 'btn btn-sm';
-      viewBtn.textContent = `👁️ ${t('student_view')}`;
-      viewBtn.addEventListener('click', () => {
+      const openStu = (initialTab) => {
         state.inspectedStudent = {
           id: stu.id,
           name: stu.name,
           progress: stu.progress,
           proofs: stu.proofs,
+          completedAt: stu.completedAt || {},
+          verifiedBy: stu.verifiedBy || {},
           cls
         };
+        studentOverlayTab = initialTab;
+        studentHistoryRange = initialTab === 'history' && todayCount > 0 ? 'today' : 'all';
         renderStudentTreeOverlay();
-      });
+      };
+
+      const viewBtn = document.createElement('button');
+      viewBtn.type = 'button';
+      viewBtn.className = 'btn btn-sm';
+      viewBtn.textContent = `👁️ ${t('student_view')}`;
+      viewBtn.addEventListener('click', () => openStu('tree'));
+
+      const histBtn = document.createElement('button');
+      histBtn.type = 'button';
+      histBtn.className = 'btn btn-sm btn-secondary';
+      histBtn.textContent = '📅 Historik';
+      histBtn.addEventListener('click', () => openStu('history'));
 
       const removeBtn = document.createElement('button');
       removeBtn.type = 'button';
@@ -445,7 +660,7 @@ async function viewClassProgress(cls) {
         }
       });
 
-      right.append(viewBtn, removeBtn);
+      right.append(viewBtn, histBtn, removeBtn);
       row.appendChild(right);
       list.appendChild(row);
     });
@@ -455,7 +670,7 @@ async function viewClassProgress(cls) {
 }
 
 /* ============================================================================
-   HOLD-OVERBLIK (SAMLET TRÆ + LISTE OVER MANGLENDE ELEVER PR. UDFORDRING)
+   HOLD-OVERBLIK & HOLD-HISTORIK (I DAG + FULD TIDSLINJE)
    ============================================================================ */
 function buildClassStats(skillsList, students) {
   const bySkill = {};
@@ -484,12 +699,14 @@ function buildClassStats(skillsList, students) {
   return { totalStudents: students.length, students, bySkill };
 }
 
-async function openClassOverviewModal(cls) {
+async function openClassOverviewModal(cls, initialTab = 'tree') {
   const modal = document.getElementById('classOverviewModal');
   const grid = document.getElementById('classOverviewGrid');
+  const hist = document.getElementById('classHistoryView');
   document.getElementById('classOverviewTitle').textContent = cls.name;
   document.getElementById('classOverviewSubtitle').textContent = 'Henter holddata...';
   grid.innerHTML = '';
+  hist.innerHTML = '';
   modal.style.display = 'flex';
 
   try {
@@ -509,12 +726,51 @@ async function openClassOverviewModal(cls) {
       skills: classSkills,
       stats,
       expandedDomains: new Set(),
-      expandedCategories: new Set()
+      expandedCategories: new Set(),
+      tab: initialTab,
+      range: 'today',
+      specificDate: '',
+      branchFilter: '',
+      studentFilter: ''
     };
 
-    renderClassOverviewTree();
+    renderClassOverviewContent();
   } catch (err) {
     document.getElementById('classOverviewSubtitle').textContent = `Fejl: ${err.message}`;
+  }
+}
+
+function renderClassOverviewContent() {
+  if (!activeClassOverview) return;
+  const { cls, skills, stats, tab } = activeClassOverview;
+  const grid = document.getElementById('classOverviewGrid');
+  const hist = document.getElementById('classHistoryView');
+  const legend = document.getElementById('classOverviewLegend');
+
+  const allEntries = buildAchievedHistoryEntries(stats.students, skills);
+  const todayKey = getTodayDateKey();
+  const todayCount = allEntries.filter((e) => e.dateKey === todayKey).length;
+  document.getElementById('classTodayCount').textContent = String(todayCount);
+
+  document.getElementById('btnClassViewTree').setAttribute('aria-pressed', String(tab === 'tree'));
+  document.getElementById('btnClassViewHistory').setAttribute('aria-pressed', String(tab === 'history'));
+  legend.style.display = tab === 'tree' ? 'flex' : 'none';
+
+  const allCompletedSkills = skills.filter(
+    (s) => stats.totalStudents > 0 && (stats.bySkill[s.id]?.achieved.length || 0) === stats.totalStudents
+  ).length;
+
+  document.getElementById('classOverviewSubtitle').textContent =
+    `${stats.totalStudents} elever • ${todayCount} opnået i dag • ${allCompletedSkills} / ${skills.length} udfordringer opnået af alle`;
+
+  if (tab === 'history') {
+    grid.style.display = 'none';
+    hist.style.display = 'flex';
+    renderClassHistoryPanel(hist, allEntries);
+  } else {
+    hist.style.display = 'none';
+    grid.style.display = 'flex';
+    renderClassOverviewTree();
   }
 }
 
@@ -523,17 +779,10 @@ function renderClassOverviewTree() {
   const { cls, skills, stats, expandedDomains, expandedCategories } = activeClassOverview;
   const grid = document.getElementById('classOverviewGrid');
 
-  const allCompletedSkills = skills.filter(
-    (s) => stats.totalStudents > 0 && (stats.bySkill[s.id]?.achieved.length || 0) === stats.totalStudents
-  ).length;
-
-  document.getElementById('classOverviewSubtitle').textContent =
-    `${stats.totalStudents} elever på holdet • ${allCompletedSkills} / ${skills.length} udfordringer opnået af alle • Klik på en udfordring for at se hvem der mangler`;
-
   if (state.treeStyle === 'hex') {
     renderClassHexViewIntoContainer(grid, skills, stats, {
       onSelectSkill: openClassSkillMissingModal,
-      onRequestRender: renderClassOverviewTree
+      onRequestRender: renderClassOverviewContent
     });
   } else {
     renderClassMolecularIntoContainer(grid, skills, stats, {
@@ -541,16 +790,155 @@ function renderClassOverviewTree() {
       expandedDomains,
       expandedCategories,
       onSelectSkill: openClassSkillMissingModal,
-      onRequestRender: renderClassOverviewTree
+      onRequestRender: renderClassOverviewContent
     });
   }
 
   refreshIcons();
 }
 
+function renderClassHistoryPanel(container, allEntries) {
+  const ov = activeClassOverview;
+  if (!ov) return;
+
+  const filtered = filterHistoryEntries(allEntries, {
+    range: ov.range,
+    specificDate: ov.specificDate,
+    branch: ov.branchFilter,
+    studentId: ov.studentFilter
+  });
+
+  const activeStudentsInPeriod = new Set(filtered.map((e) => e.studentId)).size;
+  const totalPointsInPeriod = filtered.reduce((sum, e) => sum + e.points, 0);
+  const branches = sortCategoriesConsistently([...new Set(ov.skills.map((s) => s.cat))]);
+
+  const rangeButtons = [
+    ['today', 'I dag'],
+    ['7d', 'Sidste 7 dage'],
+    ['30d', 'Sidste 30 dage'],
+    ['all', 'Al historik']
+  ];
+
+  container.innerHTML = `
+    <div class="history-toolbar">
+      <div class="history-filter-row">
+        <div class="history-filter-pills" role="group" aria-label="Vælg tidsrum">
+          ${rangeButtons
+            .map(
+              ([val, lbl]) => `
+              <button type="button" class="fb-pill-btn class-hist-range-btn" data-range="${val}" aria-pressed="${String(!ov.specificDate && ov.range === val)}">
+                ${esc(lbl)}
+              </button>
+            `
+            )
+            .join('')}
+        </div>
+        <button type="button" class="btn btn-sm btn-secondary" id="btnExportClassHistoryCsv">📥 Eksporter CSV</button>
+      </div>
+
+      <div class="history-extra-filters">
+        <label style="display:flex; align-items:center; gap:6px; font-size:0.82rem; color:var(--text-muted);">
+          <span>Specifik dato:</span>
+          <input type="date" id="classHistDateInput" value="${esc(ov.specificDate)}">
+        </label>
+
+        <select id="classHistStudentSelect" aria-label="Filtrér på elev">
+          <option value="">Alle elever (${ov.stats.totalStudents})</option>
+          ${ov.stats.students
+            .map(
+              (stu) => `<option value="${esc(stu.id)}" ${ov.studentFilter === stu.id ? 'selected' : ''}>${esc(stu.name)}</option>`
+            )
+            .join('')}
+        </select>
+
+        <select id="classHistBranchSelect" aria-label="Filtrér på gren">
+          <option value="">Alle grene</option>
+          ${branches
+            .map((b) => `<option value="${esc(b)}" ${ov.branchFilter === b ? 'selected' : ''}>${esc(b)}</option>`)
+            .join('')}
+        </select>
+
+        ${
+          ov.specificDate || ov.studentFilter || ov.branchFilter
+            ? '<button type="button" class="btn btn-sm btn-secondary" id="btnResetClassHistFilters">↺ Nulstil filtre</button>'
+            : ''
+        }
+      </div>
+    </div>
+
+    <div class="history-summary-grid">
+      <div class="history-stat-card">
+        <span class="history-stat-label">Opnåede udfordringer</span>
+        <span class="history-stat-value">${filtered.length}</span>
+      </div>
+      <div class="history-stat-card">
+        <span class="history-stat-label">Aktive elever</span>
+        <span class="history-stat-value">${activeStudentsInPeriod} / ${ov.stats.totalStudents}</span>
+      </div>
+      <div class="history-stat-card">
+        <span class="history-stat-label">Samlede point</span>
+        <span class="history-stat-value" style="color:var(--in-progress-color);">${totalPointsInPeriod} pt</span>
+      </div>
+    </div>
+
+    ${renderGroupedHistoryMarkup(filtered, { showStudentName: true })}
+  `;
+
+  container.querySelectorAll('.class-hist-range-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      ov.range = btn.dataset.range;
+      ov.specificDate = '';
+      renderClassHistoryPanel(container, allEntries);
+    });
+  });
+
+  container.querySelector('#classHistDateInput')?.addEventListener('change', (e) => {
+    ov.specificDate = e.target.value;
+    renderClassHistoryPanel(container, allEntries);
+  });
+
+  container.querySelector('#classHistStudentSelect')?.addEventListener('change', (e) => {
+    ov.studentFilter = e.target.value;
+    renderClassHistoryPanel(container, allEntries);
+  });
+
+  container.querySelector('#classHistBranchSelect')?.addEventListener('change', (e) => {
+    ov.branchFilter = e.target.value;
+    renderClassHistoryPanel(container, allEntries);
+  });
+
+  container.querySelector('#btnResetClassHistFilters')?.addEventListener('click', () => {
+    ov.specificDate = '';
+    ov.studentFilter = '';
+    ov.branchFilter = '';
+    ov.range = 'today';
+    renderClassHistoryPanel(container, allEntries);
+  });
+
+  container.querySelector('#btnExportClassHistoryCsv')?.addEventListener('click', () => {
+    if (!filtered.length) return alert('Ingen historik at eksportere for det valgte filter.');
+    const rows = [['Dato', 'Klokkeslaet', 'Hold', 'Elev', 'Gren', 'Trin', 'Udfordring', 'Point', 'Godkendt']];
+    filtered.forEach((item) => {
+      rows.push([
+        item.dateKey === 'UNKNOWN' ? '' : item.dateKey,
+        formatClockTime(item.completedAt),
+        ov.cls.name,
+        item.studentName,
+        item.category,
+        item.level,
+        item.skillTitle,
+        item.points,
+        item.verified ? 'Ja' : 'Nej'
+      ]);
+    });
+    const safeName = ov.cls.name.toLowerCase().replace(/[^a-z0-9æøå_-]+/gi, '-');
+    downloadCSV(`historik-${safeName}-${getTodayDateKey()}.csv`, rows);
+  });
+}
+
 function openClassSkillMissingModal(skill) {
   if (!activeClassOverview) return;
-  const { cls, stats } = activeClassOverview;
+  const { stats } = activeClassOverview;
   const stat = stats.bySkill[skill.id] || { achieved: [], pending: [], inProgress: [], notStarted: [], missing: [] };
 
   document.getElementById('classSkillMissingMeta').textContent =
@@ -596,8 +984,12 @@ function openClassSkillMissingModal(skill) {
           try {
             await teacherSetStudentSkill(stu.id, skill.id, 'achieved', state.user.id);
             stu.progress[skill.id] = 'achieved';
+            if (!stu.completedAt) stu.completedAt = {};
+            if (!stu.verifiedBy) stu.verifiedBy = {};
+            stu.completedAt[skill.id] = new Date().toISOString();
+            stu.verifiedBy[skill.id] = state.user.id;
             activeClassOverview.stats = buildClassStats(activeClassOverview.skills, activeClassOverview.stats.students);
-            renderClassOverviewTree();
+            renderClassOverviewContent();
             openClassSkillMissingModal(skill);
           } catch (err) {
             alert(`Kunne ikke godkende: ${err.message}`);
@@ -621,19 +1013,26 @@ function openClassSkillMissingModal(skill) {
     achievedList.innerHTML = '<span style="font-size:0.84rem; color:var(--text-muted);">Ingen elever har opnået udfordringen endnu.</span>';
   } else {
     achievedList.innerHTML = stat.achieved
-      .map((stu) => `<div class="student-row"><span>✓ ${esc(stu.name)}</span></div>`)
+      .map((stu) => {
+        const ts = stu.completedAt?.[skill.id];
+        const datePart = ts ? `${formatDateHeading(toLocalDateKey(new Date(ts)))} kl. ${formatClockTime(ts)}` : '';
+        return `<div class="student-row"><span>✓ ${esc(stu.name)}</span><span style="font-size:0.78rem; color:var(--text-muted);">${esc(datePart)}</span></div>`;
+      })
       .join('');
   }
 
   document.getElementById('classSkillMissingModal').style.display = 'flex';
 }
 
+/* ============================================================================
+   ELEV-OVERSIGT & ELEV-HISTORIK
+   ============================================================================ */
 export async function renderStudentTreeOverlay() {
   const stu = state.inspectedStudent;
   if (!stu) return;
 
   const langSkills = state.allSkills.filter((s) => (s.lang || 'da') === state.lang);
-  let inspectSkills = langSkills;
+  let inspectSkills = langSkills.length ? langSkills : state.allSkills.filter((s) => (s.lang || 'da') === 'da');
   if (stu.cls?.active_categories?.length) {
     const allowedIds = new Set(
       state.allSkills.filter((s) => stu.cls.active_categories.includes(s.cat)).map((s) => s.id)
@@ -647,29 +1046,122 @@ export async function renderStudentTreeOverlay() {
   const pending = inspectSkills.filter((s) => isSkillPending(stu.progress, s.id));
   document.getElementById('studentTreeScore').textContent = `${done} / ${inspectSkills.length}`;
 
+  const allStuEntries = buildAchievedHistoryEntries([stu], inspectSkills);
+  const todayKey = getTodayDateKey();
+  const todayStuCount = allStuEntries.filter((e) => e.dateKey === todayKey).length;
+  document.getElementById('studentTodayCount').textContent = String(todayStuCount);
+
+  document.getElementById('btnStudentViewTree').setAttribute('aria-pressed', String(studentOverlayTab === 'tree'));
+  document.getElementById('btnStudentViewHistory').setAttribute('aria-pressed', String(studentOverlayTab === 'history'));
+
   const approveBtn = document.getElementById('btnApproveAllPending');
   approveBtn.style.display = pending.length > 0 ? 'inline-flex' : 'none';
   document.getElementById('pendingApproveCount').textContent = String(pending.length);
 
-  const targetContainer = document.getElementById('studentHoneycombGrid');
-  if (state.treeStyle === 'hex') {
-    renderHexViewIntoContainer(targetContainer, inspectSkills, stu.progress, {
-      isReadOnly: true,
-      proofMap: stu.proofs,
-      onOpenSkill: cbs.onOpenSkill,
-      onRequestRender: renderStudentTreeOverlay
-    });
+  const treeContainer = document.getElementById('studentHoneycombGrid');
+  const histContainer = document.getElementById('studentHistoryView');
+
+  if (studentOverlayTab === 'history') {
+    treeContainer.style.display = 'none';
+    histContainer.style.display = 'flex';
+    renderStudentHistoryPanel(histContainer, stu, allStuEntries);
   } else {
-    await renderMolecularIntoContainer(targetContainer, inspectSkills, stu.progress, {
-      isReadOnly: true,
-      proofMap: stu.proofs,
-      onOpenSkill: cbs.onOpenSkill,
-      onRequestRender: renderStudentTreeOverlay
-    });
+    histContainer.style.display = 'none';
+    treeContainer.style.display = 'flex';
+    if (state.treeStyle === 'hex') {
+      renderHexViewIntoContainer(treeContainer, inspectSkills, stu.progress, {
+        isReadOnly: true,
+        proofMap: stu.proofs,
+        onOpenSkill: cbs.onOpenSkill,
+        onRequestRender: renderStudentTreeOverlay
+      });
+    } else {
+      await renderMolecularIntoContainer(treeContainer, inspectSkills, stu.progress, {
+        isReadOnly: true,
+        proofMap: stu.proofs,
+        onOpenSkill: cbs.onOpenSkill,
+        onRequestRender: renderStudentTreeOverlay
+      });
+    }
   }
 
   document.getElementById('studentTreeModal').style.display = 'flex';
   refreshIcons();
+}
+
+function renderStudentHistoryPanel(container, stu, allEntries) {
+  const filtered = filterHistoryEntries(allEntries, { range: studentHistoryRange });
+  const totalPts = filtered.reduce((sum, e) => sum + e.points, 0);
+  const uniqueDays = new Set(filtered.filter((e) => e.dateKey !== 'UNKNOWN').map((e) => e.dateKey)).size;
+
+  const rangeButtons = [
+    ['today', 'I dag'],
+    ['7d', 'Sidste 7 dage'],
+    ['30d', 'Sidste 30 dage'],
+    ['all', 'Al historik']
+  ];
+
+  container.innerHTML = `
+    <div class="history-toolbar">
+      <div class="history-filter-row">
+        <div class="history-filter-pills" role="group" aria-label="Vælg tidsrum for elev">
+          ${rangeButtons
+            .map(
+              ([val, lbl]) => `
+              <button type="button" class="fb-pill-btn stu-hist-range-btn" data-range="${val}" aria-pressed="${String(studentHistoryRange === val)}">
+                ${esc(lbl)}
+              </button>
+            `
+            )
+            .join('')}
+        </div>
+        <button type="button" class="btn btn-sm btn-secondary" id="btnExportStudentHistoryCsv">📥 Eksporter CSV</button>
+      </div>
+    </div>
+
+    <div class="history-summary-grid">
+      <div class="history-stat-card">
+        <span class="history-stat-label">Opnåede udfordringer</span>
+        <span class="history-stat-value">${filtered.length}</span>
+      </div>
+      <div class="history-stat-card">
+        <span class="history-stat-label">Aktive dage</span>
+        <span class="history-stat-value">${uniqueDays}</span>
+      </div>
+      <div class="history-stat-card">
+        <span class="history-stat-label">Optjente point</span>
+        <span class="history-stat-value" style="color:var(--in-progress-color);">${totalPts} pt</span>
+      </div>
+    </div>
+
+    ${renderGroupedHistoryMarkup(filtered, { showStudentName: false })}
+  `;
+
+  container.querySelectorAll('.stu-hist-range-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      studentHistoryRange = btn.dataset.range;
+      renderStudentHistoryPanel(container, stu, allEntries);
+    });
+  });
+
+  container.querySelector('#btnExportStudentHistoryCsv')?.addEventListener('click', () => {
+    if (!filtered.length) return alert('Ingen historik at eksportere for det valgte filter.');
+    const rows = [['Dato', 'Klokkeslaet', 'Elev', 'Gren', 'Trin', 'Udfordring', 'Point', 'Godkendt']];
+    filtered.forEach((item) => {
+      rows.push([
+        item.dateKey === 'UNKNOWN' ? '' : item.dateKey,
+        formatClockTime(item.completedAt),
+        stu.name,
+        item.category,
+        item.level,
+        item.skillTitle,
+        item.points,
+        item.verified ? 'Ja' : 'Nej'
+      ]);
+    });
+    const safeName = stu.name.toLowerCase().replace(/[^a-z0-9æøå_-]+/gi, '-');
+    downloadCSV(`elev-historik-${safeName}-${getTodayDateKey()}.csv`, rows);
+  });
 }
 
 async function approveAllPendingForInspected() {
@@ -677,9 +1169,14 @@ async function approveAllPendingForInspected() {
   if (!stu || !state.user) return;
   const pendingIds = Object.keys(stu.progress).filter((id) => stu.progress[id] === 'pending');
 
+  const nowIso = new Date().toISOString();
   for (const skillId of pendingIds) {
     await teacherSetStudentSkill(stu.id, skillId, 'achieved', state.user.id);
     stu.progress[skillId] = 'achieved';
+    if (!stu.completedAt) stu.completedAt = {};
+    if (!stu.verifiedBy) stu.verifiedBy = {};
+    stu.completedAt[skillId] = nowIso;
+    stu.verifiedBy[skillId] = state.user.id;
   }
   await renderStudentTreeOverlay();
   if (stu.cls) await viewClassProgress(stu.cls);
@@ -688,7 +1185,9 @@ async function approveAllPendingForInspected() {
 function closeStudentTreeModal() {
   document.getElementById('studentTreeModal').style.display = 'none';
   document.getElementById('studentHoneycombGrid').innerHTML = '';
+  document.getElementById('studentHistoryView').innerHTML = '';
   state.inspectedStudent = null;
+  studentOverlayTab = 'tree';
   state.studentViewExpandedDomains.clear();
   state.studentViewExpandedCategories.clear();
 }
