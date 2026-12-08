@@ -630,3 +630,101 @@ async function handleDeleteOwnCustomSkill() {
     alert(`Kunne ikke slette: ${err.message}`);
   }
 }
+export function openQuickFeedbackPopup(skill, onAwarded) {
+  let modal = document.getElementById('quickFeedbackModal');
+  if (!modal) {
+    modal = document.createElement('div');
+    modal.id = 'quickFeedbackModal';
+    modal.className = 'feedback-popup-modal';
+    modal.setAttribute('role', 'dialog');
+    modal.setAttribute('aria-modal', 'true');
+    modal.innerHTML = `
+      <div class="modal-box" style="width:460px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+          <h3 style="margin:0; color:var(--accent-primary);">💬 ${esc(t('fb_heading'))}</h3>
+          <button type="button" class="btn btn-sm btn-secondary" id="btnSkipQuickFb">✕</button>
+        </div>
+        <p style="font-size:0.82rem; color:var(--text-muted); margin-top:0;">
+          Udført feedback giver <strong>+1 Giv det videre-point</strong>.
+        </p>
+        <div id="quickFbBody"></div>
+      </div>
+    `;
+    document.body.appendChild(modal);
+    modal.querySelector('#btnSkipQuickFb').addEventListener('click', () => {
+      modal.style.display = 'none';
+    });
+  }
+
+  const body = modal.querySelector('#quickFbBody');
+  const draft = {
+    scope_fit: 'just_right',
+    difficulty_score: 3,
+    understood_example: 3,
+    understood_why: 4,
+    knows_how_to_use: 4,
+    comment: ''
+  };
+
+  body.innerHTML = `
+    <form id="quickFbForm" class="feedback-form">
+      <div><strong>${esc(t('fb_scope_label'))}</strong>
+        <select id="qfbScope">
+          <option value="too_small">${esc(t('fb_scope_small'))}</option>
+          <option value="just_right" selected>${esc(t('fb_scope_right'))}</option>
+          <option value="too_big">${esc(t('fb_scope_big'))}</option>
+        </select>
+      </div>
+      <div><strong>${esc(t('fb_difficulty_label'))}</strong>
+        <input type="number" id="qfbDiff" min="1" max="5" value="3">
+      </div>
+      <div><strong>${esc(t('fb_why_label'))}</strong>
+        <input type="number" id="qfbWhy" min="1" max="5" value="4">
+      </div>
+      <div><strong>${esc(t('fb_use_label'))}</strong>
+        <input type="number" id="qfbUse" min="1" max="5" value="4">
+      </div>
+      <div><strong>${esc(t('fb_comment_label'))}</strong>
+        <textarea id="qfbComment" rows="2"></textarea>
+      </div>
+      <div style="display:flex; justify-content:flex-end; gap:8px;">
+        <button type="button" class="btn btn-sm btn-secondary" id="qfbLater">${esc(t('cancel'))}</button>
+        <button type="submit" class="btn btn-sm">${esc(t('fb_submit'))}</button>
+      </div>
+    </form>
+  `;
+
+  body.querySelector('#qfbLater').addEventListener('click', () => {
+    modal.style.display = 'none';
+  });
+
+  body.querySelector('#quickFbForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (!state.user) {
+      modal.style.display = 'none';
+      return;
+    }
+    await saveSkillFeedback({
+      user_id: state.user.id,
+      skill_id: skill.id,
+      lang: skill.lang || state.lang,
+      skill_version: skill.version || 1,
+      scope_fit: body.querySelector('#qfbScope').value,
+      difficulty_score: Number(body.querySelector('#qfbDiff').value) || 3,
+      understood_example: draft.understood_example,
+      understood_why: Number(body.querySelector('#qfbWhy').value) || 4,
+      knows_how_to_use: Number(body.querySelector('#qfbUse').value) || 4,
+      comment: body.querySelector('#qfbComment').value.trim(),
+      updated_at: new Date().toISOString()
+    });
+
+    const awarded = await awardFeedbackMentorPoint(state.user.id, skill.id, skill.lang || state.lang, skill.version || 1);
+    if (awarded) {
+      state.mentorPointsEarned = (state.mentorPointsEarned || 0) + 1;
+      if (typeof onAwarded === 'function') onAwarded();
+    }
+    modal.style.display = 'none';
+  });
+
+  modal.style.display = 'flex';
+}
