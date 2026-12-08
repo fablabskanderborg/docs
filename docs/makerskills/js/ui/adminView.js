@@ -21,6 +21,7 @@ import {
 } from '../api.js';
 import { calculateGlobalTitle, isSkillAchieved, isSkillPending } from '../engine/progression.js';
 import { renderMolecularIntoContainer } from './molecularView.js';
+import { renderHexViewIntoContainer } from './hexView.js';
 
 let cbs = {};
 
@@ -435,17 +436,22 @@ export async function renderStudentTreeOverlay() {
   approveBtn.style.display = pending.length > 0 ? 'inline-flex' : 'none';
   document.getElementById('pendingApproveCount').textContent = String(pending.length);
 
-  await renderMolecularIntoContainer(
-    document.getElementById('studentHoneycombGrid'),
-    inspectSkills,
-    stu.progress,
-    {
+  const targetContainer = document.getElementById('studentHoneycombGrid');
+  if (state.treeStyle === 'hex') {
+    renderHexViewIntoContainer(targetContainer, inspectSkills, stu.progress, {
       isReadOnly: true,
       proofMap: stu.proofs,
       onOpenSkill: cbs.onOpenSkill,
       onRequestRender: renderStudentTreeOverlay
-    }
-  );
+    });
+  } else {
+    await renderMolecularIntoContainer(targetContainer, inspectSkills, stu.progress, {
+      isReadOnly: true,
+      proofMap: stu.proofs,
+      onOpenSkill: cbs.onOpenSkill,
+      onRequestRender: renderStudentTreeOverlay
+    });
+  }
 
   document.getElementById('studentTreeModal').style.display = 'flex';
   refreshIcons();
@@ -460,7 +466,7 @@ async function approveAllPendingForInspected() {
     await teacherSetStudentSkill(stu.id, skillId, 'achieved', state.user.id);
     stu.progress[skillId] = 'achieved';
   }
-  renderStudentTreeOverlay();
+  await renderStudentTreeOverlay();
   if (stu.cls) await viewClassProgress(stu.cls);
 }
 
