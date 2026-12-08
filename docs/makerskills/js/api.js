@@ -135,14 +135,16 @@ export async function fetchUserProgress(userId) {
   const progress = {};
   const verifiedBy = {};
   const proofPaths = {};
+  const completedAt = {};
 
   (data || []).forEach((row) => {
     progress[row.skill_id] = row.status || 'achieved';
     if (row.verified_by) verifiedBy[row.skill_id] = row.verified_by;
     if (row.proof_image_url) proofPaths[row.skill_id] = row.proof_image_url;
+    if (row.completed_at) completedAt[row.skill_id] = row.completed_at;
   });
 
-  return { progress, verifiedBy, proofPaths };
+  return { progress, verifiedBy, proofPaths, completedAt };
 }
 
 export async function saveUserSkillState(userId, skillId, statusVal, proofPath) {
@@ -155,17 +157,19 @@ export async function saveUserSkillState(userId, skillId, statusVal, proofPath) 
     return;
   }
 
+  const payload = {
+    user_id: userId,
+    skill_id: skillId,
+    status: statusVal || 'in_progress',
+    proof_image_url: proofPath || ''
+  };
+  if (statusVal === 'achieved') {
+    payload.completed_at = new Date().toISOString();
+  }
+
   const { error } = await supabaseClient
     .from('user_skills')
-    .upsert(
-      {
-        user_id: userId,
-        skill_id: skillId,
-        status: statusVal || 'in_progress',
-        proof_image_url: proofPath || ''
-      },
-      { onConflict: 'user_id, skill_id' }
-    );
+    .upsert(payload, { onConflict: 'user_id, skill_id' });
   if (error) throw error;
 }
 
@@ -179,17 +183,19 @@ export async function teacherSetStudentSkill(studentId, skillId, newStatus, veri
     return;
   }
 
+  const payload = {
+    user_id: studentId,
+    skill_id: skillId,
+    status: newStatus,
+    verified_by: newStatus === 'achieved' ? verifierId : null
+  };
+  if (newStatus === 'achieved') {
+    payload.completed_at = new Date().toISOString();
+  }
+
   const { error } = await supabaseClient
     .from('user_skills')
-    .upsert(
-      {
-        user_id: studentId,
-        skill_id: skillId,
-        status: newStatus,
-        verified_by: newStatus === 'achieved' ? verifierId : null
-      },
-      { onConflict: 'user_id, skill_id' }
-    );
+    .upsert(payload, { onConflict: 'user_id, skill_id' });
   if (error) throw error;
 }
 
@@ -291,13 +297,17 @@ export async function fetchClassOverviewData(classId) {
       const name = prof?.full_name || prof?.username || `Elev (${m.user_id.slice(0, 5)})`;
       const progress = {};
       const proofs = {};
+      const completedAt = {};
+      const verifiedBy = {};
       (skillsRes.data || [])
         .filter((r) => r.user_id === m.user_id)
         .forEach((r) => {
           progress[r.skill_id] = r.status || 'achieved';
           if (r.proof_image_url) proofs[r.skill_id] = r.proof_image_url;
+          if (r.completed_at) completedAt[r.skill_id] = r.completed_at;
+          if (r.verified_by) verifiedBy[r.skill_id] = r.verified_by;
         });
-      return { id: m.user_id, name, progress, proofs };
+      return { id: m.user_id, name, progress, proofs, completedAt, verifiedBy };
     })
     .sort((a, b) => a.name.localeCompare(b.name, 'da'));
 
