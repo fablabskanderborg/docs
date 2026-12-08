@@ -10,6 +10,7 @@ export const state = {
   role: 'student',
   userName: 'Gæst',
   userClassLabel: 'Intet hold',
+  avatarPath: '',
   enrolledClasses: [],
   mentorPointsEarned: 0,
 
