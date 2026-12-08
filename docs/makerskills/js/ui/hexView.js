@@ -1,0 +1,196 @@
+import { DEFAULT_POINTS, DOMAIN_MAP, DOMAIN_ORDER } from '../config.js';
+import { state } from '../state.js';
+import { t } from '../i18n.js';
+import { esc, sortCategoriesConsistently } from '../utils.js';
+import {
+  computeBranchProgression,
+  getLatestCategoryTitle,
+  isSkillAchieved,
+  isSkillInProgress,
+  isSkillPending
+} from '../engine/progression.js';
+
+const HEX_SVG = `
+  <svg class="hex-svg" viewBox="0 0 100 86.6" aria-hidden="true">
+    <polygon class="hex-outer-frame" points="25,2 75,2 98,43.3 75,84.6 25,84.6 2,43.3" />
+    <polygon class="hex-inner-frame" points="28,9 72,9 90,43.3 72,77.6 28,77.6 10,43.3" />
+  </svg>
+`;
+
+function getFoldText(isExpanded) {
+  if (state.lang === 'en') return isExpanded ? '▲ Hide' : '▼ Show';
+  if (state.lang === 'uk') return isExpanded ? '▲ Приховати' : '▼ Показати';
+  return isExpanded ? '▲ Skjul' : '▼ Vis';
+}
+
+function getCollapsedGroupLabel(lvlObj) {
+  const uniqueSubs = [...new Set(lvlObj.skills.map((s) => (s.subCat || '').trim()).filter(Boolean))];
+  if (uniqueSubs.length === 1) return uniqueSubs[0];
+  return `${t('mastered_tier')} ${lvlObj.level}`;
+}
+
+function createSkillHexButton(skill, progressMap, activeProofs, isReadOnly, onOpenSkill) {
+  const achieved = isSkillAchieved(progressMap, skill.id);
+  const pending = isSkillPending(progressMap, skill.id);
+  const inProg = isSkillInProgress(progressMap, skill.id);
+  const hasPhoto = !!(activeProofs && activeProofs[skill.id]);
+
+  let statusClass = '';
+  if (achieved) statusClass = 'active';
+  else if (pending) statusClass = 'pending';
+  else if (inProg) statusClass = 'in-progress';
+
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = `hex-container ${statusClass} ${!skill.isOfficial ? 'custom-skill' : ''}`;
+  btn.dataset.skillId = skill.id;
+  btn.setAttribute(
+    'aria-label',
+    `${skill.shortDesc}, ${skill.cat} ${t('level')} ${skill.level}, ${statusClass || 'ikke startet'}`
+  );
+
+  btn.innerHTML = `
+    ${HEX_SVG}
+    <div class="hex-content">
+      <i data-lucide="${esc(pending ? 'hourglass' : skill.svg)}" class="hex-icon" aria-hidden="true"></i>
+      <div class="hex-text">${esc(skill.shortDesc)}</div>
+      <div class="hex-level">${skill.level}</div>
+    </div>
+    ${!skill.isOfficial ? `<span class="hex-custom-star" title="${esc(t('custom_badge'))}">★</span>` : ''}
+    ${hasPhoto ? `<span class="hex-mini-badge" aria-hidden="true">📷</span>` : ''}
+  `;
+
+  btn.addEventListener('click', (e) => onOpenSkill(skill, e, isReadOnly, progressMap, activeProofs, 'desc'));
+  return btn;
+}
+
+export function renderHexViewIntoContainer(
+  container,
+  skillsList,
+  progressMap,
+  { isReadOnly = false, proofMap = null, onOpenSkill, onRequestRender }
+) {
+  container.innerHTML = '';
+  const activeProofs = proofMap || state.userProofPaths;
+  const activeDomains = [...new Set(skillsList.map((s) => DOMAIN_MAP[s.cat] || '💻 Software'))];
+  const orderedDomains = DOMAIN_ORDER.filter((d) => activeDomains.includes(d));
+  activeDomains.forEach((d) => {
+    if (!orderedDomains.includes(d)) orderedDomains.push(d);
+  });
+
+  const langSkills = state.allSkills.filter((s) => (s.lang || 'da') === state.lang);
+
+  const gridWrap = document.createElement('div');
+  gridWrap.className = 'hex-grid-wrapper';
+
+  orderedDomains.forEach((domainName) => {
+    const domainSkills = skillsList.filter((s) => (DOMAIN_MAP[s.cat] || '💻 Software') === domainName);
+    if (domainSkills.length === 0) return;
+
+    const section = document.createElement('section');
+    section.className = 'hex-domain-section';
+
+    const header = document.createElement('h2');
+    header.className = 'hex-domain-header';
+    header.textContent = domainName;
+    section.appendChild(header);
+
+    const colsWrap = document.createElement('div');
+    colsWrap.className = 'hex-domain-columns';
+
+    const domainCats = sortCategoriesConsistently([...new Set(domainSkills.map((s) => s.cat))]);
+
+    domainCats.forEach((catName) => {
+      const catSkills = domainSkills.filter((s) => s.cat === catName).sort((a, b) => a.level - b.level);
+      const progState = computeBranchProgression(catName, catSkills, progressMap);
+
+      const col = document.createElement('div');
+      col.className = 'hex-column';
+
+      // Bund-sekskant for grenen
+      const catIcon = catSkills[0]?.svg || 'folder';
+      const catDone = catSkills.filter((s) => isSkillAchieved(progressMap, s.id)).length;
+      const isCatAllDone = catDone === catSkills.length && catSkills.length > 0;
+      const activeBadge = getLatestCategoryTitle(catName, langSkills, progressMap);
+
+      const catHex = document.createElement('div');
+      catHex.className = `hex-container cat-hex-container ${isCatAllDone || activeBadge ? 'completed' : ''}`;
+      catHex.setAttribute('aria-label', `${catName}: ${catDone} af ${catSkills.length}`);
+      catHex.innerHTML = `
+        ${HEX_SVG}
+        <div class="hex-content">
+          <i data-lucide="${esc(catIcon)}" class="cat-big-icon" aria-hidden="true"></i>
+          <div class="hex-cat-name">${esc(catName)}</div>
+          ${activeBadge ? `<div class="hex-cat-badge">🎖️ ${esc(activeBadge)}</div>` : ''}
+        </div>
+      `;
+      col.appendChild(catHex);
+
+      // Kompakt point-/status-pille under grenen
+      const pill = document.createElement('div');
+      pill.className = 'hex-branch-pill';
+      if (progState.nextLockedInfo) {
+        pill.innerHTML = `T${progState.nextLockedInfo.level}: <strong>${progState.nextLockedInfo.earned}/${progState.nextLockedInfo.required} pt</strong>`;
+      } else {
+        const earnedCat = catSkills.reduce(
+          (sum, s) => sum + (isSkillAchieved(progressMap, s.id) ? (s.points ?? DEFAULT_POINTS) : 0),
+          0
+        );
+        pill.innerHTML = `${catDone}/${catSkills.length} • <strong>${earnedCat} pt</strong>`;
+      }
+      col.appendChild(pill);
+
+      // Byg trinene opad: fuldførte trin kollapser til én stiplet grøn samlings-6-kant
+      progState.levelsData.forEach((lvlObj) => {
+        if (lvlObj.visibleSkills.length === 0) return;
+
+        const batchKey = `hex_${catName}_lvl_${lvlObj.level}`;
+
+        if (lvlObj.isUnlocked && lvlObj.isAllAchieved) {
+          const isExpanded = !!state.manuallyExpandedBatches[batchKey];
+          const groupLabel = getCollapsedGroupLabel(lvlObj);
+          const groupIcon = lvlObj.skills[0]?.svg || catIcon;
+
+          const collapsedBtn = document.createElement('button');
+          collapsedBtn.type = 'button';
+          collapsedBtn.className = 'hex-container subcat-hex completed';
+          collapsedBtn.setAttribute('aria-expanded', String(isExpanded));
+          collapsedBtn.setAttribute(
+            'aria-label',
+            `${groupLabel} (${lvlObj.skills.length} opnåede udfordringer) – klik for at ${isExpanded ? 'skjule' : 'vise'}`
+          );
+          collapsedBtn.innerHTML = `
+            ${HEX_SVG}
+            <div class="hex-content">
+              <i data-lucide="${esc(groupIcon)}" class="hex-icon" aria-hidden="true"></i>
+              <div class="hex-text" style="font-size:0.58rem;">${esc(groupLabel)}</div>
+              <div class="subcat-fold-label">${esc(getFoldText(isExpanded))}</div>
+            </div>
+          `;
+          collapsedBtn.addEventListener('click', () => {
+            state.manuallyExpandedBatches[batchKey] = !isExpanded;
+            onRequestRender();
+          });
+          col.appendChild(collapsedBtn);
+
+          if (isExpanded) {
+            lvlObj.visibleSkills.forEach((s) => {
+              col.appendChild(createSkillHexButton(s, progressMap, activeProofs, isReadOnly, onOpenSkill));
+            });
+          }
+        } else {
+          lvlObj.visibleSkills.forEach((s) => {
+            col.appendChild(createSkillHexButton(s, progressMap, activeProofs, isReadOnly, onOpenSkill));
+          });
+        }
+      });
+
+      colsWrap.appendChild(col);
+    });
+
+    section.appendChild(colsWrap);
+    gridWrap.appendChild(section);
+  });
+
+  container.appendChild(gridWrap);
+}
