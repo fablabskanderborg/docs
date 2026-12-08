@@ -259,17 +259,53 @@ export async function joinClassByCode(userId, code) {
   if (joinErr) throw new Error('Du er allerede tilmeldt dette hold eller koden kunne ikke bruges.');
   return cls;
 }
-
-// === PAY-IT-FORWARD (MENTORSHIPS) ===
-export async function fetchMyMentorPoints(userId) {
-  const { data, error } = await supabaseClient
-    .from('skill_mentorships')
-    .select('points_awarded')
-    .eq('mentor_id', userId);
-  if (error || !data) return 0;
-  return data.reduce((sum, r) => sum + (parseInt(r.points_awarded, 10) || 0), 0);
+// === AVATAR (SEPARAT 'avatars'-BUCKET) ===
+export async function uploadUserAvatar(userId, jpegBlob) {
+  const filePath = `${userId}/avatar.jpg`;
+  const { error } = await supabaseClient.storage
+    .from('avatars')
+    .upload(filePath, jpegBlob, { contentType: 'image/jpeg', upsert: true });
+  if (error) throw error;
+  delete state.signedUrlCache[`avatars:${filePath}`];
+  return filePath;
 }
 
+export async function saveProfileAvatar(userId, avatarPath) {
+  const { error } = await supabaseClient
+    .from('profiles')
+    .update({ avatar_url: avatarPath })
+    .eq('id', userId);
+  if (error) throw error;
+}
+
+export async function resolveAvatarDisplayUrl(avatarPath) {
+  if (!avatarPath) return '';
+  if (avatarPath.startsWith('data:') || avatarPath.startsWith('http')) return avatarPath;
+  const cacheKey = `avatars:${avatarPath}`;
+  if (state.signedUrlCache[cacheKey]) return state.signedUrlCache[cacheKey];
+
+  const { data, error } = await supabaseClient.storage
+    .from('avatars')
+    .createSignedUrl(avatarPath, 3600);
+  if (error || !data?.signedUrl) return '';
+  state.signedUrlCache[cacheKey] = data.signedUrl;
+  return data.signedUrl;
+}
+
+// === SAMLEDE "GIV DET VIDERE"-POINT (MENTORHJÆLP + UDFØRT FEEDBACK) ===
+export async function fetchMyMentorPoints(userId) {
+  const [mentorRes, fbRes] = await Promise.all([
+    supabaseClient.from('skill_mentorships').select('points_awarded').eq('mentor_id', userId),
+    supabaseClient.from('skill_feedback').select('id', { count: 'exact', head: true }).eq('user_id', userId)
+  ]);
+
+  const mentorPts = (mentorRes.data || []).reduce(
+    (sum, r) => sum + (parseInt(r.points_awarded, 10) || 0),
+    0
+  );
+  const feedbackPts = fbRes.count || 0;
+  return mentorPts + feedbackPts;
+}
 export async function fetchEligibleMentors(skillId, classId = null) {
   const { data, error } = await supabaseClient.rpc('get_eligible_mentors', {
     p_skill_id: skillId,
