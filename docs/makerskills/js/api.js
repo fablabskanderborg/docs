@@ -73,7 +73,7 @@ export async function updateProfilePreferences(userId, patch) {
   await supabaseClient.from('profiles').update(patch).eq('id', userId);
 }
 
-// === KATALOG (SKILLS, TÆRSKLER & RØDE FORBINDELSER) ===
+// === KATALOG (SKILLS, TÆRSKLER & FORBINDELSER) ===
 export async function fetchCatalog() {
   const [skillsRes, thRes, connRes] = await Promise.all([
     supabaseClient.from('skills').select('*').order('level', { ascending: true }),
@@ -258,6 +258,50 @@ export async function joinClassByCode(userId, code) {
     .insert({ class_id: cls.id, user_id: userId });
   if (joinErr) throw new Error('Du er allerede tilmeldt dette hold eller koden kunne ikke bruges.');
   return cls;
+}
+
+export async function removeStudentFromClass(classId, studentUserId) {
+  const { error } = await supabaseClient
+    .from('class_members')
+    .delete()
+    .match({ class_id: classId, user_id: studentUserId });
+  if (error) throw error;
+}
+
+export async function fetchClassOverviewData(classId) {
+  const { data: members, error: memErr } = await supabaseClient
+    .from('class_members')
+    .select('user_id')
+    .eq('class_id', classId);
+  if (memErr) throw memErr;
+
+  if (!members || members.length === 0) {
+    return { students: [] };
+  }
+
+  const ids = members.map((m) => m.user_id);
+  const [profRes, skillsRes] = await Promise.all([
+    supabaseClient.from('profiles').select('id, full_name, username').in('id', ids),
+    supabaseClient.from('user_skills').select('*').in('user_id', ids)
+  ]);
+
+  const students = members
+    .map((m) => {
+      const prof = profRes.data?.find((p) => p.id === m.user_id);
+      const name = prof?.full_name || prof?.username || `Elev (${m.user_id.slice(0, 5)})`;
+      const progress = {};
+      const proofs = {};
+      (skillsRes.data || [])
+        .filter((r) => r.user_id === m.user_id)
+        .forEach((r) => {
+          progress[r.skill_id] = r.status || 'achieved';
+          if (r.proof_image_url) proofs[r.skill_id] = r.proof_image_url;
+        });
+      return { id: m.user_id, name, progress, proofs };
+    })
+    .sort((a, b) => a.name.localeCompare(b.name, 'da'));
+
+  return { students };
 }
 
 // === AVATAR (SEPARAT 'avatars'-BUCKET) ===
