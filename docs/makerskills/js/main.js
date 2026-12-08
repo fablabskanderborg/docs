@@ -35,6 +35,8 @@ import {
 } from './ui/editorView.js';
 import {
   closeAdminModal,
+  closeClassOverviewModal,
+  closeClassSkillMissingModal,
   initAdminView,
   openAdminModal,
   renderStudentTreeOverlay
@@ -556,6 +558,8 @@ function wireEvents() {
 
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
+    if (document.getElementById('classSkillMissingModal').style.display === 'flex') return closeClassSkillMissingModal();
+    if (document.getElementById('classOverviewModal').style.display === 'flex') return closeClassOverviewModal();
     if (document.getElementById('enlargedHexModal').style.display === 'flex') return closeEnlargedHexModal();
     if (document.getElementById('customSkillModal').style.display === 'flex') return closeCustomSkillModal();
     if (document.getElementById('visualEditorModal').style.display === 'flex') return attemptCloseVisualEditor();
