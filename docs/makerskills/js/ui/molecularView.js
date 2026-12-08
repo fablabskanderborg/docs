@@ -26,6 +26,7 @@ export async function renderMolecularIntoContainer(
   const curExpandedDomains = isReadOnly ? state.studentViewExpandedDomains : state.expandedDomains;
   const curExpandedCats = isReadOnly ? state.studentViewExpandedCategories : state.expandedCategories;
 
+  // Top-bjælke til fold sammen / tip
   const topBar = document.createElement('div');
   topBar.className = 'organic-breadcrumb-bar';
   if (curExpandedDomains.size > 0 || curExpandedCats.size > 0) {
@@ -47,33 +48,35 @@ export async function renderMolecularIntoContainer(
   }
   container.appendChild(topBar);
 
-  // Vandrette linjer nedefra (stamme) og opad (grundgrene -> grene -> udfordringstrin)
-  const rowGap = 155;
-  const colSpacing = 148;
-  let currentY = 440;
-
   const nodes = [];
   const bonds = [];
 
-  // 1. Stam-bobbel nederst i midten med brugerens cirkelbeskårede avatar
+  // 1. AVATAR-STAMME nederst i midten
   const trunkNode = {
     id: 'TRUNK_AVATAR',
     type: 'trunk',
     x: 0,
-    y: currentY,
-    r: 56
+    y: 0,
+    rx: 86,
+    ry: 54
   };
   nodes.push(trunkNode);
 
-  // 2. Grundgrene på linje over stammen
-  currentY -= rowGap;
-  const domainNodes = [];
+  // 2. DE 4 GRUNDGRENE (Software, Maskiner osv.) i en blød bue over avataren
   const domCount = orderedDomains.length;
-  const domStartX = -((domCount - 1) * (colSpacing * 1.35)) / 2;
+  const domArcStart = -148;
+  const domArcEnd = -32;
+  const domRadiusX = Math.max(210, domCount * 62);
+  const domRadiusY = 148;
 
+  const domainNodes = [];
   orderedDomains.forEach((domainName, idx) => {
     const domSkills = skillsList.filter((s) => (DOMAIN_MAP[s.cat] || '💻 Software') === domainName);
     if (domSkills.length === 0) return;
+
+    const frac = domCount === 1 ? 0.5 : idx / (domCount - 1);
+    const angleDeg = domArcStart + frac * (domArcEnd - domArcStart);
+    const rad = (angleDeg * Math.PI) / 180;
 
     const dNode = {
       id: `DOM_${domainName}`,
@@ -81,146 +84,152 @@ export async function renderMolecularIntoContainer(
       domainName,
       skills: domSkills,
       isExpanded: curExpandedDomains.has(domainName),
-      x: domStartX + idx * (colSpacing * 1.35),
-      y: currentY,
-      r: 52
+      x: Math.round(Math.cos(rad) * domRadiusX),
+      y: Math.round(Math.sin(rad) * domRadiusY),
+      r: 50,
+      baseAngleRad: rad
     };
     nodes.push(dNode);
     domainNodes.push(dNode);
     bonds.push({ source: trunkNode, target: dNode, isActive: dNode.isExpanded });
   });
 
-  // 3. Grenene på linje ovenover aktive grundgrene
-  const activeCats = [];
-  domainNodes.forEach((dNode) => {
-    if (!dNode.isExpanded) return;
+  // 3. GRENENE (f.eks. Filhåndtering, Vektorgrafik osv.) spredt opad fra hver aktiv grundgren
+  const catNodes = [];
+  const openDomainNodes = domainNodes.filter((d) => d.isExpanded);
+
+  // Beregn vandret bredde pr. gren først, så åbne grene med Trin 1 + Trin 2 søjler ikke overlapper hinanden
+  const skillRadius = 43;
+  const skillColGap = 104;  // Vandret afstand mellem Trin 1-søjle og Trin 2-søjle ved siden af
+  const skillRowGap = 102;  // Lodret afstand mellem udfordringer på samme trin over hinanden
+  const branchPadding = 54;
+
+  const domainBranchPlans = openDomainNodes.map((dNode) => {
     const cats = sortCategoriesConsistently([...new Set(dNode.skills.map((s) => s.cat))]);
-    cats.forEach((catName) => {
-      activeCats.push({
-        catName,
-        parentDomain: dNode,
-        skills: dNode.skills.filter((s) => s.cat === catName)
-      });
+    const plans = cats.map((catName) => {
+      const catSkills = dNode.skills.filter((s) => s.cat === catName).sort((a, b) => a.level - b.level);
+      const isCatOpen = curExpandedCats.has(catName);
+      const progState = isCatOpen ? computeBranchProgression(catName, catSkills, progressMap) : null;
+      const visibleLevels = progState
+        ? progState.levelsData.filter((l) => l.visibleSkills.length > 0)
+        : [];
+      const numStepCols = Math.max(1, visibleLevels.length);
+      const footprintW = isCatOpen ? Math.max(120, numStepCols * skillColGap) : 112;
+      return { catName, catSkills, isCatOpen, progState, visibleLevels, footprintW };
     });
+    const totalW = plans.reduce((acc, p) => acc + p.footprintW, 0) + Math.max(0, plans.length - 1) * branchPadding;
+    return { dNode, plans, totalW };
   });
 
-  const catNodes = [];
-  if (activeCats.length > 0) {
-    currentY -= rowGap;
-    const catStartX = -((activeCats.length - 1) * colSpacing) / 2;
+  // Placér grenene oppe over grundgrenene med tilstrækkelig vandret plads til deres Trin 1 / Trin 2 søjler
+  const allPlanWidth =
+    domainBranchPlans.reduce((acc, dp) => acc + dp.totalW, 0) +
+    Math.max(0, domainBranchPlans.length - 1) * 70;
+  let cursorX = -allPlanWidth / 2;
+  const categoryRowY = -275;
 
-    activeCats.forEach((item, idx) => {
-      const catSkills = item.skills.sort((a, b) => a.level - b.level);
+  const skillNodeById = {};
+
+  domainBranchPlans.forEach(({ dNode, plans }) => {
+    plans.forEach((plan, pIdx) => {
+      const catCenterX = Math.round(cursorX + plan.footprintW / 2);
+      // Let bue på gren-boblerne ligesom på skitsen
+      const arcLift = Math.round(Math.sin(((pIdx + 0.5) / Math.max(1, plans.length)) * Math.PI) * 18);
+      const catCenterY = categoryRowY - arcLift;
+
       const cNode = {
-        id: `CAT_${item.catName}`,
+        id: `CAT_${plan.catName}`,
         type: 'category',
-        catName: item.catName,
-        skills: catSkills,
-        isExpanded: curExpandedCats.has(item.catName),
-        x: catStartX + idx * colSpacing,
-        y: currentY,
-        r: 46
+        catName: plan.catName,
+        skills: plan.catSkills,
+        isExpanded: plan.isCatOpen,
+        x: catCenterX,
+        y: catCenterY,
+        r: 45
       };
       nodes.push(cNode);
       catNodes.push(cNode);
-      bonds.push({ source: item.parentDomain, target: cNode, isActive: cNode.isExpanded });
-    });
-  }
+      bonds.push({ source: dNode, target: cNode, isActive: plan.isCatOpen });
 
-  // 4. Ledige udfordringer pr. trin lagt ud på vandret linje over deres gren
-  const skillNodeById = {};
-  const openCats = catNodes.filter((c) => c.isExpanded && c.skills.length > 0);
+      // 4. UDFORDRINGER OPAD FRA GRENEN:
+      //    Trin 1 i lodret søjle over hinanden, Trin 2 i lodret søjle lige ved siden af mod højre osv.
+      if (plan.isCatOpen && plan.visibleLevels.length > 0) {
+        const levelsCount = plan.visibleLevels.length;
+        const firstColX = Math.round(catCenterX - ((levelsCount - 1) * skillColGap) / 2);
+        const baseSkillY = catCenterY - 115;
 
-  if (openCats.length > 0) {
-    const levelBuckets = new Map();
+        plan.visibleLevels.forEach((lvlObj, colIdx) => {
+          const colX = firstColX + colIdx * skillColGap;
+          let prevInCol = cNode;
 
-    openCats.forEach((cNode) => {
-      const progState = computeBranchProgression(cNode.catName, cNode.skills, progressMap);
-      let prevAnchor = cNode;
+          lvlObj.visibleSkills.forEach((s, rowIdx) => {
+            const nodeY = baseSkillY - rowIdx * skillRowGap;
+            const sNode = {
+              id: `SKILL_${s.id}`,
+              type: 'skill',
+              skill: s,
+              x: colX,
+              y: nodeY,
+              r: skillRadius
+            };
+            nodes.push(sNode);
+            skillNodeById[s.id] = sNode;
 
-      progState.levelsData.forEach((lvlObj) => {
-        if (!lvlObj.visibleSkills.length) return;
-        const lvl = lvlObj.level;
-        if (!levelBuckets.has(lvl)) levelBuckets.set(lvl, []);
-
-        lvlObj.visibleSkills.forEach((s) => {
-          levelBuckets.get(lvl).push({
-            skill: s,
-            parentAnchor: prevAnchor
+            // Forbind hver bobbel i søjlen opad til den næste (og den nederste til grenen)
+            bonds.push({
+              source: prevInCol,
+              target: sNode,
+              isActive: true,
+              isAchieved: isSkillAchieved(progressMap, s.id)
+            });
+            prevInCol = sNode;
           });
         });
-
-        if (lvlObj.isUnlocked && lvlObj.visibleSkills.length > 0) {
-          prevAnchor = lvlObj.visibleSkills[0];
-        }
-      });
-    });
-
-    const sortedLevels = [...levelBuckets.keys()].sort((a, b) => a - b);
-    sortedLevels.forEach((lvl) => {
-      currentY -= rowGap;
-      const items = levelBuckets.get(lvl);
-      const startX = -((items.length - 1) * (colSpacing * 1.15)) / 2;
-
-      items.forEach((entry, idx) => {
-        const sNode = {
-          id: `SKILL_${entry.skill.id}`,
-          type: 'skill',
-          skill: entry.skill,
-          x: startX + idx * (colSpacing * 1.15),
-          y: currentY,
-          r: 45
-        };
-        nodes.push(sNode);
-        skillNodeById[entry.skill.id] = sNode;
-
-        const anchorNode =
-          entry.parentAnchor?.type === 'category'
-            ? entry.parentAnchor
-            : skillNodeById[entry.parentAnchor?.id] || openCats[0];
-
-        bonds.push({
-          source: anchorNode,
-          target: sNode,
-          isActive: true,
-          isAchieved: isSkillAchieved(progressMap, entry.skill.id)
-        });
-      });
-    });
-
-    // Undtagelsesforbindelser vises som almindelige forbindelser uden rød farve
-    state.skillConnections.forEach((conn) => {
-      const src = skillNodeById[conn.from_skill_id];
-      const trg = skillNodeById[conn.to_skill_id];
-      if (src && trg) {
-        bonds.push({
-          source: src,
-          target: trg,
-          isActive: true,
-          isAchieved: isSkillAchieved(progressMap, conn.from_skill_id)
-        });
       }
-    });
-  }
 
-  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+      cursorX += plan.footprintW + branchPadding;
+    });
+    cursorX += 24;
+  });
+
+  // Eventuelle undtagelsesforbindelser tegnes som almindelige forbindelser uden rød farve
+  state.skillConnections.forEach((conn) => {
+    const src = skillNodeById[conn.from_skill_id];
+    const trg = skillNodeById[conn.to_skill_id];
+    if (src && trg) {
+      bonds.push({
+        source: src,
+        target: trg,
+        isActive: true,
+        isAchieved: isSkillAchieved(progressMap, conn.from_skill_id)
+      });
+    }
+  });
+
+  // Beregn samlet lærredsstørrelse ud fra alle placerede bobler
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+
   nodes.forEach((n) => {
-    const pad = n.r + 65;
-    if (n.x - pad < minX) minX = n.x - pad;
-    if (n.x + pad > maxX) maxX = n.x + pad;
-    if (n.y - pad < minY) minY = n.y - pad;
-    if (n.y + pad > maxY) maxY = n.y + pad;
+    const padX = (n.rx || n.r) + 60;
+    const padY = (n.ry || n.r) + 60;
+    if (n.x - padX < minX) minX = n.x - padX;
+    if (n.x + padX > maxX) maxX = n.x + padX;
+    if (n.y - padY < minY) minY = n.y - padY;
+    if (n.y + padY > maxY) maxY = n.y + padY;
   });
 
   if (!Number.isFinite(minX)) {
     minX = -320;
     maxX = 320;
     minY = -300;
-    maxY = 520;
+    maxY = 140;
   }
 
-  const canvasW = Math.max(720, Math.round(maxX - minX));
-  const canvasH = Math.max(540, Math.round(maxY - minY));
+  const canvasW = Math.max(740, Math.round(maxX - minX));
+  const canvasH = Math.max(520, Math.round(maxY - minY));
   const offsetX = -minX;
   const offsetY = -minY;
 
@@ -229,6 +238,7 @@ export async function renderMolecularIntoContainer(
   canvasEl.style.width = `${canvasW}px`;
   canvasEl.style.height = `${canvasH}px`;
 
+  // SVG-lag til alle forbindelseslinjer
   const svgNS = 'http://www.w3.org/2000/svg';
   const bondsSvg = document.createElementNS(svgNS, 'svg');
   bondsSvg.setAttribute('class', 'molecular-bonds-svg');
@@ -249,31 +259,33 @@ export async function renderMolecularIntoContainer(
   const langSkills = state.allSkills.filter((s) => (s.lang || 'da') === state.lang);
   const avatarUrl = !isReadOnly && state.avatarPath ? await resolveAvatarDisplayUrl(state.avatarPath) : '';
 
+  // Tegn alle bobler
   nodes.forEach((n) => {
     const cx = Math.round(n.x + offsetX);
     const cy = Math.round(n.y + offsetY);
-    const diameter = n.r * 2;
 
     if (n.type === 'trunk') {
+      const w = n.rx * 2;
+      const h = n.ry * 2;
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'mol-node trunk-node';
-      btn.style.cssText = `width:${diameter}px; height:${diameter}px; left:${cx}px; top:${cy}px;`;
+      btn.style.cssText = `width:${w}px; height:${h}px; left:${cx}px; top:${cy}px; border-radius:999px;`;
       btn.setAttribute('aria-label', `${state.userName} – klik for at uploade avatarbillede`);
       btn.innerHTML = `
-        <svg class="circle-svg" viewBox="0 0 100 100" aria-hidden="true">
-          <circle class="circle-outer-ring" cx="50" cy="50" r="46" />
-          <circle class="circle-inner-ring" cx="50" cy="50" r="41" />
+        <svg class="circle-svg" viewBox="0 0 160 100" aria-hidden="true">
+          <ellipse class="circle-outer-ring" cx="80" cy="50" rx="76" ry="46" />
+          <ellipse class="circle-inner-ring" cx="80" cy="50" rx="70" ry="40" />
         </svg>
-        <div class="circle-content" style="padding:8px;">
-          <div class="trunk-avatar-wrap">
+        <div class="circle-content" style="flex-direction:row; gap:10px; padding:8px 16px;">
+          <div class="trunk-avatar-wrap" style="width:54px; height:54px;">
             ${
               avatarUrl
                 ? `<img src="${esc(avatarUrl)}" alt="${esc(state.userName)}" class="trunk-avatar-img">`
-                : `<i data-lucide="user-circle" aria-hidden="true" style="width:36px; height:36px; color:var(--accent-primary);"></i>`
+                : `<i data-lucide="user-circle" aria-hidden="true" style="width:34px; height:34px; color:var(--accent-primary);"></i>`
             }
           </div>
-          <span class="trunk-avatar-label">${esc(state.userName)}</span>
+          <span class="trunk-avatar-label" style="font-size:0.86rem; max-width:84px;">${esc(state.userName)}</span>
         </div>
       `;
       btn.addEventListener('click', () => {
@@ -282,6 +294,8 @@ export async function renderMolecularIntoContainer(
       canvasEl.appendChild(btn);
       return;
     }
+
+    const diameter = n.r * 2;
 
     if (n.type === 'domain') {
       const domDone = n.skills.filter((s) => isSkillAchieved(progressMap, s.id)).length;
@@ -299,8 +313,8 @@ export async function renderMolecularIntoContainer(
           <circle class="circle-inner-ring" cx="50" cy="50" r="40" />
         </svg>
         <div class="circle-content">
-          <i data-lucide="${esc(domIcon)}" aria-hidden="true" style="width:20px; height:20px; color:var(--accent-primary);"></i>
-          <div class="circle-text" style="font-size:0.78rem; font-weight:800;">${esc(cleanTitle)}</div>
+          <i data-lucide="${esc(domIcon)}" aria-hidden="true" style="width:19px; height:19px; color:var(--accent-primary);"></i>
+          <div class="circle-text" style="font-size:0.76rem; font-weight:800;">${esc(cleanTitle)}</div>
           <div class="circle-level">${domDone} / ${n.skills.length}</div>
         </div>
       `;
@@ -332,7 +346,7 @@ export async function renderMolecularIntoContainer(
           <circle class="circle-inner-ring" cx="50" cy="50" r="40" />
         </svg>
         <div class="circle-content">
-          <div class="circle-text" style="font-size:0.76rem; font-weight:800;">${esc(n.catName)}</div>
+          <div class="circle-text" style="font-size:0.75rem; font-weight:800;">${esc(n.catName)}</div>
           <div class="circle-level">${catDone} / ${n.skills.length}</div>
           ${badge ? `<div class="cat-badge-label">🎖️ ${esc(badge)}</div>` : ''}
         </div>
