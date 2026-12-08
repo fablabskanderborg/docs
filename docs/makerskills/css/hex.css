@@ -1,0 +1,329 @@
+/* ============================================================================
+   6-KANT DESIGN (BIKUBE MED SAMMENFLETTEDE SØJLER & KOLLAPSEREDE TRIN)
+   ============================================================================ */
+.hex-grid-wrapper {
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: flex-end;
+  gap: 36px 46px;
+  padding: 20px 18px 48px 18px;
+  margin: auto;
+}
+
+.hex-domain-section {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+
+.hex-domain-header {
+  font-size: 0.9rem;
+  font-weight: 800;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  color: var(--accent-primary);
+  background: var(--card-bg);
+  border: 1.5px solid var(--inactive-border);
+  border-radius: 999px;
+  padding: 6px 18px;
+  text-align: center;
+}
+
+.hex-domain-columns {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding-top: 56px;
+}
+
+.hex-column {
+  display: flex;
+  flex-direction: column-reverse;
+  align-items: center;
+  gap: 6px;
+  width: 112px;
+  flex-shrink: 0;
+  position: relative;
+}
+
+/* Sammenflettet bikube-forskydning mellem nabosøjler */
+.hex-domain-columns .hex-column:not(:last-child) {
+  margin-right: -18px;
+}
+
+.hex-domain-columns .hex-column:nth-child(even) {
+  transform: translateY(-50px);
+}
+
+.hex-branch-pill {
+  order: -2;
+  margin-top: 8px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  background: var(--card-bg);
+  border: 1px solid var(--inactive-border);
+  border-radius: 999px;
+  padding: 2px 8px;
+  white-space: nowrap;
+  z-index: 5;
+}
+
+.hex-branch-pill strong {
+  color: var(--accent-primary);
+}
+
+/* SEKSKANT-KNAP (Fuld tastatur- og touch-støtte) */
+.hex-container {
+  width: 112px;
+  height: 97px;
+  position: relative;
+  border: none;
+  background: transparent;
+  padding: 0;
+  color: inherit;
+  font-family: inherit;
+  cursor: pointer;
+  z-index: 3;
+  transition: transform 0.16s ease, opacity 0.25s ease;
+  touch-action: manipulation;
+  user-select: none;
+}
+
+.hex-container:hover,
+.hex-container:focus-visible {
+  transform: scale(1.07);
+  z-index: 30;
+}
+
+.hex-container:active {
+  transform: scale(0.96);
+}
+
+.hex-svg {
+  width: 100%;
+  height: 100%;
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: visible;
+}
+
+.hex-outer-frame {
+  fill: var(--card-bg);
+  stroke: var(--inactive-border);
+  stroke-width: 3;
+  transition: stroke 0.25s, fill 0.25s, filter 0.25s;
+}
+
+.hex-inner-frame {
+  fill: var(--inner-bg);
+  stroke: var(--inactive-border);
+  stroke-width: 1.5;
+  transition: stroke 0.25s, fill 0.25s;
+}
+
+/* Grund-sekskant i bunden af hver gren */
+.cat-hex-container {
+  order: -1;
+}
+
+.cat-hex-container .hex-outer-frame {
+  stroke: var(--accent-primary);
+  stroke-width: 3.4;
+}
+
+.cat-hex-container.completed .hex-outer-frame {
+  stroke: var(--active-achieved);
+  fill: var(--achieved-fill);
+  filter: drop-shadow(0 0 9px rgba(34, 197, 94, 0.5));
+}
+
+.cat-hex-container.completed .hex-inner-frame {
+  stroke: var(--active-achieved);
+}
+
+/* Kollapset samling af opnåede udfordringer (stiplet grøn 6-kant) */
+.subcat-hex .hex-outer-frame {
+  stroke-dasharray: 6 3;
+  stroke-width: 3.4;
+  stroke: var(--accent-primary);
+}
+
+.subcat-hex.completed .hex-outer-frame {
+  stroke: var(--active-achieved);
+  stroke-dasharray: 6 3;
+  fill: var(--achieved-fill);
+  filter: drop-shadow(0 0 10px rgba(34, 197, 94, 0.55));
+}
+
+.subcat-hex.completed .hex-inner-frame {
+  stroke: var(--active-achieved);
+  stroke-dasharray: 4 2;
+}
+
+/* Status-tilstande på udfordrings-sekskanter */
+.hex-container.in-progress .hex-outer-frame {
+  stroke: var(--in-progress-color);
+  stroke-dasharray: 6 3;
+  fill: var(--in-progress-fill);
+}
+.hex-container.in-progress .hex-inner-frame { stroke: var(--in-progress-color); }
+.hex-container.in-progress .hex-icon { color: var(--in-progress-color); }
+
+.hex-container.pending .hex-outer-frame {
+  stroke: var(--pending-color);
+  stroke-dasharray: 5 3;
+  fill: var(--pending-fill);
+}
+.hex-container.pending .hex-inner-frame { stroke: var(--pending-color); }
+.hex-container.pending .hex-icon { color: var(--pending-color); }
+
+.hex-container.active .hex-outer-frame {
+  stroke: var(--active-achieved);
+  stroke-dasharray: none;
+  fill: var(--achieved-fill);
+  filter: drop-shadow(0 0 9px rgba(34, 197, 94, 0.5));
+}
+.hex-container.active .hex-inner-frame { stroke: var(--active-achieved); }
+.hex-container.active .hex-icon { color: var(--active-achieved); }
+
+.hex-container.custom-skill .hex-outer-frame {
+  stroke-dasharray: 4 3;
+}
+
+/* Indhold inde i 6-kanten */
+.hex-content {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 12px 15px;
+  pointer-events: none;
+  text-align: center;
+}
+
+.hex-icon {
+  color: var(--accent-primary);
+  width: 17px;
+  height: 17px;
+  flex-shrink: 0;
+}
+
+.subcat-hex.completed .hex-icon,
+.cat-hex-container.completed .cat-big-icon {
+  color: var(--active-achieved);
+}
+
+.cat-big-icon {
+  width: 24px;
+  height: 24px;
+  color: var(--accent-primary);
+  flex-shrink: 0;
+}
+
+.hex-text {
+  font-size: 0.64rem;
+  font-weight: 700;
+  line-height: 1.14;
+  color: var(--text-main);
+  max-width: 82px;
+  overflow-wrap: break-word;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.hex-level {
+  font-size: 0.64rem;
+  font-weight: 800;
+  color: var(--text-muted);
+  line-height: 1;
+}
+
+.subcat-fold-label {
+  font-size: 0.64rem;
+  font-weight: 800;
+  color: var(--accent-primary);
+  margin-top: 1px;
+}
+
+.hex-cat-name {
+  font-size: 0.62rem;
+  font-weight: 800;
+  color: var(--text-main);
+  line-height: 1.1;
+  max-width: 82px;
+  overflow-wrap: break-word;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.hex-cat-badge {
+  font-size: 0.54rem;
+  font-weight: 800;
+  color: var(--active-achieved);
+  max-width: 80px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hex-mini-badge {
+  position: absolute;
+  bottom: 4px;
+  right: 12px;
+  background: var(--card-bg);
+  border: 1.5px solid var(--accent-primary);
+  border-radius: 50%;
+  width: 20px;
+  height: 20px;
+  font-size: 0.64rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 6;
+  pointer-events: none;
+}
+
+.hex-custom-star {
+  position: absolute;
+  top: 4px;
+  right: 14px;
+  background: var(--accent-primary);
+  color: var(--accent-contrast-text);
+  border-radius: 999px;
+  padding: 0 5px;
+  font-size: 0.6rem;
+  font-weight: 800;
+  z-index: 6;
+  pointer-events: none;
+}
+
+/* Mobil / smal skærm */
+@media (max-width: 768px) {
+  .hex-grid-wrapper {
+    gap: 28px 18px;
+    padding: 14px 8px 40px 8px;
+  }
+  .hex-domain-columns {
+    flex-wrap: wrap;
+    padding-top: 16px;
+    gap: 10px;
+  }
+  .hex-domain-columns .hex-column:not(:last-child) {
+    margin-right: 0;
+  }
+  .hex-domain-columns .hex-column:nth-child(even) {
+    transform: none;
+  }
+}
