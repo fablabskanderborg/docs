@@ -23,10 +23,10 @@ function getFoldText(isExpanded) {
   return isExpanded ? '▲ Skjul' : '▼ Vis';
 }
 
-function getCollapsedGroupLabel(lvlObj) {
-  const uniqueSubs = [...new Set(lvlObj.skills.map((s) => (s.subCat || '').trim()).filter(Boolean))];
+function getCollapsedGroupLabel(skillsInLevel, levelNum) {
+  const uniqueSubs = [...new Set(skillsInLevel.map((s) => (s.subCat || '').trim()).filter(Boolean))];
   if (uniqueSubs.length === 1) return uniqueSubs[0];
-  return `${t('mastered_tier')} ${lvlObj.level}`;
+  return `${t('mastered_tier')} ${levelNum}`;
 }
 
 function createSkillHexButton(skill, progressMap, activeProofs, isReadOnly, onOpenSkill) {
@@ -107,7 +107,6 @@ export function renderHexViewIntoContainer(
       const col = document.createElement('div');
       col.className = 'hex-column';
 
-      // Bund-sekskant for grenen
       const catIcon = catSkills[0]?.svg || 'folder';
       const catDone = catSkills.filter((s) => isSkillAchieved(progressMap, s.id)).length;
       const isCatAllDone = catDone === catSkills.length && catSkills.length > 0;
@@ -126,7 +125,6 @@ export function renderHexViewIntoContainer(
       `;
       col.appendChild(catHex);
 
-      // Kompakt point-/status-pille under grenen
       const pill = document.createElement('div');
       pill.className = 'hex-branch-pill';
       if (progState.nextLockedInfo) {
@@ -140,7 +138,6 @@ export function renderHexViewIntoContainer(
       }
       col.appendChild(pill);
 
-      // Byg trinene opad: fuldførte trin kollapser til én stiplet grøn samlings-6-kant
       progState.levelsData.forEach((lvlObj) => {
         if (lvlObj.visibleSkills.length === 0) return;
 
@@ -148,7 +145,7 @@ export function renderHexViewIntoContainer(
 
         if (lvlObj.isUnlocked && lvlObj.isAllAchieved) {
           const isExpanded = !!state.manuallyExpandedBatches[batchKey];
-          const groupLabel = getCollapsedGroupLabel(lvlObj);
+          const groupLabel = getCollapsedGroupLabel(lvlObj.skills, lvlObj.level);
           const groupIcon = lvlObj.skills[0]?.svg || catIcon;
 
           const collapsedBtn = document.createElement('button');
@@ -181,6 +178,163 @@ export function renderHexViewIntoContainer(
         } else {
           lvlObj.visibleSkills.forEach((s) => {
             col.appendChild(createSkillHexButton(s, progressMap, activeProofs, isReadOnly, onOpenSkill));
+          });
+        }
+      });
+
+      colsWrap.appendChild(col);
+    });
+
+    section.appendChild(colsWrap);
+    gridWrap.appendChild(section);
+  });
+
+  container.appendChild(gridWrap);
+}
+
+/* ============================================================================
+   HOLD-OVERBLIK (6-KANT):
+   - Alle opnået -> fyldt ud med grøn farve
+   - Nogen opnået / i gang -> IKKE fyldt ud, men kantfarve + tæller (X/Y)
+   - Klik på udfordring -> viser liste over elever der mangler udfordringen
+   ============================================================================ */
+function createClassSkillHexButton(skill, stat, totalStudents, onSelectSkill) {
+  const achievedCount = stat?.achieved.length || 0;
+  const activeOthersCount = (stat?.pending.length || 0) + (stat?.inProgress.length || 0);
+  const allDone = totalStudents > 0 && achievedCount === totalStudents;
+  const someActive = !allDone && (achievedCount > 0 || activeOthersCount > 0);
+
+  let stateClass = '';
+  if (allDone) stateClass = 'class-all';
+  else if (someActive) stateClass = 'class-partial';
+
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = `hex-container ${stateClass}`;
+  btn.setAttribute(
+    'aria-label',
+    `${skill.shortDesc}: ${achievedCount} af ${totalStudents} elever har opnået udfordringen. Klik for at se hvem der mangler.`
+  );
+
+  btn.innerHTML = `
+    ${HEX_SVG}
+    <div class="hex-content">
+      <i data-lucide="${esc(skill.svg)}" class="hex-icon" aria-hidden="true"></i>
+      <div class="hex-text">${esc(skill.shortDesc)}</div>
+      <div class="hex-class-counter">${achievedCount}/${totalStudents}</div>
+    </div>
+  `;
+
+  btn.addEventListener('click', () => onSelectSkill(skill));
+  return btn;
+}
+
+export function renderClassHexViewIntoContainer(
+  container,
+  skillsList,
+  classStats,
+  { onSelectSkill, onRequestRender }
+) {
+  container.innerHTML = '';
+  const totalStudents = classStats.totalStudents || 0;
+  const activeDomains = [...new Set(skillsList.map((s) => DOMAIN_MAP[s.cat] || '💻 Software'))];
+  const orderedDomains = DOMAIN_ORDER.filter((d) => activeDomains.includes(d));
+  activeDomains.forEach((d) => {
+    if (!orderedDomains.includes(d)) orderedDomains.push(d);
+  });
+
+  const gridWrap = document.createElement('div');
+  gridWrap.className = 'hex-grid-wrapper';
+
+  orderedDomains.forEach((domainName) => {
+    const domainSkills = skillsList.filter((s) => (DOMAIN_MAP[s.cat] || '💻 Software') === domainName);
+    if (domainSkills.length === 0) return;
+
+    const section = document.createElement('section');
+    section.className = 'hex-domain-section';
+
+    const header = document.createElement('h2');
+    header.className = 'hex-domain-header';
+    header.textContent = domainName;
+    section.appendChild(header);
+
+    const colsWrap = document.createElement('div');
+    colsWrap.className = 'hex-domain-columns';
+
+    const domainCats = sortCategoriesConsistently([...new Set(domainSkills.map((s) => s.cat))]);
+
+    domainCats.forEach((catName) => {
+      const catSkills = domainSkills.filter((s) => s.cat === catName).sort((a, b) => a.level - b.level);
+      const col = document.createElement('div');
+      col.className = 'hex-column';
+
+      const catIcon = catSkills[0]?.svg || 'folder';
+      const allSkillsAllDone =
+        totalStudents > 0 &&
+        catSkills.length > 0 &&
+        catSkills.every((s) => (classStats.bySkill[s.id]?.achieved.length || 0) === totalStudents);
+
+      const catHex = document.createElement('div');
+      catHex.className = `hex-container cat-hex-container ${allSkillsAllDone ? 'completed' : ''}`;
+      catHex.innerHTML = `
+        ${HEX_SVG}
+        <div class="hex-content">
+          <i data-lucide="${esc(catIcon)}" class="cat-big-icon" aria-hidden="true"></i>
+          <div class="hex-cat-name">${esc(catName)}</div>
+        </div>
+      `;
+      col.appendChild(catHex);
+
+      const fullyAchievedSkillsCount = catSkills.filter(
+        (s) => totalStudents > 0 && (classStats.bySkill[s.id]?.achieved.length || 0) === totalStudents
+      ).length;
+      const pill = document.createElement('div');
+      pill.className = 'hex-branch-pill';
+      pill.innerHTML = `Alle: <strong>${fullyAchievedSkillsCount}/${catSkills.length}</strong>`;
+      col.appendChild(pill);
+
+      const uniqueLevels = [...new Set(catSkills.map((s) => parseInt(s.level, 10) || 1))].sort((a, b) => a - b);
+
+      uniqueLevels.forEach((lvl) => {
+        const lvlSkills = catSkills.filter((s) => (parseInt(s.level, 10) || 1) === lvl);
+        const levelAllStudentsDone =
+          totalStudents > 0 &&
+          lvlSkills.length > 0 &&
+          lvlSkills.every((s) => (classStats.bySkill[s.id]?.achieved.length || 0) === totalStudents);
+
+        const batchKey = `class_hex_${catName}_lvl_${lvl}`;
+
+        if (levelAllStudentsDone) {
+          const isExpanded = !!state.manuallyExpandedBatches[batchKey];
+          const groupLabel = getCollapsedGroupLabel(lvlSkills, lvl);
+          const groupIcon = lvlSkills[0]?.svg || catIcon;
+
+          const collapsedBtn = document.createElement('button');
+          collapsedBtn.type = 'button';
+          collapsedBtn.className = 'hex-container subcat-hex completed';
+          collapsedBtn.setAttribute('aria-expanded', String(isExpanded));
+          collapsedBtn.innerHTML = `
+            ${HEX_SVG}
+            <div class="hex-content">
+              <i data-lucide="${esc(groupIcon)}" class="hex-icon" aria-hidden="true"></i>
+              <div class="hex-text" style="font-size:0.58rem;">${esc(groupLabel)}</div>
+              <div class="subcat-fold-label">${esc(getFoldText(isExpanded))}</div>
+            </div>
+          `;
+          collapsedBtn.addEventListener('click', () => {
+            state.manuallyExpandedBatches[batchKey] = !isExpanded;
+            onRequestRender();
+          });
+          col.appendChild(collapsedBtn);
+
+          if (isExpanded) {
+            lvlSkills.forEach((s) => {
+              col.appendChild(createClassSkillHexButton(s, classStats.bySkill[s.id], totalStudents, onSelectSkill));
+            });
+          }
+        } else {
+          lvlSkills.forEach((s) => {
+            col.appendChild(createClassSkillHexButton(s, classStats.bySkill[s.id], totalStudents, onSelectSkill));
           });
         }
       });
