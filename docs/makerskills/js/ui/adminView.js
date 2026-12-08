@@ -412,14 +412,16 @@ async function viewClassProgress(cls) {
   });
 }
 
-export function renderStudentTreeOverlay() {
+export async function renderStudentTreeOverlay() {
   const stu = state.inspectedStudent;
   if (!stu) return;
 
   const langSkills = state.allSkills.filter((s) => (s.lang || 'da') === state.lang);
   let inspectSkills = langSkills;
   if (stu.cls?.active_categories?.length) {
-    const allowedIds = new Set(state.allSkills.filter((s) => stu.cls.active_categories.includes(s.cat)).map((s) => s.id));
+    const allowedIds = new Set(
+      state.allSkills.filter((s) => stu.cls.active_categories.includes(s.cat)).map((s) => s.id)
+    );
     inspectSkills = inspectSkills.filter((s) => allowedIds.has(s.id));
   }
 
@@ -433,12 +435,17 @@ export function renderStudentTreeOverlay() {
   approveBtn.style.display = pending.length > 0 ? 'inline-flex' : 'none';
   document.getElementById('pendingApproveCount').textContent = String(pending.length);
 
-  renderMolecularIntoContainer(document.getElementById('studentHoneycombGrid'), inspectSkills, stu.progress, {
-    isReadOnly: true,
-    proofMap: stu.proofs,
-    onOpenSkill: cbs.onOpenSkill,
-    onRequestRender: renderStudentTreeOverlay
-  });
+  await renderMolecularIntoContainer(
+    document.getElementById('studentHoneycombGrid'),
+    inspectSkills,
+    stu.progress,
+    {
+      isReadOnly: true,
+      proofMap: stu.proofs,
+      onOpenSkill: cbs.onOpenSkill,
+      onRequestRender: renderStudentTreeOverlay
+    }
+  );
 
   document.getElementById('studentTreeModal').style.display = 'flex';
   refreshIcons();
