@@ -13,17 +13,25 @@ import {
 import {
   deleteSkill,
   fetchCatalog,
+  fetchClassOverviewData,
   fetchEnrolledClasses,
   fetchFeedbackSummary,
   promoteSkillToOfficial,
+  removeStudentFromClass,
   supabaseClient,
   teacherSetStudentSkill
 } from '../api.js';
-import { calculateGlobalTitle, isSkillAchieved, isSkillPending } from '../engine/progression.js';
-import { renderMolecularIntoContainer } from './molecularView.js';
-import { renderHexViewIntoContainer } from './hexView.js';
+import {
+  calculateGlobalTitle,
+  isSkillAchieved,
+  isSkillInProgress,
+  isSkillPending
+} from '../engine/progression.js';
+import { renderClassMolecularIntoContainer, renderMolecularIntoContainer } from './molecularView.js';
+import { renderClassHexViewIntoContainer, renderHexViewIntoContainer } from './hexView.js';
 
 let cbs = {};
+let activeClassOverview = null; // { cls, skills, stats, expandedDomains, expandedCategories }
 
 export function initAdminView(callbacks) {
   cbs = callbacks;
@@ -65,6 +73,13 @@ export function initAdminView(callbacks) {
 
   document.getElementById('btnCloseStudentTree').addEventListener('click', closeStudentTreeModal);
   document.getElementById('btnApproveAllPending').addEventListener('click', approveAllPendingForInspected);
+
+  document.getElementById('btnCloseClassOverview').addEventListener('click', closeClassOverviewModal);
+  document.getElementById('btnCloseClassSkillMissing').addEventListener('click', closeClassSkillMissingModal);
+  document.getElementById('btnDoneClassSkillMissing').addEventListener('click', closeClassSkillMissingModal);
+  document.getElementById('classSkillMissingModal').addEventListener('click', (e) => {
+    if (e.target.id === 'classSkillMissingModal') closeClassSkillMissingModal();
+  });
 }
 
 export async function openAdminModal() {
@@ -78,6 +93,16 @@ export async function openAdminModal() {
 export function closeAdminModal() {
   document.getElementById('adminModal').style.display = 'none';
   cbs.onAppChanged();
+}
+
+export function closeClassOverviewModal() {
+  document.getElementById('classOverviewModal').style.display = 'none';
+  document.getElementById('classOverviewGrid').innerHTML = '';
+  activeClassOverview = null;
+}
+
+export function closeClassSkillMissingModal() {
+  document.getElementById('classSkillMissingModal').style.display = 'none';
 }
 
 async function renderAdminContent() {
@@ -227,6 +252,12 @@ async function renderManagedClasses() {
     const btns = document.createElement('div');
     btns.style.cssText = 'display:flex; gap:6px; flex-wrap:wrap;';
 
+    const overviewBtn = document.createElement('button');
+    overviewBtn.type = 'button';
+    overviewBtn.className = 'btn btn-sm';
+    overviewBtn.textContent = '📊 Hold-overblik';
+    overviewBtn.addEventListener('click', () => openClassOverviewModal(cls));
+
     const valBtn = document.createElement('button');
     valBtn.type = 'button';
     valBtn.className = `btn btn-sm ${reqVal ? 'btn-pending' : 'btn-secondary'}`;
@@ -262,7 +293,7 @@ async function renderManagedClasses() {
       cbs.onAppChanged();
     });
 
-    btns.append(valBtn, catBtn, stuBtn, delBtn);
+    btns.append(overviewBtn, stuBtn, catBtn, valBtn, delBtn);
     tag.appendChild(btns);
     container.appendChild(tag);
   });
@@ -344,73 +375,257 @@ async function viewClassProgress(cls) {
   list.textContent = 'Henter elever...';
   document.getElementById('adminStudentProgressView').style.display = 'block';
 
-  const { data: members } = await supabaseClient.from('class_members').select('user_id').eq('class_id', cls.id);
-  if (!members?.length) {
-    list.innerHTML = '<span style="color:var(--text-muted);">Ingen elever tilmeldt endnu.</span>';
-    return;
-  }
+  try {
+    const { students } = await fetchClassOverviewData(cls.id);
+    if (!students.length) {
+      list.innerHTML = '<span style="color:var(--text-muted);">Ingen elever tilmeldt endnu.</span>';
+      return;
+    }
 
-  const ids = members.map((m) => m.user_id);
-  const [profRes, skillsRes] = await Promise.all([
-    supabaseClient.from('profiles').select('id, full_name, username').in('id', ids),
-    supabaseClient.from('user_skills').select('*').in('user_id', ids)
-  ]);
+    let classSkills = state.allSkills.filter((s) => (s.lang || 'da') === state.lang);
+    if (cls.active_categories?.length) {
+      const allowedIds = new Set(state.allSkills.filter((s) => cls.active_categories.includes(s.cat)).map((s) => s.id));
+      classSkills = classSkills.filter((s) => allowedIds.has(s.id));
+    }
 
-  let classSkills = state.allSkills.filter((s) => (s.lang || 'da') === state.lang);
-  if (cls.active_categories?.length) {
-    const allowedIds = new Set(state.allSkills.filter((s) => cls.active_categories.includes(s.cat)).map((s) => s.id));
-    classSkills = classSkills.filter((s) => allowedIds.has(s.id));
-  }
+    const langSkills = state.allSkills.filter((s) => (s.lang || 'da') === state.lang);
 
-  list.innerHTML = '';
-  members.forEach((m) => {
-    const prof = profRes.data?.find((p) => p.id === m.user_id);
-    const name = prof?.full_name || prof?.username || `Elev (${m.user_id.slice(0, 5)})`;
-    const prog = {};
-    const proofs = {};
-    (skillsRes.data || [])
-      .filter((r) => r.user_id === m.user_id)
-      .forEach((r) => {
-        prog[r.skill_id] = r.status || 'achieved';
-        if (r.proof_image_url) proofs[r.skill_id] = r.proof_image_url;
+    list.innerHTML = '';
+    students.forEach((stu) => {
+      const done = classSkills.filter((s) => isSkillAchieved(stu.progress, s.id)).length;
+      const pending = classSkills.filter((s) => isSkillPending(stu.progress, s.id)).length;
+      const title = calculateGlobalTitle(langSkills, stu.progress);
+
+      const row = document.createElement('div');
+      row.className = 'student-row';
+      row.innerHTML = `
+        <div>
+          <strong>${esc(stu.name)}</strong>
+          ${pending > 0 ? `<span style="margin-left:6px; background:var(--pending-btn-bg); color:#fff; padding:2px 8px; border-radius:999px; font-size:0.74rem;">⏳ ${pending} afventer</span>` : ''}
+          <br><span style="font-size:0.78rem; color:var(--accent-primary);">${esc(title)}</span>
+        </div>
+      `;
+
+      const right = document.createElement('div');
+      right.style.cssText = 'display:flex; align-items:center; gap:8px; flex-wrap:wrap;';
+      right.innerHTML = `<span><strong style="color:var(--active-achieved);">${done}</strong> / ${classSkills.length}</span>`;
+
+      const viewBtn = document.createElement('button');
+      viewBtn.type = 'button';
+      viewBtn.className = 'btn btn-sm';
+      viewBtn.textContent = `👁️ ${t('student_view')}`;
+      viewBtn.addEventListener('click', () => {
+        state.inspectedStudent = {
+          id: stu.id,
+          name: stu.name,
+          progress: stu.progress,
+          proofs: stu.proofs,
+          cls
+        };
+        renderStudentTreeOverlay();
       });
 
-    const done = classSkills.filter((s) => isSkillAchieved(prog, s.id)).length;
-    const pending = classSkills.filter((s) => isSkillPending(prog, s.id)).length;
-    const title = calculateGlobalTitle(state.allSkills.filter((s) => (s.lang || 'da') === state.lang), prog);
+      const removeBtn = document.createElement('button');
+      removeBtn.type = 'button';
+      removeBtn.className = 'btn btn-sm btn-danger';
+      removeBtn.textContent = '🗑️ Fjern';
+      removeBtn.title = `Fjern ${stu.name} fra holdet`;
+      removeBtn.addEventListener('click', async () => {
+        if (!confirm(`Er du sikker på, at du vil fjerne "${stu.name}" fra holdet "${cls.name}"?`)) return;
+        try {
+          await removeStudentFromClass(cls.id, stu.id);
+          if (state.user && stu.id === state.user.id) {
+            state.enrolledClasses = await fetchEnrolledClasses(state.user.id);
+          }
+          await renderManagedClasses();
+          await viewClassProgress(cls);
+          cbs.onAppChanged();
+        } catch (err) {
+          alert(`Kunne ikke fjerne elev: ${err.message}`);
+        }
+      });
 
-    const row = document.createElement('div');
-    row.className = 'student-row';
-    row.innerHTML = `
-      <div>
-        <strong>${esc(name)}</strong>
-        ${pending > 0 ? `<span style="margin-left:6px; background:var(--pending-btn-bg); color:#fff; padding:2px 8px; border-radius:999px; font-size:0.74rem;">⏳ ${pending} afventer</span>` : ''}
-        <br><span style="font-size:0.78rem; color:var(--accent-primary);">${esc(title)}</span>
-      </div>
-    `;
-
-    const right = document.createElement('div');
-    right.style.cssText = 'display:flex; align-items:center; gap:10px;';
-    right.innerHTML = `<span><strong style="color:var(--active-achieved);">${done}</strong> / ${classSkills.length}</span>`;
-
-    const viewBtn = document.createElement('button');
-    viewBtn.type = 'button';
-    viewBtn.className = 'btn btn-sm';
-    viewBtn.textContent = `👁️ ${t('student_view')}`;
-    viewBtn.addEventListener('click', () => {
-      state.inspectedStudent = {
-        id: m.user_id,
-        name,
-        progress: prog,
-        proofs,
-        cls
-      };
-      renderStudentTreeOverlay();
+      right.append(viewBtn, removeBtn);
+      row.appendChild(right);
+      list.appendChild(row);
     });
-    right.appendChild(viewBtn);
-    row.appendChild(right);
-    list.appendChild(row);
+  } catch (err) {
+    list.innerHTML = `<span style="color:var(--exception-red);">Fejl ved hentning af elever: ${esc(err.message)}</span>`;
+  }
+}
+
+/* ============================================================================
+   HOLD-OVERBLIK (SAMLET TRÆ + LISTE OVER MANGLENDE ELEVER PR. UDFORDRING)
+   ============================================================================ */
+function buildClassStats(skillsList, students) {
+  const bySkill = {};
+  skillsList.forEach((s) => {
+    const achieved = [];
+    const pending = [];
+    const inProgress = [];
+    const notStarted = [];
+
+    students.forEach((stu) => {
+      if (isSkillAchieved(stu.progress, s.id)) achieved.push(stu);
+      else if (isSkillPending(stu.progress, s.id)) pending.push(stu);
+      else if (isSkillInProgress(stu.progress, s.id)) inProgress.push(stu);
+      else notStarted.push(stu);
+    });
+
+    bySkill[s.id] = {
+      achieved,
+      pending,
+      inProgress,
+      notStarted,
+      missing: [...pending, ...inProgress, ...notStarted]
+    };
   });
+
+  return { totalStudents: students.length, students, bySkill };
+}
+
+async function openClassOverviewModal(cls) {
+  const modal = document.getElementById('classOverviewModal');
+  const grid = document.getElementById('classOverviewGrid');
+  document.getElementById('classOverviewTitle').textContent = cls.name;
+  document.getElementById('classOverviewSubtitle').textContent = 'Henter holddata...';
+  grid.innerHTML = '';
+  modal.style.display = 'flex';
+
+  try {
+    const { students } = await fetchClassOverviewData(cls.id);
+    let classSkills = state.allSkills.filter((s) => (s.lang || 'da') === state.lang);
+    if (classSkills.length === 0) {
+      classSkills = state.allSkills.filter((s) => (s.lang || 'da') === 'da');
+    }
+    if (cls.active_categories?.length) {
+      const allowedIds = new Set(state.allSkills.filter((s) => cls.active_categories.includes(s.cat)).map((s) => s.id));
+      classSkills = classSkills.filter((s) => allowedIds.has(s.id));
+    }
+
+    const stats = buildClassStats(classSkills, students);
+    activeClassOverview = {
+      cls,
+      skills: classSkills,
+      stats,
+      expandedDomains: new Set(),
+      expandedCategories: new Set()
+    };
+
+    renderClassOverviewTree();
+  } catch (err) {
+    document.getElementById('classOverviewSubtitle').textContent = `Fejl: ${err.message}`;
+  }
+}
+
+function renderClassOverviewTree() {
+  if (!activeClassOverview) return;
+  const { cls, skills, stats, expandedDomains, expandedCategories } = activeClassOverview;
+  const grid = document.getElementById('classOverviewGrid');
+
+  const allCompletedSkills = skills.filter(
+    (s) => stats.totalStudents > 0 && (stats.bySkill[s.id]?.achieved.length || 0) === stats.totalStudents
+  ).length;
+
+  document.getElementById('classOverviewSubtitle').textContent =
+    `${stats.totalStudents} elever på holdet • ${allCompletedSkills} / ${skills.length} udfordringer opnået af alle • Klik på en udfordring for at se hvem der mangler`;
+
+  if (state.treeStyle === 'hex') {
+    renderClassHexViewIntoContainer(grid, skills, stats, {
+      onSelectSkill: openClassSkillMissingModal,
+      onRequestRender: renderClassOverviewTree
+    });
+  } else {
+    renderClassMolecularIntoContainer(grid, skills, stats, {
+      className: cls.name,
+      expandedDomains,
+      expandedCategories,
+      onSelectSkill: openClassSkillMissingModal,
+      onRequestRender: renderClassOverviewTree
+    });
+  }
+
+  refreshIcons();
+}
+
+function openClassSkillMissingModal(skill) {
+  if (!activeClassOverview) return;
+  const { cls, stats } = activeClassOverview;
+  const stat = stats.bySkill[skill.id] || { achieved: [], pending: [], inProgress: [], notStarted: [], missing: [] };
+
+  document.getElementById('classSkillMissingMeta').textContent =
+    `${skill.cat} • ${t('level')} ${skill.level} • Opnået af ${stat.achieved.length} / ${stats.totalStudents} elever`;
+  document.getElementById('classSkillMissingTitle').textContent = skill.shortDesc;
+  document.getElementById('classSkillMissingDesc').textContent = skill.fullDesc || '';
+  document.getElementById('classSkillMissingHeading').textContent =
+    `Elever der mangler denne udfordring (${stat.missing.length})`;
+
+  const missingList = document.getElementById('classSkillMissingList');
+  missingList.innerHTML = '';
+
+  if (stats.totalStudents === 0) {
+    missingList.innerHTML = '<span style="font-size:0.86rem; color:var(--text-muted);">Der er ingen elever tilmeldt dette hold endnu.</span>';
+  } else if (stat.missing.length === 0) {
+    missingList.innerHTML = '<div style="padding:10px; border-radius:6px; background:var(--achieved-fill); color:var(--active-achieved); font-weight:700;">🎉 Alle elever på holdet har opnået denne udfordring!</div>';
+  } else {
+    stat.missing.forEach((stu) => {
+      const isPend = isSkillPending(stu.progress, skill.id);
+      const isProg = isSkillInProgress(stu.progress, skill.id);
+
+      let badgeHtml = '<span style="font-size:0.76rem; color:var(--text-muted);">○ Ikke startet</span>';
+      if (isPend) {
+        badgeHtml = '<span style="font-size:0.76rem; background:var(--pending-btn-bg); color:#fff; padding:2px 8px; border-radius:999px; font-weight:700;">⏳ Afventer godkendelse</span>';
+      } else if (isProg) {
+        badgeHtml = '<span style="font-size:0.76rem; color:var(--in-progress-color); font-weight:700;">◐ Kan næsten</span>';
+      }
+
+      const row = document.createElement('div');
+      row.className = 'student-row';
+      row.innerHTML = `<strong>${esc(stu.name)}</strong>`;
+
+      const right = document.createElement('div');
+      right.style.cssText = 'display:flex; align-items:center; gap:8px;';
+      right.innerHTML = badgeHtml;
+
+      if (isPend) {
+        const approveBtn = document.createElement('button');
+        approveBtn.type = 'button';
+        approveBtn.className = 'btn btn-sm btn-success';
+        approveBtn.textContent = '✓ Godkend';
+        approveBtn.addEventListener('click', async () => {
+          try {
+            await teacherSetStudentSkill(stu.id, skill.id, 'achieved', state.user.id);
+            stu.progress[skill.id] = 'achieved';
+            activeClassOverview.stats = buildClassStats(activeClassOverview.skills, activeClassOverview.stats.students);
+            renderClassOverviewTree();
+            openClassSkillMissingModal(skill);
+          } catch (err) {
+            alert(`Kunne ikke godkende: ${err.message}`);
+          }
+        });
+        right.appendChild(approveBtn);
+      }
+
+      row.appendChild(right);
+      missingList.appendChild(row);
+    });
+  }
+
+  const achievedDetails = document.getElementById('classSkillAchievedDetails');
+  achievedDetails.open = false;
+  document.getElementById('classSkillAchievedSummary').textContent =
+    `Har opnået udfordringen (${stat.achieved.length})`;
+
+  const achievedList = document.getElementById('classSkillAchievedList');
+  if (stat.achieved.length === 0) {
+    achievedList.innerHTML = '<span style="font-size:0.84rem; color:var(--text-muted);">Ingen elever har opnået udfordringen endnu.</span>';
+  } else {
+    achievedList.innerHTML = stat.achieved
+      .map((stu) => `<div class="student-row"><span>✓ ${esc(stu.name)}</span></div>`)
+      .join('');
+  }
+
+  document.getElementById('classSkillMissingModal').style.display = 'flex';
 }
 
 export async function renderStudentTreeOverlay() {
