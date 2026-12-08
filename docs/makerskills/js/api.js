@@ -213,7 +213,7 @@ export async function deleteProofImage(filePath) {
 export async function resolveProofDisplayUrl(pathOrDataUrl) {
   if (!pathOrDataUrl) return '';
   if (pathOrDataUrl.startsWith('data:') || pathOrDataUrl.startsWith('http')) {
-    return pathOrDataUrl; // Bagudkompatibel med ældre base64-billeder
+    return pathOrDataUrl;
   }
   if (state.signedUrlCache[pathOrDataUrl]) {
     return state.signedUrlCache[pathOrDataUrl];
@@ -259,6 +259,7 @@ export async function joinClassByCode(userId, code) {
   if (joinErr) throw new Error('Du er allerede tilmeldt dette hold eller koden kunne ikke bruges.');
   return cls;
 }
+
 // === AVATAR (SEPARAT 'avatars'-BUCKET) ===
 export async function uploadUserAvatar(userId, jpegBlob) {
   const filePath = `${userId}/avatar.jpg`;
@@ -306,6 +307,7 @@ export async function fetchMyMentorPoints(userId) {
   const feedbackPts = fbRes.count || 0;
   return mentorPts + feedbackPts;
 }
+
 export async function fetchEligibleMentors(skillId, classId = null) {
   const { data, error } = await supabaseClient.rpc('get_eligible_mentors', {
     p_skill_id: skillId,
@@ -325,7 +327,6 @@ export async function fetchExistingMentorForSkill(learnerId, skillId) {
 }
 
 export async function saveSkillMentorship(learnerId, skillId, mentorId, classId = null) {
-  // Fjern eventuel tidligere mentor for samme udfordring før ny gemmes
   await supabaseClient
     .from('skill_mentorships')
     .delete()
@@ -367,34 +368,4 @@ export async function fetchFeedbackSummary() {
     .order('skill_id', { ascending: true });
   if (error) throw error;
   return data || [];
-}
-
-
-export async function saveProfileAvatar(userId, avatarPath) {
-  const { error } = await supabaseClient
-    .from('profiles')
-    .update({ avatar_url: avatarPath })
-    .eq('id', userId);
-  if (error) throw error;
-}
-
-export async function awardFeedbackMentorPoint(userId, skillId, lang, version = 1) {
-  const { data: existing } = await supabaseClient
-    .from('skill_feedback')
-    .select('id')
-    .match({ user_id: userId, skill_id: skillId, lang, skill_version: version })
-    .maybeSingle();
-
-  const isFirstTimeForSkill = !existing;
-  if (!isFirstTimeForSkill) return false;
-
-  const { error } = await supabaseClient.from('skill_mentorships').insert({
-    skill_id: skillId,
-    mentor_id: userId,
-    learner_id: userId,
-    class_id: null,
-    points_awarded: 1
-  });
-  if (error) throw error;
-  return true;
 }
