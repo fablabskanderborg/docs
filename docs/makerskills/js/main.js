@@ -17,6 +17,7 @@ import {
 } from './api.js';
 import { calculateGlobalTitle, isSkillAchieved } from './engine/progression.js';
 import { renderMolecularIntoContainer } from './ui/molecularView.js';
+import { renderHexViewIntoContainer } from './ui/hexView.js';
 import { renderAccessibleListView, renderPrintSheet } from './ui/listAndPrintView.js';
 import { closeEnlargedHexModal, initSkillModal, openSkillEnlargedModal } from './ui/skillModal.js';
 import {
@@ -41,16 +42,26 @@ import {
 
 let tutStep = 0;
 
-// === TEMA & SPROG ===
+// === TEMA, TRÆ-DESIGN & SPROG ===
 function applyTheme(themeName) {
   state.theme = themeName || 'green-dark';
   document.documentElement.setAttribute('data-theme', state.theme);
   localStorage.setItem('ms_theme', state.theme);
-  document.querySelectorAll('.theme-card').forEach((card) => {
+  document.querySelectorAll('[data-theme-choice]').forEach((card) => {
     card.classList.toggle('active', card.dataset.themeChoice === state.theme);
   });
   const authSel = document.getElementById('authPrefTheme');
   if (authSel) authSel.value = state.theme;
+}
+
+function applyTreeStyle(styleName) {
+  state.treeStyle = styleName === 'molecular' ? 'molecular' : 'hex';
+  localStorage.setItem('ms_treeStyle', state.treeStyle);
+  document.querySelectorAll('[data-tree-style]').forEach((btn) => {
+    const active = btn.dataset.treeStyle === state.treeStyle;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', String(active));
+  });
 }
 
 async function handleThemeChange(newTheme) {
@@ -65,7 +76,7 @@ async function handleLanguageChange(newLang) {
   renderApp();
 }
 
-// === AVATAR-UPLOAD FRA STAM-BOBLEN ===
+// === AVATAR-UPLOAD FRA STAM-BOBLEN (MOLEKYLÆR VISNING) ===
 function triggerAvatarUpload() {
   if (!state.user || !supabaseClient) {
     alert('Log ind for at uploade dit eget avatarbillede.');
@@ -138,7 +149,13 @@ function updateViewFilterOptions() {
     select.appendChild(grp);
   }
 
-  const doms = [...new Set(state.allSkills.filter((s) => (s.lang || 'da') === state.lang).map((s) => DOMAIN_MAP[s.cat] || '💻 Software'))];
+  const doms = [
+    ...new Set(
+      state.allSkills
+        .filter((s) => (s.lang || 'da') === state.lang)
+        .map((s) => DOMAIN_MAP[s.cat] || '💻 Software')
+    )
+  ];
   if (doms.length > 1) {
     const grp = document.createElement('optgroup');
     grp.label = '— Områder —';
@@ -195,13 +212,23 @@ async function renderApp() {
   } else {
     listEl.style.display = 'none';
     treeEl.style.display = 'flex';
-    await renderMolecularIntoContainer(treeEl, available, state.userProgress, {
-      isReadOnly: false,
-      proofMap: state.userProofPaths,
-      onOpenSkill: openSkillEnlargedModal,
-      onOpenAvatarUpload: triggerAvatarUpload,
-      onRequestRender: renderApp
-    });
+
+    if (state.treeStyle === 'hex') {
+      renderHexViewIntoContainer(treeEl, available, state.userProgress, {
+        isReadOnly: false,
+        proofMap: state.userProofPaths,
+        onOpenSkill: openSkillEnlargedModal,
+        onRequestRender: renderApp
+      });
+    } else {
+      await renderMolecularIntoContainer(treeEl, available, state.userProgress, {
+        isReadOnly: false,
+        proofMap: state.userProofPaths,
+        onOpenSkill: openSkillEnlargedModal,
+        onOpenAvatarUpload: triggerAvatarUpload,
+        onRequestRender: renderApp
+      });
+    }
   }
 
   refreshIcons();
@@ -251,6 +278,7 @@ async function hydrateLoggedInUser(user) {
 
 async function initData() {
   applyTheme(state.theme);
+  applyTreeStyle(state.treeStyle);
   await loadTranslations(state.lang);
   setViewMode(state.viewMode);
 
@@ -466,6 +494,7 @@ function wireEvents() {
 
   document.getElementById('settingsBtn').addEventListener('click', () => {
     applyTheme(state.theme);
+    applyTreeStyle(state.treeStyle);
     document.getElementById('settingsModal').style.display = 'flex';
   });
   document.getElementById('btnCloseSettings').addEventListener('click', () => {
@@ -474,8 +503,16 @@ function wireEvents() {
   document.getElementById('btnDoneSettings').addEventListener('click', () => {
     document.getElementById('settingsModal').style.display = 'none';
   });
-  document.querySelectorAll('.theme-card').forEach((btn) => {
+
+  document.querySelectorAll('[data-theme-choice]').forEach((btn) => {
     btn.addEventListener('click', () => handleThemeChange(btn.dataset.themeChoice));
+  });
+  document.querySelectorAll('[data-tree-style]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      applyTreeStyle(btn.dataset.treeStyle);
+      if (state.viewMode !== 'tree') setViewMode('tree');
+      else renderApp();
+    });
   });
   document.getElementById('authPrefTheme').addEventListener('change', (e) => handleThemeChange(e.target.value));
 
