@@ -12,7 +12,7 @@ import {
   deleteSkill,
   fetchEligibleMentors,
   fetchExistingMentorForSkill,
-  fetchMyMentorPoints,
+  fetchMyBonusBreakdown,
   fetchUserFeedbackForSkill,
   resolveProofDisplayUrl,
   saveSkillFeedback,
@@ -36,71 +36,66 @@ import {
 let callbacks = {};
 let feedbackDraft = {};
 
+function fireFeedbackConfetti() {
+  if (typeof window.confetti === 'function' && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    window.confetti({ particleCount: 95, spread: 70, origin: { y: 0.65 } });
+  }
+}
+
 function createEmptyFeedbackDraft(existing = null) {
   return {
     scope_fit: existing?.scope_fit ?? null,
-    difficulty_score: existing?.difficulty_score ?? 0,
-    understood_example: existing?.understood_example ?? null,
-    understood_why: existing?.understood_why ?? 0,
-    knows_how_to_use: existing?.knows_how_to_use ?? 0,
+    guide_rating: existing?.guide_rating ?? null,
     comment: existing?.comment || ''
   };
 }
 
-function buildBubbleScale0to5(labelText, fieldKey, draftObj) {
+function buildFiveDotScale(labelText, fieldKey, draftObj) {
   const wrap = document.createElement('div');
-
-  const header = document.createElement('div');
-  header.className = 'fb-row-header';
-
   const lbl = document.createElement('strong');
   lbl.textContent = labelText;
+  wrap.appendChild(lbl);
 
-  const valBadge = document.createElement('span');
-  valBadge.style.cssText = 'font-weight:800; color:var(--accent-primary); font-size:0.82rem;';
+  const scaleWrap = document.createElement('div');
+  scaleWrap.className = 'fb-dot-scale-wrap';
 
-  const resetBtn = document.createElement('button');
-  resetBtn.type = 'button';
-  resetBtn.className = 'fb-bubble-btn fb-reset-btn';
-  resetBtn.textContent = '0';
-  resetBtn.title = 'Sæt til 0';
+  const lowLbl = document.createElement('span');
+  lowLbl.className = 'fb-scale-end';
+  lowLbl.textContent = t('fb_guide_bad');
 
-  const row = document.createElement('div');
-  row.className = 'fb-bubble-scale';
+  const dotRow = document.createElement('div');
+  dotRow.className = 'fb-dot-row';
+
+  const highLbl = document.createElement('span');
+  highLbl.className = 'fb-scale-end';
+  highLbl.textContent = t('fb_guide_good');
 
   const buttons = [];
   const syncVisuals = () => {
     const cur = Number(draftObj[fieldKey]) || 0;
-    valBadge.textContent = `${cur} / 5`;
-    resetBtn.classList.toggle('filled', cur === 0);
     buttons.forEach((btn, idx) => {
-      const bubbleNum = idx + 1;
-      btn.classList.toggle('filled', bubbleNum <= cur);
-      btn.setAttribute('aria-pressed', String(bubbleNum <= cur));
+      const val = idx + 1;
+      btn.classList.toggle('filled', val <= cur);
+      btn.setAttribute('aria-pressed', String(val <= cur));
     });
   };
-
-  resetBtn.addEventListener('click', () => {
-    draftObj[fieldKey] = 0;
-    syncVisuals();
-  });
 
   for (let i = 1; i <= 5; i++) {
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.className = 'fb-bubble-btn';
+    btn.className = 'fb-dot-btn';
     btn.textContent = String(i);
     btn.setAttribute('aria-label', `${labelText}: ${i} af 5`);
     btn.addEventListener('click', () => {
-      draftObj[fieldKey] = draftObj[fieldKey] === i ? i - 1 : i;
+      draftObj[fieldKey] = draftObj[fieldKey] === i ? null : i;
       syncVisuals();
     });
     buttons.push(btn);
-    row.appendChild(btn);
+    dotRow.appendChild(btn);
   }
 
-  header.append(lbl, resetBtn, valBadge);
-  wrap.append(header, row);
+  scaleWrap.append(lowLbl, dotRow, highLbl);
+  wrap.appendChild(scaleWrap);
   syncVisuals();
   return wrap;
 }
@@ -271,7 +266,7 @@ export async function openSkillEnlargedModal(
     teacherRow.style.display = 'none';
   }
 
-  await updateMentorBox(skill, isReadOnly, achieved || pending);
+  await updateHelpersAndMentorBox(skill, isReadOnly, achieved || pending);
 
   const nextRes = findNextRelevantSkill(skill, prog);
   const nextPanel = document.getElementById('nextSkillPanel');
@@ -411,34 +406,18 @@ function buildFeedbackFormElement(skill, existing, onDone) {
 
   form.appendChild(
     buildPillRow(
-      t('fb_scope_label'),
+      t('fb_difficulty_simple_label'),
       'scope_fit',
       [
-        ['too_small', t('fb_scope_small')],
-        ['just_right', t('fb_scope_right')],
-        ['too_big', t('fb_scope_big')]
+        ['too_small', t('fb_diff_easy')],
+        ['just_right', t('fb_diff_ok')],
+        ['too_big', t('fb_diff_hard')]
       ],
       draft
     )
   );
 
-  form.appendChild(buildBubbleScale0to5(t('fb_difficulty_label'), 'difficulty_score', draft));
-
-  form.appendChild(
-    buildPillRow(
-      t('fb_example_label'),
-      'understood_example',
-      [
-        [1, t('fb_example_no')],
-        [2, t('fb_example_part')],
-        [3, t('fb_example_yes')]
-      ],
-      draft
-    )
-  );
-
-  form.appendChild(buildBubbleScale0to5(t('fb_why_label'), 'understood_why', draft));
-  form.appendChild(buildBubbleScale0to5(t('fb_use_label'), 'knows_how_to_use', draft));
+  form.appendChild(buildFiveDotScale(t('fb_guide_rating_label'), 'guide_rating', draft));
 
   const commentWrap = document.createElement('div');
   const commentLbl = document.createElement('strong');
@@ -472,14 +451,15 @@ function buildFeedbackFormElement(skill, existing, onDone) {
         lang: skill.lang || state.lang,
         skill_version: skill.version || 1,
         scope_fit: draft.scope_fit,
-        difficulty_score: Number(draft.difficulty_score) || 0,
-        understood_example: draft.understood_example,
-        understood_why: Number(draft.understood_why) || 0,
-        knows_how_to_use: Number(draft.knows_how_to_use) || 0,
+        guide_rating: draft.guide_rating ? Number(draft.guide_rating) : null,
         comment: (draft.comment || '').trim(),
         updated_at: new Date().toISOString()
       });
-      state.mentorPointsEarned = await fetchMyMentorPoints(state.user.id);
+      fireFeedbackConfetti();
+      const bonus = await fetchMyBonusBreakdown(state.user.id);
+      state.feedbackPointsEarned = bonus.feedbackPts;
+      state.mentorPointsOnly = bonus.mentorPts;
+      state.mentorPointsEarned = bonus.total;
       callbacks.onStateChanged();
       if (typeof onDone === 'function') onDone(statusMsg);
     } catch (err) {
@@ -509,7 +489,7 @@ async function renderFeedbackTab(panel, skill) {
 
   panel.innerHTML = '';
   const form = buildFeedbackFormElement(skill, feedbackDraft, (statusMsg) => {
-    statusMsg.textContent = `${t('fb_saved')} (+1 Giv det videre-point)`;
+    statusMsg.textContent = t('fb_saved');
   });
   panel.appendChild(form);
 }
@@ -540,6 +520,9 @@ export async function openQuickFeedbackPopup(skill) {
     modal.querySelector('#btnSkipQuickFb').addEventListener('click', () => {
       modal.style.display = 'none';
     });
+    modal.addEventListener('click', (e) => {
+      if (e.target === modal) modal.style.display = 'none';
+    });
   }
 
   const existing = await fetchUserFeedbackForSkill(
@@ -568,24 +551,43 @@ export async function openQuickFeedbackPopup(skill) {
   modal.style.display = 'flex';
 }
 
-async function updateMentorBox(skill, isReadOnly, showBox) {
+async function updateHelpersAndMentorBox(skill, isReadOnly, showMentorBox) {
+  const helpersBox = document.getElementById('helpersBox');
+  const helpersChips = document.getElementById('helpersChips');
   const box = document.getElementById('mentorBox');
   const select = document.getElementById('mentorSelect');
   const msg = document.getElementById('mentorStatusMsg');
   msg.textContent = '';
 
-  if (isReadOnly || !showBox || !state.user || !supabaseClient) {
+  if (isReadOnly || !state.user || !supabaseClient || state.enrolledClasses.length === 0) {
+    if (helpersBox) helpersBox.style.display = 'none';
+    box.style.display = 'none';
+    return;
+  }
+
+  const activeClass = state.enrolledClasses.find((c) => c.id === state.selectedViewFilter);
+  const [mentors, existingMentorId] = await Promise.all([
+    fetchEligibleMentors(skill.id, activeClass?.id || null),
+    showMentorBox ? fetchExistingMentorForSkill(state.user.id, skill.id) : Promise.resolve('')
+  ]);
+
+  if (helpersBox && helpersChips) {
+    helpersBox.style.display = 'flex';
+    if (mentors.length === 0) {
+      helpersChips.innerHTML = `<span style="color:var(--text-muted); font-style:italic;">${esc(t('helpers_none'))}</span>`;
+    } else {
+      helpersChips.innerHTML = mentors
+        .map((m) => `<span class="helper-chip">✓ ${esc(m.full_name)}</span>`)
+        .join('');
+    }
+  }
+
+  if (!showMentorBox) {
     box.style.display = 'none';
     return;
   }
 
   box.style.display = 'flex';
-  const activeClass = state.enrolledClasses.find((c) => c.id === state.selectedViewFilter);
-  const [mentors, existingMentorId] = await Promise.all([
-    fetchEligibleMentors(skill.id, activeClass?.id || null),
-    fetchExistingMentorForSkill(state.user.id, skill.id)
-  ]);
-
   select.innerHTML = '';
   const noneOpt = document.createElement('option');
   noneOpt.value = '';
@@ -610,7 +612,10 @@ async function handleSaveMentor() {
   try {
     await saveSkillMentorship(state.user.id, state.activeSkill.id, mentorId, activeClass?.id || null);
     msg.textContent = mentorId ? t('mentor_saved') : '';
-    state.mentorPointsEarned = await fetchMyMentorPoints(state.user.id);
+    const bonus = await fetchMyBonusBreakdown(state.user.id);
+    state.feedbackPointsEarned = bonus.feedbackPts;
+    state.mentorPointsOnly = bonus.mentorPts;
+    state.mentorPointsEarned = bonus.total;
     callbacks.onStateChanged();
   } catch (err) {
     msg.textContent = `Fejl: ${err.message}`;

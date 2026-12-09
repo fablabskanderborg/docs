@@ -19,6 +19,7 @@ import {
   fetchClassOverviewData,
   fetchEnrolledClasses,
   fetchFeedbackSummary,
+  fetchMentorshipHistory,
   promoteSkillToOfficial,
   removeStudentFromClass,
   supabaseClient,
@@ -258,6 +259,10 @@ export function initAdminView(callbacks) {
   });
   document.getElementById('btnStudentViewHistory').addEventListener('click', () => {
     studentOverlayTab = 'history';
+    renderStudentTreeOverlay();
+  });
+  document.getElementById('btnStudentViewMentors')?.addEventListener('click', () => {
+    studentOverlayTab = 'mentors';
     renderStudentTreeOverlay();
   });
 
@@ -1075,6 +1080,7 @@ export async function renderStudentTreeOverlay() {
 
   document.getElementById('btnStudentViewTree').setAttribute('aria-pressed', String(studentOverlayTab === 'tree'));
   document.getElementById('btnStudentViewHistory').setAttribute('aria-pressed', String(studentOverlayTab === 'history'));
+  document.getElementById('btnStudentViewMentors')?.setAttribute('aria-pressed', String(studentOverlayTab === 'mentors'));
 
   const approveBtn = document.getElementById('btnApproveAllPending');
   approveBtn.style.display = pending.length > 0 ? 'inline-flex' : 'none';
@@ -1087,6 +1093,10 @@ export async function renderStudentTreeOverlay() {
     treeContainer.style.display = 'none';
     histContainer.style.display = 'flex';
     renderStudentHistoryPanel(histContainer, stu, allStuEntries);
+  } else if (studentOverlayTab === 'mentors') {
+    treeContainer.style.display = 'none';
+    histContainer.style.display = 'flex';
+    await renderStudentMentorshipPanel(histContainer, stu);
   } else {
     histContainer.style.display = 'none';
     treeContainer.style.display = 'flex';
@@ -1485,4 +1495,56 @@ async function renderAdminStaffList() {
   } catch (err) {
     container.innerHTML = `<span style="font-size:0.82rem; color:var(--exception-red);">Kunne ikke hente brugerliste: ${esc(err.message)}</span>`;
   }
+}
+
+async function renderStudentMentorshipPanel(container, stu) {
+  container.innerHTML = '<div class="history-empty">Indlæser...</div>';
+  const rows = await fetchMentorshipHistory(stu.id);
+  if (!rows.length) {
+    container.innerHTML = `<div class="history-empty">${esc(t('bonus_history_student_empty'))}</div>`;
+    return;
+  }
+
+  const totalPts = rows.reduce((sum, r) => sum + (parseInt(r.points_awarded, 10) || 0), 0);
+  const skillMap = getSkillMetaMap(state.allSkills);
+
+  container.innerHTML = `
+    <div class="history-summary-grid">
+      <div class="history-stat-card">
+        <span class="history-stat-label">Antal giv-det-videre</span>
+        <span class="history-stat-value">${rows.length}</span>
+      </div>
+      <div class="history-stat-card">
+        <span class="history-stat-label">${esc(t('lbl_bonus_points'))}</span>
+        <span class="history-stat-value" style="color:var(--active-achieved);">+${totalPts} pt</span>
+      </div>
+    </div>
+    <section class="history-day-group">
+      <div class="history-day-header">
+        <span>${esc(t('bonus_history_title'))}</span>
+        <span>${rows.length} • +${totalPts} pt</span>
+      </div>
+      <div class="history-day-list">
+        ${rows
+          .map((r) => {
+            const sk = skillMap.get(r.skill_id);
+            const dt = r.created_at ? formatDateHeading(toLocalDateKey(new Date(r.created_at))) : '';
+            const tm = r.created_at ? formatClockTime(r.created_at) : '';
+            return `
+              <div class="history-entry-row">
+                <div class="history-entry-main">
+                  <span class="history-entry-time">${esc(tm)}</span>
+                  <div>
+                    <div><strong>${esc(r.learner_name)}</strong> — ${esc(sk?.shortDesc || r.skill_id)}</div>
+                    <div class="history-entry-meta">${esc(dt)}${sk?.cat ? ` • ${esc(sk.cat)}` : ''}</div>
+                  </div>
+                </div>
+                <strong style="color:var(--active-achieved); white-space:nowrap;">+${r.points_awarded} pt</strong>
+              </div>
+            `;
+          })
+          .join('')}
+      </div>
+    </section>
+  `;
 }
