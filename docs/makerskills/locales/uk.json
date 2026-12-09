@@ -196,5 +196,11 @@
   "bonus_history_student_empty": "Учень ще не отримував балів «Передай далі».",
   "bonus_received_splash_title": "НОВІ БАЛИ «ПЕРЕДАЙ ДАЛІ»!",
   "bonus_received_splash_sub": "Ви допомогли іншим у групі та отримали бонусні бали від:",
-  "student_mentorships_tab": "🤝 Передай далі"
+  "student_mentorships_tab": "🤝 Передай далі",
+  "theme_branches": "Різнокольорова (Гілки)",
+  "require_proof_notice": "📷 Цей виклик вимагає фото підтвердження, перш ніж ви зможете позначити його виконаним.",
+  "require_proof_badge": "📷 Потрібне фото",
+  "avatar_upload_hint": "Натисніть, щоб змінити аватар",
+  "fb_required_hint": "Оберіть складність та оцінку інструкції, щоб надіслати (+1 бонусний бал).",
+  "fb_for_skill": "Відгук для:"
 }

@@ -196,5 +196,11 @@
   "bonus_history_student_empty": "This student hasn't received any pay-it-forward points yet.",
   "bonus_received_splash_title": "NEW PAY-IT-FORWARD POINTS!",
   "bonus_received_splash_sub": "You helped others in your class and earned bonus points from:",
-  "student_mentorships_tab": "🤝 Pay it forward"
+  "student_mentorships_tab": "🤝 Pay it forward",
+  "theme_branches": "Multicolor (Branches)",
+  "require_proof_notice": "📷 This challenge requires a documentation photo before you can mark it as achieved.",
+  "require_proof_badge": "📷 Photo required",
+  "avatar_upload_hint": "Click to change avatar",
+  "fb_required_hint": "Select both difficulty and guide rating to submit (+1 bonus point).",
+  "fb_for_skill": "Feedback for:"
 }

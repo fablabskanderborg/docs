@@ -196,5 +196,11 @@
   "bonus_history_student_empty": "Eleven har ikke modtaget nogen giv-det-videre point endnu.",
   "bonus_received_splash_title": "NYE GIV-DET-VIDERE POINT!",
   "bonus_received_splash_sub": "Du har hjulpet andre på holdet og fået bonuspoint fra:",
-  "student_mentorships_tab": "🤝 Giv det videre"
+  "student_mentorships_tab": "🤝 Giv det videre",
+  "theme_branches": "Flerfarvet (Grene)",
+  "require_proof_notice": "📷 Denne udfordring kræver et dokumentationsbillede, før du kan markere den som opnået.",
+  "require_proof_badge": "📷 Kræver foto",
+  "avatar_upload_hint": "Klik for at skifte avatar",
+  "fb_required_hint": "Vælg både sværhedsgrad og vurdering af vejledning for at sende (+1 bonuspoint).",
+  "fb_for_skill": "Feedback på:"
 }
