@@ -404,3 +404,87 @@
     transform: none;
   }
 }
+
+/* === ETAPE 2 (H): AVATAR-BAR I 6-KANT TEMAET === */
+.hex-avatar-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 4px 0 8px 0;
+}
+.hex-avatar-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  background: var(--card-bg);
+  border: 2px solid var(--accent-primary);
+  border-radius: 999px;
+  padding: 5px 16px 5px 6px;
+  color: var(--text-main);
+  font-family: inherit;
+  font-weight: 800;
+  font-size: 0.88rem;
+  cursor: pointer;
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+.hex-avatar-btn:hover,
+.hex-avatar-btn:focus-visible {
+  transform: scale(1.03);
+  box-shadow: 0 0 0 3px var(--bond-color);
+}
+.hex-avatar-circle {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  overflow: hidden;
+  border: 2px solid var(--accent-primary);
+  background: var(--inner-bg);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.hex-avatar-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.hex-avatar-hint {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+/* === ETAPE 2 (G): FLERFARVET GREN-TEMA === */
+[data-theme="branch-colors"] .hex-column[style*="--branch-stroke"] .cat-hex-container .hex-outer-frame,
+[data-theme="branch-colors"] .hex-column[style*="--branch-stroke"] .hex-container:not(.active):not(.in-progress):not(.pending):not(.class-all):not(.class-partial) .hex-outer-frame {
+  stroke: var(--branch-stroke);
+}
+[data-theme="branch-colors"] .hex-column[style*="--branch-stroke"] .cat-hex-container .cat-big-icon,
+[data-theme="branch-colors"] .hex-column[style*="--branch-stroke"] .hex-container:not(.active):not(.in-progress):not(.pending) .hex-icon {
+  color: var(--branch-text, var(--branch-stroke));
+}
+[data-theme="branch-colors"] .hex-column[style*="--branch-stroke"] .hex-branch-pill {
+  border-color: var(--branch-stroke);
+}
+[data-theme="branch-colors"] .hex-column[style*="--branch-stroke"] .hex-branch-pill strong {
+  color: var(--branch-text, var(--branch-stroke));
+}
+[data-theme="branch-colors"] .hex-column[style*="--branch-stroke"] .hex-container.active .hex-outer-frame,
+[data-theme="branch-colors"] .hex-column[style*="--branch-stroke"] .subcat-hex.completed .hex-outer-frame,
+[data-theme="branch-colors"] .hex-column[style*="--branch-stroke"] .cat-hex-container.completed .hex-outer-frame {
+  stroke: var(--branch-stroke);
+  fill: var(--branch-fill);
+  filter: drop-shadow(0 0 9px color-mix(in srgb, var(--branch-stroke) 55%, transparent));
+}
+[data-theme="branch-colors"] .hex-column[style*="--branch-stroke"] .hex-container.active .hex-inner-frame,
+[data-theme="branch-colors"] .hex-column[style*="--branch-stroke"] .subcat-hex.completed .hex-inner-frame,
+[data-theme="branch-colors"] .hex-column[style*="--branch-stroke"] .cat-hex-container.completed .hex-inner-frame {
+  stroke: var(--branch-stroke);
+}
+[data-theme="branch-colors"] .hex-column[style*="--branch-stroke"] .hex-container.active .hex-icon,
+[data-theme="branch-colors"] .hex-column[style*="--branch-stroke"] .subcat-hex.completed .hex-icon,
+[data-theme="branch-colors"] .hex-column[style*="--branch-stroke"] .cat-hex-container.completed .cat-big-icon {
+  color: var(--branch-text, var(--branch-stroke));
+}

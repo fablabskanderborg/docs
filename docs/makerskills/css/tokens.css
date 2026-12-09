@@ -98,3 +98,32 @@
   --bond-color: rgba(15, 118, 110, 0.4);
   --focus-ring: #1d4ed8;
 }
+
+[data-theme="branch-colors"] {
+  --bg-color: #0b1120;
+  --bg-gradient: radial-gradient(circle at center, #162038 0%, #0b1120 100%);
+  --header-bg: #0f172a;
+  --card-bg: #182235;
+  --inner-bg: #0f172a;
+
+  --accent-primary: #38bdf8;
+  --accent-contrast-text: #082f49;
+  --active-achieved: #4ade80;
+  --achieved-fill: #052e16;
+  --achieved-contrast-text: #052e16;
+
+  --in-progress-color: #fbbf24;
+  --in-progress-fill: #3b2506;
+  --in-progress-contrast-text: #1c1917;
+
+  --pending-color: #d8b4fe;
+  --pending-btn-bg: #7e22ce;
+  --pending-fill: #2e1065;
+
+  --inactive-border: #475569;
+  --text-main: #f8fafc;
+  --text-muted: #cbd5e1;
+  --modal-backdrop: rgba(11, 17, 32, 0.86);
+  --bond-color: rgba(148, 163, 184, 0.42);
+  --focus-ring: #fde047;
+}

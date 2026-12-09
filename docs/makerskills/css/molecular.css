@@ -591,3 +591,65 @@
   padding: 0;
   color: inherit;
 }
+
+/* === ETAPE 2 (F): SEKSKANT-FORM PÅ FORSTØRRET POPUP I 6-KANT TEMAET === */
+.enlarged-circle-svg-wrap .enlarged-hex-svg {
+  display: none;
+}
+.enlarged-circle-svg-wrap.is-hex-mode {
+  width: 440px;
+  max-width: 94vw;
+  min-height: 382px;
+}
+.enlarged-circle-svg-wrap.is-hex-mode .enlarged-circle-svg {
+  display: none;
+}
+.enlarged-circle-svg-wrap.is-hex-mode .enlarged-hex-svg {
+  display: block;
+}
+.enlarged-circle-svg-wrap.is-hex-mode .enlarged-circle-inner-content {
+  width: 72%;
+  max-height: 310px;
+}
+.enlarged-circle-svg-wrap.is-hex-mode.in-progress .hex-outer-frame {
+  stroke: var(--in-progress-color);
+  stroke-dasharray: 6 3;
+  fill: var(--in-progress-fill);
+}
+.enlarged-circle-svg-wrap.is-hex-mode.in-progress .hex-inner-frame { stroke: var(--in-progress-color); }
+.enlarged-circle-svg-wrap.is-hex-mode.pending .hex-outer-frame {
+  stroke: var(--pending-color);
+  stroke-dasharray: 5 3;
+  fill: var(--pending-fill);
+}
+.enlarged-circle-svg-wrap.is-hex-mode.pending .hex-inner-frame { stroke: var(--pending-color); }
+.enlarged-circle-svg-wrap.is-hex-mode.achieved .hex-outer-frame {
+  stroke: var(--active-achieved);
+  fill: var(--achieved-fill);
+}
+.enlarged-circle-svg-wrap.is-hex-mode.achieved .hex-inner-frame { stroke: var(--active-achieved); }
+
+/* === ETAPE 2 (G): FLERFARVET GREN-TEMA I MOLEKYLÆR VISNING === */
+[data-theme="branch-colors"] .mol-node[style*="--branch-stroke"] .circle-outer-ring {
+  stroke: var(--branch-stroke);
+}
+[data-theme="branch-colors"] .mol-node[style*="--branch-stroke"].achieved .circle-outer-ring {
+  stroke: var(--branch-stroke);
+  fill: var(--branch-fill);
+}
+[data-theme="branch-colors"] .mol-node[style*="--branch-stroke"].achieved .circle-inner-ring {
+  stroke: var(--branch-stroke);
+}
+
+/* === ETAPE 2 (E): FOTOKRAV-ADVARSEL I MODAL === */
+.require-proof-notice {
+  background: var(--in-progress-fill);
+  border: 1.5px solid var(--in-progress-color);
+  color: var(--in-progress-color);
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  font-size: 0.82rem;
+  font-weight: 700;
+  text-align: center;
+  display: none;
+}
