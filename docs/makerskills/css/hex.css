@@ -488,3 +488,84 @@
 [data-theme="branch-colors"] .hex-column[style*="--branch-stroke"] .cat-hex-container.completed .cat-big-icon {
   color: var(--branch-text, var(--branch-stroke));
 }
+
+/* === ETAPE 3 (I): INVERTEREDE FARVER PÅ NEDERSTE GREN-SEKSKANTER === */
+.cat-hex-container {
+  cursor: pointer;
+}
+.cat-hex-container .hex-outer-frame {
+  fill: var(--accent-primary);
+  stroke: var(--text-main);
+  stroke-width: 3.2;
+}
+.cat-hex-container .hex-inner-frame {
+  fill: var(--accent-primary);
+  stroke: var(--accent-contrast-text);
+  stroke-opacity: 0.35;
+  stroke-width: 1.5;
+}
+.cat-hex-container .cat-big-icon,
+.cat-hex-container .hex-cat-name {
+  color: var(--accent-contrast-text);
+}
+.cat-hex-container .hex-cat-badge {
+  background: var(--card-bg);
+  color: var(--active-achieved);
+  padding: 1px 6px;
+  border-radius: 999px;
+}
+.cat-hex-container.completed .hex-outer-frame {
+  fill: var(--active-achieved);
+  stroke: var(--text-main);
+}
+.cat-hex-container.completed .hex-inner-frame {
+  fill: var(--active-achieved);
+  stroke: var(--achieved-contrast-text);
+}
+.cat-hex-container.completed .cat-big-icon,
+.cat-hex-container.completed .hex-cat-name {
+  color: var(--achieved-contrast-text);
+}
+
+/* Flerfarvet gren-tema: inverteret bund-sekskant i grenens egen farve */
+[data-theme="branch-colors"] .hex-column[style*="--branch-stroke"] .cat-hex-container .hex-outer-frame,
+[data-theme="branch-colors"] .hex-column[style*="--branch-stroke"] .cat-hex-container.completed .hex-outer-frame {
+  fill: var(--branch-stroke);
+  stroke: #ffffff;
+}
+[data-theme="branch-colors"] .hex-column[style*="--branch-stroke"] .cat-hex-container .hex-inner-frame,
+[data-theme="branch-colors"] .hex-column[style*="--branch-stroke"] .cat-hex-container.completed .hex-inner-frame {
+  fill: var(--branch-stroke);
+  stroke: rgba(15, 23, 42, 0.35);
+}
+[data-theme="branch-colors"] .hex-column[style*="--branch-stroke"] .cat-hex-container .cat-big-icon,
+[data-theme="branch-colors"] .hex-column[style*="--branch-stroke"] .cat-hex-container .hex-cat-name,
+[data-theme="branch-colors"] .hex-column[style*="--branch-stroke"] .cat-hex-container.completed .cat-big-icon,
+[data-theme="branch-colors"] .hex-column[style*="--branch-stroke"] .cat-hex-container.completed .hex-cat-name {
+  color: #0b1120;
+}
+
+/* Branch Info Modal (Udstyr & Lokation) */
+.branch-info-hero {
+  width: 100%;
+  max-height: 240px;
+  object-fit: cover;
+  border-radius: var(--radius-sm);
+  border: 1.5px solid var(--accent-primary);
+  margin: 10px 0;
+  display: block;
+}
+.branch-workshop-gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 8px;
+  margin-top: 8px;
+}
+.branch-workshop-gallery img {
+  width: 100%;
+  height: 100px;
+  object-fit: cover;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--inactive-border);
+  cursor: pointer;
+}

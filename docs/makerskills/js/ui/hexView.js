@@ -71,7 +71,7 @@ export async function renderHexViewIntoContainer(
   container,
   skillsList,
   progressMap,
-  { isReadOnly = false, proofMap = null, onOpenSkill, onOpenAvatarUpload = null, onRequestRender }
+  { isReadOnly = false, proofMap = null, onOpenSkill, onOpenBranchInfo = null, onOpenAvatarUpload = null, onRequestRender }
 ) {
   const myToken = ++hexRenderToken;
   const avatarUrl = !isReadOnly && state.avatarPath ? await resolveAvatarDisplayUrl(state.avatarPath) : '';
@@ -147,9 +147,11 @@ export async function renderHexViewIntoContainer(
       const isCatAllDone = catDone === catSkills.length && catSkills.length > 0;
       const activeBadge = getLatestCategoryTitle(catName, langSkills, progressMap);
 
-      const catHex = document.createElement('div');
+      const catHex = document.createElement('button');
+      catHex.type = 'button';
       catHex.className = `hex-container cat-hex-container ${isCatAllDone || activeBadge ? 'completed' : ''}`;
-      catHex.setAttribute('aria-label', `${catName}: ${catDone} af ${catSkills.length}`);
+      catHex.title = t('branch_click_hint');
+      catHex.setAttribute('aria-label', `${catName}: ${catDone} af ${catSkills.length} – ${t('branch_click_hint')}`);
       catHex.innerHTML = `
         ${HEX_SVG}
         <div class="hex-content">
@@ -158,6 +160,9 @@ export async function renderHexViewIntoContainer(
           ${activeBadge ? `<div class="hex-cat-badge">🎖️ ${esc(activeBadge)}</div>` : ''}
         </div>
       `;
+      catHex.addEventListener('click', () => {
+        if (typeof onOpenBranchInfo === 'function') onOpenBranchInfo(catName);
+      });
       col.appendChild(catHex);
 
       const pill = document.createElement('div');

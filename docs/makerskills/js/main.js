@@ -1,11 +1,12 @@
 import { DEFAULT_POINTS, DOMAIN_MAP, MAKER_DEFAULT_DOMAINS } from './config.js';
 import { state, roles } from './state.js';
 import { applyTranslations, loadTranslations, t } from './i18n.js';
-import { compressImageToBlob, esc, refreshIcons, triggerScreenShake } from './utils.js';
+import { compressImageToBlob, esc, fireSideConfetti, refreshIcons, triggerScreenShake } from './utils.js';
 import {
   fetchAndClearUnseenMentorships,
   fetchCatalog,
   fetchEnrolledClasses,
+  fetchLocations,
   fetchMentorshipHistory,
   fetchMyBonusBreakdown,
   fetchProfile,
@@ -236,6 +237,7 @@ async function renderApp() {
         isReadOnly: false,
         proofMap: state.userProofPaths,
         onOpenSkill: openSkillEnlargedModal,
+        onOpenBranchInfo: openBranchInfoModal,
         onOpenAvatarUpload: triggerAvatarUpload,
         onRequestRender: renderApp
       });
@@ -339,10 +341,11 @@ async function initData() {
       updateRoleButtons();
     }
 
-    const catalog = await fetchCatalog();
+    const [catalog, locations] = await Promise.all([fetchCatalog(), fetchLocations()]);
     state.allSkills = catalog.skills;
     state.levelThresholds = catalog.thresholds;
     state.skillConnections = catalog.connections;
+    state.locations = locations;
     localStorage.setItem('ms_allSkills', JSON.stringify(state.allSkills));
   } catch (err) {
     console.error('Init fejl:', err);
@@ -466,9 +469,7 @@ function showSpecialSplash(icon, header, sub, title) {
   document.getElementById('splashTitleText').textContent = title;
   document.getElementById('titleSplash').style.display = 'flex';
   triggerScreenShake();
-  if (typeof window.confetti === 'function' && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    window.confetti({ particleCount: 120, spread: 80, origin: { y: 0.6 } });
-  }
+  fireSideConfetti();
 }
 
 function getTutSteps() {
@@ -632,6 +633,12 @@ function wireEvents() {
   document.getElementById('btnDoneBonusHistory')?.addEventListener('click', () => {
     document.getElementById('bonusHistoryModal').style.display = 'none';
   });
+  document.getElementById('btnCloseBranchInfo')?.addEventListener('click', () => {
+    document.getElementById('branchInfoModal').style.display = 'none';
+  });
+  document.getElementById('btnDoneBranchInfo')?.addEventListener('click', () => {
+    document.getElementById('branchInfoModal').style.display = 'none';
+  });
 
   // (D) Luk alle modaler ved klik udenfor (på baggrunden)
   const backdropCloseMap = [
@@ -645,6 +652,7 @@ function wireEvents() {
     ['resetPasswordModal', () => { document.getElementById('resetPasswordModal').style.display = 'none'; }],
     ['joinPromptModal', () => { document.getElementById('joinPromptModal').style.display = 'none'; }],
     ['bonusHistoryModal', () => { document.getElementById('bonusHistoryModal').style.display = 'none'; }],
+    ['branchInfoModal', () => { document.getElementById('branchInfoModal').style.display = 'none'; }],
     ['titleSplash', () => { document.getElementById('titleSplash').style.display = 'none'; }]
   ];
   backdropCloseMap.forEach(([id, closeFn]) => {
@@ -671,7 +679,7 @@ function wireEvents() {
     if (document.getElementById('customSkillModal').style.display === 'flex') return closeCustomSkillModal();
     if (document.getElementById('visualEditorModal').style.display === 'flex') return attemptCloseVisualEditor();
     if (document.getElementById('adminModal').style.display === 'flex') return closeAdminModal();
-    ['settingsModal', 'teamModal', 'authModal', 'resetPasswordModal', 'joinPromptModal', 'bonusHistoryModal', 'titleSplash'].forEach((id) => {
+    ['settingsModal', 'teamModal', 'authModal', 'resetPasswordModal', 'joinPromptModal', 'bonusHistoryModal', 'branchInfoModal', 'titleSplash'].forEach((id) => {
       const el = document.getElementById(id);
       if (el) el.style.display = 'none';
     });
@@ -748,4 +756,67 @@ async function openMyBonusHistoryModal() {
       `;
     })
     .join('');
+}
+
+function getActiveLocationForUser() {
+  const selectedClass = state.enrolledClasses.find((c) => c.id === state.selectedViewFilter && c.locationId);
+  const fallbackClass = state.enrolledClasses.find((c) => c.locationId);
+  const locId = selectedClass?.locationId || fallbackClass?.locationId || null;
+  if (locId) {
+    return state.locations.find((l) => l.id === locId) || null;
+  }
+  return state.locations.length === 1 ? state.locations[0] : null;
+}
+
+function openBranchInfoModal(catName) {
+  const modal = document.getElementById('branchInfoModal');
+  const badgeEl = document.getElementById('branchInfoLocationBadge');
+  const titleEl = document.getElementById('branchInfoTitle');
+  const bodyEl = document.getElementById('branchInfoBody');
+  if (!modal) return;
+
+  const loc = getActiveLocationForUser();
+  titleEl.textContent = catName;
+  badgeEl.textContent = loc ? `📍 ${loc.name}` : t('branch_info_title');
+
+  if (!loc) {
+    bodyEl.innerHTML = `<p style="color:var(--text-muted); font-size:0.9rem;">${esc(t('branch_info_no_location'))}</p>`;
+    modal.style.display = 'flex';
+    return;
+  }
+
+  const item = loc.branchItems?.[catName] || null;
+  let html = '';
+
+  if (item && (item.title || item.description || item.imageUrl)) {
+    if (item.title) {
+      html += `<h3 style="margin:6px 0 4px 0; color:var(--accent-primary); font-size:1.05rem;">${esc(item.title)}</h3>`;
+    }
+    if (item.imageUrl && /^https?:\/\//i.test(item.imageUrl)) {
+      html += `<img src="${esc(item.imageUrl)}" alt="${esc(item.title || catName)}" class="branch-info-hero">`;
+    }
+    if (item.description) {
+      html += `<p style="font-size:0.9rem; line-height:1.5; margin:6px 0 12px 0;">${esc(item.description)}</p>`;
+    }
+  } else {
+    html += `<p style="color:var(--text-muted); font-size:0.88rem; font-style:italic;">${esc(t('branch_info_no_equipment'))}</p>`;
+  }
+
+  if (loc.description || (loc.workshopImages && loc.workshopImages.length > 0)) {
+    html += `<hr style="border:none; border-top:1px solid var(--inactive-border); margin:12px 0;">`;
+    html += `<strong style="font-size:0.86rem; color:var(--accent-primary);">📍 ${esc(loc.name)}</strong>`;
+    if (loc.description) {
+      html += `<p style="font-size:0.84rem; color:var(--text-muted); margin:4px 0 8px 0;">${esc(loc.description)}</p>`;
+    }
+    if (loc.workshopImages?.length) {
+      html += `<div style="font-size:0.8rem; font-weight:700; color:var(--text-muted);">${esc(t('branch_info_workshop_photos'))}</div>`;
+      html += `<div class="branch-workshop-gallery">${loc.workshopImages
+        .filter((u) => /^https?:\/\//i.test(u))
+        .map((u) => `<img src="${esc(u)}" alt="${esc(loc.name)}" onclick="window.open('${esc(u)}','_blank','noopener')">`)
+        .join('')}</div>`;
+    }
+  }
+
+  bodyEl.innerHTML = html;
+  modal.style.display = 'flex';
 }

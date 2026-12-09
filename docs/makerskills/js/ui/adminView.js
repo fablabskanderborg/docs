@@ -2,6 +2,7 @@ import { DEFAULT_POINTS, DOMAIN_MAP } from '../config.js';
 import { state, roles } from '../state.js';
 import { t } from '../i18n.js';
 import {
+  compressImageToBlob,
   downloadCSV,
   esc,
   generate5LetterCode,
@@ -14,16 +15,21 @@ import {
   adminListStaffUsers,
   adminSearchUsersByEmail,
   adminUpdateUserRoleAndProfile,
+  deleteLocationProfile,
   deleteSkill,
   fetchCatalog,
   fetchClassOverviewData,
   fetchEnrolledClasses,
   fetchFeedbackSummary,
+  fetchLocations,
   fetchMentorshipHistory,
   promoteSkillToOfficial,
   removeStudentFromClass,
+  saveLocationBranchItem,
+  saveLocationProfile,
   supabaseClient,
-  teacherSetStudentSkill
+  teacherSetStudentSkill,
+  uploadLocationImage
 } from '../api.js';
 import {
   calculateGlobalTitle,
@@ -294,6 +300,16 @@ export function initAdminView(callbacks) {
   document.getElementById('adminUserEditForm')?.addEventListener('submit', handleAdminSaveUserRole);
   document.getElementById('btnCancelEditUser')?.addEventListener('click', hideAdminUserEditForm);
   document.getElementById('btnCancelEditUserBottom')?.addEventListener('click', hideAdminUserEditForm);
+
+  // Lokationsprofiler
+  document.getElementById('adminLocationSelect')?.addEventListener('change', renderSelectedLocationEditor);
+  document.getElementById('btnNewLocation')?.addEventListener('click', handleNewLocation);
+  document.getElementById('btnSaveLocation')?.addEventListener('click', handleSaveLocation);
+  document.getElementById('btnDeleteLocation')?.addEventListener('click', handleDeleteLocation);
+  document.getElementById('locWorkshopImgFile')?.addEventListener('change', handleUploadWorkshopImg);
+  document.getElementById('locBranchSelect')?.addEventListener('change', syncLocationBranchFields);
+  document.getElementById('locBranchImgFile')?.addEventListener('change', handleUploadBranchImg);
+  document.getElementById('btnSaveLocationBranch')?.addEventListener('click', handleSaveLocationBranch);
 }
 
 export async function openAdminModal() {
@@ -324,8 +340,10 @@ export function closeClassSkillMissingModal() {
 }
 
 async function renderAdminContent() {
+  state.locations = await fetchLocations();
   renderGlobalCategoryToggles();
   renderCustomSkillsForStaff();
+  renderLocationAdminPanel();
   await renderManagedClasses();
   if (roles.isAdmin()) {
     await renderAdminStaffList();
@@ -496,6 +514,18 @@ async function renderManagedClasses() {
       cbs.onAppChanged();
     });
 
+    const locSel = document.createElement('select');
+    locSel.style.cssText = 'width:auto; min-height:36px; padding:4px 8px; font-size:0.78rem;';
+    locSel.title = 'Vælg lokationsprofil for dette hold';
+    locSel.innerHTML = `<option value="">📍 Ingen lokation</option>` +
+      state.locations.map((l) => `<option value="${esc(l.id)}" ${cls.location_id === l.id ? 'selected' : ''}>📍 ${esc(l.name)}</option>`).join('');
+    locSel.addEventListener('change', async (e) => {
+      const val = e.target.value || null;
+      await supabaseClient.from('classes').update({ location_id: val }).eq('id', cls.id);
+      state.enrolledClasses = await fetchEnrolledClasses(state.user.id);
+      cbs.onAppChanged();
+    });
+
     const catBtn = document.createElement('button');
     catBtn.type = 'button';
     catBtn.className = 'btn btn-sm btn-secondary';
@@ -520,7 +550,7 @@ async function renderManagedClasses() {
       cbs.onAppChanged();
     });
 
-    btns.append(overviewBtn, todayBtn, stuBtn, catBtn, valBtn, delBtn);
+    btns.append(overviewBtn, todayBtn, stuBtn, locSel, catBtn, valBtn, delBtn);
     tag.appendChild(btns);
     container.appendChild(tag);
   });
@@ -528,6 +558,7 @@ async function renderManagedClasses() {
 
 async function handleCreateClass() {
   const nameInput = document.getElementById('newClassNameInput');
+  const locId = document.getElementById('newClassLocationSelect')?.value || null;
   const reqVal = document.getElementById('newClassRequireValidation').checked;
   const name = nameInput.value.trim();
   if (!name || !state.user) return;
@@ -536,7 +567,8 @@ async function handleCreateClass() {
     name,
     invite_code: generate5LetterCode(),
     created_by: state.user.id,
-    require_validation: reqVal
+    require_validation: reqVal,
+    location_id: locId
   });
   if (error) return alert(`Kunne ikke oprette hold: ${error.message}`);
 
@@ -1547,4 +1579,195 @@ async function renderStudentMentorshipPanel(container, stu) {
       </div>
     </section>
   `;
+}
+
+/* ============================================================================
+   LOKATIONSPROFILER (ADMIN / UNDERVISER)
+   ============================================================================ */
+let draftWorkshopImages = [];
+
+function renderLocationAdminPanel() {
+  const sel = document.getElementById('adminLocationSelect');
+  const newClassLocSel = document.getElementById('newClassLocationSelect');
+  if (newClassLocSel) {
+    const prev = newClassLocSel.value;
+    newClassLocSel.innerHTML =
+      '<option value="">— Ingen lokation —</option>' +
+      state.locations.map((l) => `<option value="${esc(l.id)}">📍 ${esc(l.name)}</option>`).join('');
+    if (prev) newClassLocSel.value = prev;
+  }
+  if (!sel) return;
+
+  const prevSel = sel.value;
+  sel.innerHTML =
+    '<option value="">— Vælg lokation —</option>' +
+    state.locations.map((l) => `<option value="${esc(l.id)}">📍 ${esc(l.name)}</option>`).join('');
+  if (prevSel && state.locations.some((l) => l.id === prevSel)) {
+    sel.value = prevSel;
+  } else if (state.locations.length > 0 && !sel.value) {
+    sel.value = state.locations[0].id;
+  }
+
+  const branchSel = document.getElementById('locBranchSelect');
+  if (branchSel) {
+    const cats = sortCategoriesConsistently([
+      ...new Set(state.allSkills.filter((s) => (s.lang || 'da') === state.lang).map((s) => s.cat))
+    ]);
+    branchSel.innerHTML = cats.map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join('');
+  }
+
+  renderSelectedLocationEditor();
+}
+
+function renderSelectedLocationEditor() {
+  const sel = document.getElementById('adminLocationSelect');
+  const editor = document.getElementById('adminLocationEditor');
+  if (!sel || !editor) return;
+
+  const loc = state.locations.find((l) => l.id === sel.value);
+  if (!loc) {
+    editor.style.display = 'none';
+    return;
+  }
+
+  editor.style.display = 'block';
+  document.getElementById('locNameInput').value = loc.name || '';
+  document.getElementById('locDescInput').value = loc.description || '';
+  draftWorkshopImages = [...(loc.workshopImages || [])];
+  renderWorkshopThumbs();
+  syncLocationBranchFields();
+}
+
+function renderWorkshopThumbs() {
+  const wrap = document.getElementById('locWorkshopThumbs');
+  if (!wrap) return;
+  if (!draftWorkshopImages.length) {
+    wrap.innerHTML = '<span style="font-size:0.78rem; color:var(--text-muted);">Ingen værkstedsbilleder endnu.</span>';
+    return;
+  }
+  wrap.innerHTML = '';
+  draftWorkshopImages.forEach((url, idx) => {
+    const box = document.createElement('div');
+    box.style.cssText = 'position:relative;';
+    box.innerHTML = `<img src="${esc(url)}" alt="Værkstedsbillede">`;
+    const del = document.createElement('button');
+    del.type = 'button';
+    del.className = 'btn btn-sm btn-danger';
+    del.textContent = '✕';
+    del.style.cssText = 'position:absolute; top:4px; right:4px; min-height:24px; padding:2px 6px; font-size:0.7rem;';
+    del.addEventListener('click', () => {
+      draftWorkshopImages.splice(idx, 1);
+      renderWorkshopThumbs();
+    });
+    box.appendChild(del);
+    wrap.appendChild(box);
+  });
+}
+
+function syncLocationBranchFields() {
+  const locId = document.getElementById('adminLocationSelect')?.value;
+  const cat = document.getElementById('locBranchSelect')?.value;
+  const loc = state.locations.find((l) => l.id === locId);
+  const item = loc?.branchItems?.[cat] || { title: '', description: '', imageUrl: '' };
+  document.getElementById('locBranchEquipName').value = item.title || '';
+  document.getElementById('locBranchEquipDesc').value = item.description || '';
+  document.getElementById('locBranchEquipImgUrl').value = item.imageUrl || '';
+  document.getElementById('locBranchStatus').textContent = '';
+}
+
+async function handleNewLocation() {
+  const name = prompt('Navn på ny lokation (f.eks. FabLab Skanderborg):');
+  if (!name?.trim()) return;
+  try {
+    const created = await saveLocationProfile({ name: name.trim(), description: '', workshopImages: [] });
+    state.locations = await fetchLocations();
+    renderLocationAdminPanel();
+    document.getElementById('adminLocationSelect').value = created.id;
+    renderSelectedLocationEditor();
+    await renderManagedClasses();
+  } catch (err) {
+    alert(`Kunne ikke oprette lokation: ${err.message}`);
+  }
+}
+
+async function handleSaveLocation() {
+  const locId = document.getElementById('adminLocationSelect')?.value;
+  if (!locId) return;
+  const name = document.getElementById('locNameInput').value.trim();
+  const description = document.getElementById('locDescInput').value.trim();
+  if (!name) return alert('Udfyld et lokationsnavn.');
+  try {
+    await saveLocationProfile({ id: locId, name, description, workshopImages: draftWorkshopImages });
+    state.locations = await fetchLocations();
+    renderLocationAdminPanel();
+    await renderManagedClasses();
+    alert('✅ Lokationsprofil gemt!');
+  } catch (err) {
+    alert(`Kunne ikke gemme lokation: ${err.message}`);
+  }
+}
+
+async function handleDeleteLocation() {
+  const locId = document.getElementById('adminLocationSelect')?.value;
+  const loc = state.locations.find((l) => l.id === locId);
+  if (!loc || !confirm(`Slet lokationen "${loc.name}"?`)) return;
+  try {
+    await deleteLocationProfile(locId);
+    state.locations = await fetchLocations();
+    renderLocationAdminPanel();
+    await renderManagedClasses();
+  } catch (err) {
+    alert(`Kunne ikke slette lokation: ${err.message}`);
+  }
+}
+
+async function handleUploadWorkshopImg(e) {
+  const file = e.target.files?.[0];
+  const locId = document.getElementById('adminLocationSelect')?.value;
+  if (!file || !locId) return;
+  try {
+    const blob = await compressImageToBlob(file, 1200, 0.82);
+    const url = await uploadLocationImage(locId, 'workshop', blob);
+    if (url) {
+      draftWorkshopImages.push(url);
+      renderWorkshopThumbs();
+    }
+  } catch (err) {
+    alert(`Kunne ikke uploade billede: ${err.message}`);
+  } finally {
+    e.target.value = '';
+  }
+}
+
+async function handleUploadBranchImg(e) {
+  const file = e.target.files?.[0];
+  const locId = document.getElementById('adminLocationSelect')?.value;
+  const cat = document.getElementById('locBranchSelect')?.value;
+  if (!file || !locId || !cat) return;
+  try {
+    const blob = await compressImageToBlob(file, 1000, 0.82);
+    const url = await uploadLocationImage(locId, cat, blob);
+    if (url) document.getElementById('locBranchEquipImgUrl').value = url;
+  } catch (err) {
+    alert(`Kunne ikke uploade maskinbillede: ${err.message}`);
+  } finally {
+    e.target.value = '';
+  }
+}
+
+async function handleSaveLocationBranch() {
+  const locId = document.getElementById('adminLocationSelect')?.value;
+  const cat = document.getElementById('locBranchSelect')?.value;
+  if (!locId || !cat) return;
+  const title = document.getElementById('locBranchEquipName').value.trim();
+  const description = document.getElementById('locBranchEquipDesc').value.trim();
+  const imageUrl = document.getElementById('locBranchEquipImgUrl').value.trim();
+  const statusEl = document.getElementById('locBranchStatus');
+  try {
+    await saveLocationBranchItem({ locationId: locId, category: cat, title, description, imageUrl });
+    state.locations = await fetchLocations();
+    statusEl.textContent = `✅ Gemt for ${cat}`;
+  } catch (err) {
+    statusEl.textContent = `Fejl: ${err.message}`;
+  }
 }

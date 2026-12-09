@@ -200,5 +200,13 @@
   "theme_branches": "Flerfarvet (Grene)",
   "require_proof_notice": "📷 Denne udfordring kræver et dokumentationsbillede, før du kan markere den som opnået.",
   "require_proof_badge": "📷 Kræver foto",
-  "avatar_upload_hint": "Klik for at skifte avatar"
+  "avatar_upload_hint": "Klik for at skifte avatar",
+  "fb_required_hint": "Vælg både sværhedsgrad og vurdering af vejledning for at sende (+1 bonuspoint).",
+  "fb_for_skill": "Feedback på:",
+  "branch_info_title": "Værksted & Udstyr",
+  "branch_info_no_location": "Ingen lokationsprofil er tilknyttet dit nuværende hold endnu.",
+  "branch_info_no_equipment": "Der er ikke angivet specifikt udstyr eller software for denne gren på denne lokation endnu.",
+  "branch_info_workshop_photos": "Værkstedsbilleder",
+  "branch_click_hint": "Klik for udstyr & lokation",
+  "lbl_location": "Lokation:"
 }

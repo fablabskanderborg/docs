@@ -259,7 +259,8 @@ export async function fetchEnrolledClasses(userId) {
       name: d.classes.name,
       code: d.classes.invite_code,
       categories: d.classes.active_categories || null,
-      requireValidation: !!d.classes.require_validation
+      requireValidation: !!d.classes.require_validation,
+      locationId: d.classes.location_id || null
     }));
 }
 
@@ -358,7 +359,12 @@ export async function resolveAvatarDisplayUrl(avatarPath) {
 export async function fetchMyBonusBreakdown(userId) {
   const [mentorRes, fbRes] = await Promise.all([
     supabaseClient.from('skill_mentorships').select('points_awarded').eq('mentor_id', userId),
-    supabaseClient.from('skill_feedback').select('id', { count: 'exact', head: true }).eq('user_id', userId)
+    supabaseClient
+      .from('skill_feedback')
+      .select('id', { count: 'exact', head: true })
+      .eq('user_id', userId)
+      .not('scope_fit', 'is', null)
+      .not('guide_rating', 'is', null)
   ]);
 
   const mentorPts = (mentorRes.data || []).reduce(
@@ -487,4 +493,88 @@ export async function adminUpdateUserRoleAndProfile({ userId, fullName, institut
     p_role: role
   });
   if (error) throw error;
+}
+
+// === LOKATIONSPROFILER (VÆRKSTED, MASKINER & SOFTWARE) ===
+export async function fetchLocations() {
+  if (!supabaseClient) return [];
+  const [locRes, itemRes] = await Promise.all([
+    supabaseClient.from('locations').select('*').order('name', { ascending: true }),
+    supabaseClient.from('location_branches').select('*')
+  ]);
+  if (locRes.error) return [];
+
+  const itemsByLoc = new Map();
+  (itemRes.data || []).forEach((row) => {
+    if (!itemsByLoc.has(row.location_id)) itemsByLoc.set(row.location_id, {});
+    itemsByLoc.get(row.location_id)[row.category] = {
+      title: row.equipment_name || '',
+      description: row.description || '',
+      imageUrl: row.image_url || ''
+    };
+  });
+
+  return (locRes.data || []).map((loc) => ({
+    id: loc.id,
+    name: loc.name || '',
+    description: loc.description || '',
+    workshopImages: Array.isArray(loc.workshop_images) ? loc.workshop_images.filter(Boolean) : [],
+    branchItems: itemsByLoc.get(loc.id) || {}
+  }));
+}
+
+export async function saveLocationProfile({ id = null, name, description, workshopImages = [] }) {
+  const payload = {
+    name: String(name || '').trim(),
+    description: String(description || '').trim(),
+    workshop_images: workshopImages
+  };
+  if (id) {
+    const { data, error } = await supabaseClient
+      .from('locations')
+      .update(payload)
+      .eq('id', id)
+      .select()
+      .single();
+    if (error) throw error;
+    return data;
+  }
+  const { data, error } = await supabaseClient
+    .from('locations')
+    .insert({ ...payload, created_by: state.user?.id || null })
+    .select()
+    .single();
+  if (error) throw error;
+  return data;
+}
+
+export async function deleteLocationProfile(locationId) {
+  const { error } = await supabaseClient.from('locations').delete().eq('id', locationId);
+  if (error) throw error;
+}
+
+export async function saveLocationBranchItem({ locationId, category, title, description, imageUrl }) {
+  const payload = {
+    location_id: locationId,
+    category,
+    equipment_name: String(title || '').trim(),
+    description: String(description || '').trim(),
+    image_url: String(imageUrl || '').trim(),
+    updated_at: new Date().toISOString()
+  };
+  const { error } = await supabaseClient
+    .from('location_branches')
+    .upsert(payload, { onConflict: 'location_id, category' });
+  if (error) throw error;
+}
+
+export async function uploadLocationImage(locationId, slug, jpegBlob) {
+  const safeSlug = String(slug || 'img').replace(/[^a-zA-Z0-9_-]/g, '_');
+  const filePath = `${locationId}/${safeSlug}_${Date.now()}.jpg`;
+  const { error } = await supabaseClient.storage
+    .from('location-media')
+    .upload(filePath, jpegBlob, { contentType: 'image/jpeg', upsert: true });
+  if (error) throw error;
+  const { data } = supabaseClient.storage.from('location-media').getPublicUrl(filePath);
+  return data?.publicUrl || '';
 }

@@ -200,5 +200,13 @@
   "theme_branches": "Multicolor (Branches)",
   "require_proof_notice": "📷 This challenge requires a documentation photo before you can mark it as achieved.",
   "require_proof_badge": "📷 Photo required",
-  "avatar_upload_hint": "Click to change avatar"
+  "avatar_upload_hint": "Click to change avatar",
+  "fb_required_hint": "Select both difficulty and guide rating to submit (+1 bonus point).",
+  "fb_for_skill": "Feedback for:",
+  "branch_info_title": "Workshop & Equipment",
+  "branch_info_no_location": "No location profile is assigned to your current class yet.",
+  "branch_info_no_equipment": "No specific machine or software has been added for this branch at this location yet.",
+  "branch_info_workshop_photos": "Workshop photos",
+  "branch_click_hint": "Click for equipment & location",
+  "lbl_location": "Location:"
 }

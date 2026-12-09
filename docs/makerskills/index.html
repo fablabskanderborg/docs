@@ -580,9 +580,13 @@
         <div>
           <div class="admin-card">
             <h3>1. Opret nyt Hold</h3>
-            <div style="display:flex; gap:8px; margin-bottom:10px;">
+            <div style="display:flex; gap:8px; margin-bottom:8px; flex-wrap:wrap;">
               <label for="newClassNameInput" class="sr-only">Holdnavn</label>
-              <input type="text" id="newClassNameInput" placeholder="Holdnavn (f.eks. Makerspace 8.B)">
+              <input type="text" id="newClassNameInput" placeholder="Holdnavn (f.eks. Makerspace 8.B)" style="flex:1; min-width:180px;">
+              <label for="newClassLocationSelect" class="sr-only">Lokation</label>
+              <select id="newClassLocationSelect" style="width:auto; min-width:170px;">
+                <option value="">— Ingen lokation —</option>
+              </select>
               <button type="button" class="btn" id="btnCreateClass" style="white-space:nowrap;">➕ Opret Hold</button>
             </div>
             <label style="font-size:0.84rem; display:flex; align-items:center; gap:8px; cursor:pointer;">
@@ -707,6 +711,60 @@
             </details>
           </div>
 
+          <div class="admin-card" id="adminLocationsCard">
+            <h3>📍 Lokationsprofiler (Værksted, Maskiner &amp; Software)</h3>
+            <p style="font-size:0.82rem; color:var(--text-muted); margin-top:0;">
+              Opret en lokation (f.eks. FabLab Skanderborg) med værkstedsbilleder og angiv hvilken maskine/software der bruges i hver gren. Tilknyt derefter lokationen til dine hold.
+            </p>
+            <div style="display:flex; gap:8px; margin-bottom:10px;">
+              <select id="adminLocationSelect" aria-label="Vælg lokationsprofil"></select>
+              <button type="button" class="btn btn-sm btn-secondary" id="btnNewLocation" style="white-space:nowrap;">➕ Ny lokation</button>
+            </div>
+
+            <div id="adminLocationEditor" style="display:none; background:var(--card-bg); padding:12px; border-radius:8px; border:1.5px solid var(--accent-primary);">
+              <div style="display:flex; flex-direction:column; gap:8px; margin-bottom:10px;">
+                <div>
+                  <label for="locNameInput" style="font-size:0.8rem; color:var(--text-muted); font-weight:700;">Lokationsnavn:</label>
+                  <input type="text" id="locNameInput" placeholder="F.eks. FabLab Skanderborg">
+                </div>
+                <div>
+                  <label for="locDescInput" style="font-size:0.8rem; color:var(--text-muted); font-weight:700;">Beskrivelse af værkstedet:</label>
+                  <textarea id="locDescInput" rows="2" placeholder="Kort introduktion til stedet, åbningstider eller praktisk info..."></textarea>
+                </div>
+                <div>
+                  <label style="font-size:0.8rem; color:var(--text-muted); font-weight:700; display:block; margin-bottom:4px;">Værkstedsbilleder:</label>
+                  <div id="locWorkshopThumbs" class="branch-workshop-gallery" style="margin-bottom:6px;"></div>
+                  <label for="locWorkshopImgFile" class="btn btn-sm btn-secondary" style="cursor:pointer;">
+                    📷 Tilføj værkstedsbillede
+                    <input type="file" id="locWorkshopImgFile" accept="image/*" class="sr-only">
+                  </label>
+                </div>
+                <div style="display:flex; gap:8px; justify-content:space-between; flex-wrap:wrap;">
+                  <button type="button" class="btn btn-sm btn-danger" id="btnDeleteLocation">🗑️ Slet lokation</button>
+                  <button type="button" class="btn btn-sm btn-success" id="btnSaveLocation">💾 Gem lokationsprofil</button>
+                </div>
+              </div>
+
+              <hr style="border:none; border-top:1px solid var(--inactive-border); margin:10px 0;">
+
+              <div style="display:flex; flex-direction:column; gap:8px;">
+                <strong style="font-size:0.86rem; color:var(--accent-primary);">Udstyr / Software pr. gren</strong>
+                <select id="locBranchSelect" aria-label="Vælg gren for lokation"></select>
+                <input type="text" id="locBranchEquipName" placeholder="Maskine / software (f.eks. Roland GS2-24)">
+                <textarea id="locBranchEquipDesc" rows="2" placeholder="Kort tekst om maskinen, placering i værkstedet eller software..."></textarea>
+                <input type="text" id="locBranchEquipImgUrl" placeholder="Billede-URL (eller upload herunder)">
+                <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+                  <label for="locBranchImgFile" class="btn btn-sm btn-secondary" style="cursor:pointer;">
+                    📷 Upload maskinbillede
+                    <input type="file" id="locBranchImgFile" accept="image/*" class="sr-only">
+                  </label>
+                  <button type="button" class="btn btn-sm btn-success" id="btnSaveLocationBranch">💾 Gem gren-udstyr</button>
+                </div>
+                <div id="locBranchStatus" style="font-size:0.8rem; font-weight:700; color:var(--active-achieved);"></div>
+              </div>
+            </div>
+          </div>
+
           <div class="admin-card">
             <h3>6. Generelt Synlige Grene (Lokal visning)</h3>
             <div class="toolbar-btns">
@@ -724,6 +782,23 @@
             </div>
           </div>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- GREN-INFO & LOKATION MODAL (Ved klik på nederste gren-sekskant) -->
+  <div class="modal" id="branchInfoModal" role="dialog" aria-modal="true" aria-labelledby="branchInfoTitle">
+    <div class="modal-box" style="width:560px;">
+      <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px; margin-bottom:8px;">
+        <div>
+          <div id="branchInfoLocationBadge" style="font-size:0.78rem; font-weight:800; color:var(--accent-primary); text-transform:uppercase;"></div>
+          <h2 id="branchInfoTitle" style="margin:2px 0 0 0; font-size:1.2rem;">Gren</h2>
+        </div>
+        <button type="button" class="btn btn-sm btn-secondary" id="btnCloseBranchInfo">✕</button>
+      </div>
+      <div id="branchInfoBody"></div>
+      <div style="text-align:right; margin-top:14px;">
+        <button type="button" class="btn" id="btnDoneBranchInfo" data-i18n="btn_close">Luk</button>
       </div>
     </div>
   </div>

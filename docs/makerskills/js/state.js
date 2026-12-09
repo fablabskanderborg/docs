@@ -26,8 +26,9 @@ export const state = {
   mentorPointsOnly: 0,
   mentorPointsEarned: 0,
 
-  // Katalogdata
+  // Katalogdata & lokationsprofiler
   allSkills: [],
+  locations: [],         // [{ id, name, description, workshopImages: [], branchItems: { [cat]: { title, description, imageUrl } } }]
   levelThresholds: {},   // `${lang}::${cat}::${level}` -> number
   skillConnections: [],  // [{ from_skill_id, to_skill_id, connection_type }]
 
