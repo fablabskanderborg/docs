@@ -1,7 +1,7 @@
 import { DEFAULT_POINTS, DOMAIN_MAP, MAKER_DEFAULT_DOMAINS } from './config.js';
 import { state, roles } from './state.js';
 import { applyTranslations, loadTranslations, t } from './i18n.js';
-import { compressImageToBlob, esc, fireSideConfetti, refreshIcons, triggerScreenShake } from './utils.js';
+import { compressImageToBlob, esc, refreshIcons, triggerScreenShake } from './utils.js';
 import {
   fetchAndClearUnseenMentorships,
   fetchCatalog,
@@ -466,7 +466,9 @@ function showSpecialSplash(icon, header, sub, title) {
   document.getElementById('splashTitleText').textContent = title;
   document.getElementById('titleSplash').style.display = 'flex';
   triggerScreenShake();
-  fireSideConfetti();
+  if (typeof window.confetti === 'function' && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    window.confetti({ particleCount: 120, spread: 80, origin: { y: 0.6 } });
+  }
 }
 
 function getTutSteps() {

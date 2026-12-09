@@ -358,12 +358,7 @@ export async function resolveAvatarDisplayUrl(avatarPath) {
 export async function fetchMyBonusBreakdown(userId) {
   const [mentorRes, fbRes] = await Promise.all([
     supabaseClient.from('skill_mentorships').select('points_awarded').eq('mentor_id', userId),
-    supabaseClient
-      .from('skill_feedback')
-      .select('id', { count: 'exact', head: true })
-      .eq('user_id', userId)
-      .not('scope_fit', 'is', null)
-      .not('guide_rating', 'is', null)
+    supabaseClient.from('skill_feedback').select('id', { count: 'exact', head: true }).eq('user_id', userId)
   ]);
 
   const mentorPts = (mentorRes.data || []).reduce(
