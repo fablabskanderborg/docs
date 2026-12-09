@@ -428,3 +428,42 @@ export async function fetchFeedbackSummary() {
   if (error) throw error;
   return data || [];
 }
+
+// === ADGANGSKODE-NULSTILLING ===
+export async function sendPasswordResetEmail(email) {
+  if (!supabaseClient) throw new Error('Ingen forbindelse til Supabase.');
+  const redirectTo = `${window.location.origin}${window.location.pathname}`;
+  const { error } = await supabaseClient.auth.resetPasswordForEmail(email, { redirectTo });
+  if (error) throw error;
+}
+
+export async function updateUserPassword(newPassword) {
+  if (!supabaseClient) throw new Error('Ingen forbindelse til Supabase.');
+  const { error } = await supabaseClient.auth.updateUser({ password: newPassword });
+  if (error) throw error;
+}
+
+// === ADMIN: BRUGER- & ROLLETILDELING ===
+export async function adminSearchUsersByEmail(query) {
+  const { data, error } = await supabaseClient.rpc('admin_search_users_by_email', {
+    p_query: query
+  });
+  if (error) throw error;
+  return data || [];
+}
+
+export async function adminListStaffUsers() {
+  const { data, error } = await supabaseClient.rpc('admin_list_staff_users');
+  if (error) throw error;
+  return data || [];
+}
+
+export async function adminUpdateUserRoleAndProfile({ userId, fullName, institution, role }) {
+  const { error } = await supabaseClient.rpc('admin_update_user_role_and_profile', {
+    p_user_id: userId,
+    p_full_name: fullName,
+    p_institution: institution,
+    p_role: role
+  });
+  if (error) throw error;
+}

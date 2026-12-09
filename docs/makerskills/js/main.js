@@ -11,8 +11,10 @@ import {
   getSession,
   joinClassByCode,
   saveProfileAvatar,
+  sendPasswordResetEmail,
   supabaseClient,
   updateProfilePreferences,
+  updateUserPassword,
   uploadUserAvatar
 } from './api.js';
 import { calculateGlobalTitle, isSkillAchieved } from './engine/progression.js';
@@ -557,7 +559,41 @@ function wireEvents() {
   document.getElementById('authToggleLink').addEventListener('click', () => {
     state.isSignUpMode = !state.isSignUpMode;
     document.getElementById('nameInputWrapper').style.display = state.isSignUpMode ? 'block' : 'none';
+    const forgotBtn = document.getElementById('btnForgotPassword');
+    if (forgotBtn) forgotBtn.style.display = state.isSignUpMode ? 'none' : 'inline-flex';
     applyTranslations();
+  });
+
+  document.getElementById('btnForgotPassword')?.addEventListener('click', async () => {
+    let email = document.getElementById('authEmail').value.trim();
+    if (!email) {
+      email = (prompt('Indtast den e-mailadresse, du vil nulstille adgangskoden for:') || '').trim();
+    }
+    if (!email) return;
+    try {
+      await sendPasswordResetEmail(email);
+      alert(t('forgot_password_sent'));
+    } catch (err) {
+      alert(`Kunne ikke sende nulstillingslink: ${err.message}`);
+    }
+  });
+
+  document.getElementById('btnCancelResetPwd')?.addEventListener('click', () => {
+    document.getElementById('resetPasswordModal').style.display = 'none';
+  });
+
+  document.getElementById('resetPasswordForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const pwd = document.getElementById('newPasswordInput').value.trim();
+    if (pwd.length < 6) return alert('Adgangskoden skal være på mindst 6 tegn.');
+    try {
+      await updateUserPassword(pwd);
+      document.getElementById('newPasswordInput').value = '';
+      document.getElementById('resetPasswordModal').style.display = 'none';
+      alert('✅ Din adgangskode er nu opdateret!');
+    } catch (err) {
+      alert(`Kunne ikke opdatere adgangskode: ${err.message}`);
+    }
   });
 
   document.getElementById('createCustomBtn').addEventListener('click', openCustomSkillModal);
@@ -583,8 +619,9 @@ function wireEvents() {
     if (document.getElementById('customSkillModal').style.display === 'flex') return closeCustomSkillModal();
     if (document.getElementById('visualEditorModal').style.display === 'flex') return attemptCloseVisualEditor();
     if (document.getElementById('adminModal').style.display === 'flex') return closeAdminModal();
-    ['settingsModal', 'teamModal', 'authModal', 'joinPromptModal', 'titleSplash'].forEach((id) => {
-      document.getElementById(id).style.display = 'none';
+    ['settingsModal', 'teamModal', 'authModal', 'resetPasswordModal', 'joinPromptModal', 'titleSplash'].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.style.display = 'none';
     });
   });
 }
@@ -606,6 +643,13 @@ window.addEventListener('DOMContentLoaded', async () => {
   });
 
   wireEvents();
+  if (supabaseClient) {
+    supabaseClient.auth.onAuthStateChange((event) => {
+      if (event === 'PASSWORD_RECOVERY') {
+        document.getElementById('resetPasswordModal').style.display = 'flex';
+      }
+    });
+  }
   await initData();
 
   if (!localStorage.getItem('ms_hasSeenTutorial')) {
