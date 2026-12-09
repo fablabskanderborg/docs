@@ -5,7 +5,7 @@ import {
   downloadCSV,
   esc,
   generate5LetterCode,
-  parseCSVLine,
+  parseCSV,
   refreshIcons,
   sanitizeIcon,
   sortCategoriesConsistently
@@ -240,7 +240,9 @@ export function initAdminView(callbacks) {
   });
   document.getElementById('btnClearCache').addEventListener('click', () => {
     if (confirm('Ryd lokal browser-cache?')) {
-      localStorage.clear();
+      Object.keys(localStorage)
+        .filter((k) => k.startsWith('ms_'))
+        .forEach((k) => localStorage.removeItem(k));
       location.reload();
     }
   });
@@ -1182,7 +1184,7 @@ async function approveAllPendingForInspected() {
   if (stu.cls) await viewClassProgress(stu.cls);
 }
 
-function closeStudentTreeModal() {
+export function closeStudentTreeModal() {
   document.getElementById('studentTreeModal').style.display = 'none';
   document.getElementById('studentHoneycombGrid').innerHTML = '';
   document.getElementById('studentHistoryView').innerHTML = '';
@@ -1198,16 +1200,15 @@ async function handleCsvUpload() {
   if (!file) return alert('Vælg en CSV-fil først.');
 
   const text = await file.text();
-  const lines = text.trim().split(/\r?\n/);
-  if (lines.length < 2) return;
+  const parsed = parseCSV(text);
+  if (parsed.length < 2) return;
 
-  const h = parseCSVLine(lines[0]).map((x) => x.toLowerCase().trim());
+  const h = parsed[0].map((x) => x.toLowerCase().trim());
   const idx = (names) => h.findIndex((col) => names.includes(col));
 
   const rows = [];
-  for (let i = 1; i < lines.length; i++) {
-    if (!lines[i].trim()) continue;
-    const v = parseCSVLine(lines[i]);
+  for (let i = 1; i < parsed.length; i++) {
+    const v = parsed[i];
     const id = v[idx(['id'])]?.trim();
     const cat = v[idx(['kategori', 'category'])]?.trim();
     if (!id || !cat) continue;

@@ -373,7 +373,7 @@ async function switchSkillTab(tabName) {
       if (gUrl.includes('youtube.com') || gUrl.includes('youtu.be')) {
         const vidId = (gUrl.split('v=')[1]?.split('&')[0] || gUrl.split('/').pop()).replace(/[^a-zA-Z0-9_-]/g, '');
         mediaHtml = `<iframe width="100%" height="120" src="https://www.youtube.com/embed/${vidId}" title="Vejledningsvideo" frameborder="0" allowfullscreen></iframe>`;
-      } else if (/\.(jpeg|jpg|gif|png|webp|svg)$/i.test(gUrl)) {
+      } else if (/^https?:\/\//i.test(gUrl) && /\.(jpeg|jpg|gif|png|webp|svg)(\?.*)?$/i.test(gUrl)) {
         mediaHtml = `<img src="${esc(gUrl)}" alt="Vejledningsbillede">`;
       } else if (/^https?:\/\//i.test(gUrl)) {
         mediaHtml = `<div style="margin-top:6px;"><a href="${esc(gUrl)}" target="_blank" rel="noopener" style="color:var(--accent-primary); font-weight:700;">🔗 Åbn vejledning</a></div>`;

@@ -11,12 +11,18 @@ import {
   isSkillPending
 } from '../engine/progression.js';
 
+let molecularRenderToken = 0;
+
 export async function renderMolecularIntoContainer(
   container,
   skillsList,
   progressMap,
   { isReadOnly = false, proofMap = null, onOpenSkill, onOpenAvatarUpload, onRequestRender }
 ) {
+  const myToken = ++molecularRenderToken;
+  const avatarUrl = !isReadOnly && state.avatarPath ? await resolveAvatarDisplayUrl(state.avatarPath) : '';
+  if (myToken !== molecularRenderToken) return;
+
   container.innerHTML = '';
   const activeProofs = proofMap || state.userProofPaths;
   const activeDomains = [...new Set(skillsList.map((s) => DOMAIN_MAP[s.cat] || '💻 Software'))];
@@ -236,7 +242,6 @@ export async function renderMolecularIntoContainer(
   canvasEl.appendChild(bondsSvg);
 
   const langSkills = state.allSkills.filter((s) => (s.lang || 'da') === state.lang);
-  const avatarUrl = !isReadOnly && state.avatarPath ? await resolveAvatarDisplayUrl(state.avatarPath) : '';
 
   nodes.forEach((n) => {
     const cx = Math.round(n.x + offsetX);
