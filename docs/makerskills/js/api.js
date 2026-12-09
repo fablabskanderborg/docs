@@ -175,11 +175,21 @@ export async function saveUserSkillState(userId, skillId, statusVal, proofPath) 
 
 export async function teacherSetStudentSkill(studentId, skillId, newStatus, verifierId) {
   if (!newStatus) {
+    const { data: existing } = await supabaseClient
+      .from('user_skills')
+      .select('proof_image_url')
+      .match({ user_id: studentId, skill_id: skillId })
+      .maybeSingle();
+
     const { error } = await supabaseClient
       .from('user_skills')
       .delete()
       .match({ user_id: studentId, skill_id: skillId });
     if (error) throw error;
+
+    if (existing?.proof_image_url) {
+      await deleteProofImage(existing.proof_image_url).catch(() => {});
+    }
     return;
   }
 
@@ -252,17 +262,12 @@ export async function fetchEnrolledClasses(userId) {
 }
 
 export async function joinClassByCode(userId, code) {
-  const { data: cls, error: findErr } = await supabaseClient
-    .from('classes')
-    .select('id, name')
-    .ilike('invite_code', code)
-    .maybeSingle();
-  if (findErr || !cls) throw new Error(`Fandt intet hold med koden: ${code}`);
-
-  const { error: joinErr } = await supabaseClient
-    .from('class_members')
-    .insert({ class_id: cls.id, user_id: userId });
-  if (joinErr) throw new Error('Du er allerede tilmeldt dette hold eller koden kunne ikke bruges.');
+  const { data, error } = await supabaseClient.rpc('join_class_by_code', {
+    p_code: code
+  });
+  if (error) throw new Error(error.message);
+  const cls = Array.isArray(data) ? data[0] : data;
+  if (!cls) throw new Error(`Fandt intet hold med koden: ${code}`);
   return cls;
 }
 

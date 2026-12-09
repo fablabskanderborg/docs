@@ -1,10 +1,19 @@
+function safeParseStorage(key, fallback) {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
 export const state = {
   lang: localStorage.getItem('ms_language') || 'da',
   theme: localStorage.getItem('ms_theme') || 'green-dark',
   viewMode: localStorage.getItem('ms_viewMode') || 'tree', // 'tree' | 'list'
   treeStyle: localStorage.getItem('ms_treeStyle') || 'hex', // 'hex' | 'molecular'
   selectedViewFilter: localStorage.getItem('ms_selectedViewFilter') || 'MAKER_DEFAULT',
-  hiddenCats: JSON.parse(localStorage.getItem('ms_hiddenCats') || '[]'),
+  hiddenCats: safeParseStorage('ms_hiddenCats', []),
 
   // Bruger & roller ('student' | 'teacher' | 'superuser' | 'admin')
   user: null,

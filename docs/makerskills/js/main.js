@@ -37,12 +37,22 @@ import {
   closeAdminModal,
   closeClassOverviewModal,
   closeClassSkillMissingModal,
+  closeStudentTreeModal,
   initAdminView,
   openAdminModal,
   renderStudentTreeOverlay
 } from './ui/adminView.js';
 
 let tutStep = 0;
+
+function safeParseJson(key, fallback) {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : fallback;
+  } catch {
+    return fallback;
+  }
+}
 
 // === TEMA, TRÆ-DESIGN & SPROG ===
 function applyTheme(themeName) {
@@ -285,8 +295,8 @@ async function initData() {
   setViewMode(state.viewMode);
 
   if (!supabaseClient) {
-    state.userProgress = JSON.parse(localStorage.getItem('ms_local_progress') || '{}');
-    state.userProofPaths = JSON.parse(localStorage.getItem('ms_local_proofs') || '{}');
+    state.userProgress = safeParseJson('ms_local_progress', {});
+    state.userProofPaths = safeParseJson('ms_local_proofs', {});
     await renderApp();
     return;
   }
@@ -301,8 +311,8 @@ async function initData() {
       state.userName = t('guest');
       state.avatarPath = '';
       state.userClassLabel = t('no_class');
-      state.userProgress = JSON.parse(localStorage.getItem('ms_local_progress') || '{}');
-      state.userProofPaths = JSON.parse(localStorage.getItem('ms_local_proofs') || '{}');
+      state.userProgress = safeParseJson('ms_local_progress', {});
+      state.userProofPaths = safeParseJson('ms_local_proofs', {});
       updateRoleButtons();
     }
 
@@ -313,7 +323,13 @@ async function initData() {
     localStorage.setItem('ms_allSkills', JSON.stringify(state.allSkills));
   } catch (err) {
     console.error('Init fejl:', err);
-    state.allSkills = JSON.parse(localStorage.getItem('ms_allSkills') || '[]');
+    state.allSkills = safeParseJson('ms_allSkills', []);
+    if (state.allSkills.length === 0) {
+      const emptyTitle = document.getElementById('emptyTitle');
+      const emptyDesc = document.getElementById('emptyDesc');
+      if (emptyTitle) emptyTitle.textContent = 'Kunne ikke hente data';
+      if (emptyDesc) emptyDesc.textContent = 'Tjek internetforbindelsen og genindlæs siden.';
+    }
   }
 
   updateViewFilterOptions();
@@ -369,8 +385,8 @@ async function handleSignOut() {
   state.enrolledClasses = [];
   state.mentorPointsEarned = 0;
   state.selectedViewFilter = 'MAKER_DEFAULT';
-  state.userProgress = JSON.parse(localStorage.getItem('ms_local_progress') || '{}');
-  state.userProofPaths = JSON.parse(localStorage.getItem('ms_local_proofs') || '{}');
+  state.userProgress = safeParseJson('ms_local_progress', {});
+  state.userProofPaths = safeParseJson('ms_local_proofs', {});
   updateRoleButtons();
   const catalog = await fetchCatalog();
   state.allSkills = catalog.skills;
@@ -558,9 +574,12 @@ function wireEvents() {
 
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
+    const quickFb = document.getElementById('quickFeedbackModal');
+    if (quickFb && quickFb.style.display === 'flex') { quickFb.style.display = 'none'; return; }
     if (document.getElementById('classSkillMissingModal').style.display === 'flex') return closeClassSkillMissingModal();
     if (document.getElementById('classOverviewModal').style.display === 'flex') return closeClassOverviewModal();
     if (document.getElementById('enlargedHexModal').style.display === 'flex') return closeEnlargedHexModal();
+    if (document.getElementById('studentTreeModal').style.display === 'flex') return closeStudentTreeModal();
     if (document.getElementById('customSkillModal').style.display === 'flex') return closeCustomSkillModal();
     if (document.getElementById('visualEditorModal').style.display === 'flex') return attemptCloseVisualEditor();
     if (document.getElementById('adminModal').style.display === 'flex') return closeAdminModal();
