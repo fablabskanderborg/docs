@@ -97,8 +97,10 @@
         <span class="footer-val" id="footerPoints" style="color:var(--in-progress-color);">0 pt</span>
       </div>
       <div>
-        <span class="footer-label" data-i18n="lbl_mentor_points">Giv det videre:</span>
-        <span class="footer-val" id="footerMentorPoints" style="color:var(--accent-primary);">🤝 0 pt</span>
+        <span class="footer-label" data-i18n="lbl_bonus_points">Bonuspoint:</span>
+        <button type="button" class="footer-bonus-btn" id="footerBonusBtn" title="Klik for at se Giv-det-videre historik">
+          <span id="footerMentorPoints">0 + 0 = 0 pt</span>
+        </button>
       </div>
     </div>
   </footer>
@@ -143,6 +145,12 @@
 
         <div class="enlarged-actions" id="enlargedActionsWrap">
           <div class="enlarged-connections-box" id="enlargedConnectionsBox"></div>
+
+          <!-- Hold-hjælpere (hvem på holdet har opnået udfordringen) -->
+          <div class="helpers-box" id="helpersBox" style="display:none;">
+            <strong data-i18n="helpers_heading">🤝 Brug for hjælp? Opnået af disse på dit hold:</strong>
+            <div class="helpers-chips" id="helpersChips"></div>
+          </div>
 
           <!-- Pay-it-forward (2-sekunders mentor-valg) -->
           <div class="mentor-box" id="mentorBox" style="display:none;">
@@ -353,6 +361,7 @@
         <div class="view-mode-group" role="group" aria-label="Skift elevvisning">
           <button type="button" class="view-mode-btn" id="btnStudentViewTree" aria-pressed="true" data-i18n="student_tree_tab">🌳 Elevtræ</button>
           <button type="button" class="view-mode-btn" id="btnStudentViewHistory" aria-pressed="false"><span data-i18n="history_tab">📅 Historik</span> (<span id="studentTodayCount">0</span> <span data-i18n="today_short">i dag</span>)</button>
+          <button type="button" class="view-mode-btn" id="btnStudentViewMentors" aria-pressed="false" data-i18n="student_mentorships_tab">🤝 Giv det videre</button>
         </div>
         <button type="button" class="btn btn-sm btn-pending" id="btnApproveAllPending" style="display:none;">
           <span data-i18n="approve_all_pending">✓ Godkend alle afventende</span> (<span id="pendingApproveCount">0</span>)
@@ -697,6 +706,21 @@
             </div>
           </div>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- BONUS / GIV-DET-VIDERE HISTORIK MODAL -->
+  <div class="modal" id="bonusHistoryModal" role="dialog" aria-modal="true" aria-labelledby="bonusHistoryHeading">
+    <div class="modal-box" style="width:520px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+        <h2 id="bonusHistoryHeading" style="margin:0; font-size:1.15rem;" data-i18n="bonus_history_title">🤝 Giv-det-videre historik</h2>
+        <button type="button" class="btn btn-sm btn-secondary" id="btnCloseBonusHistory">✕</button>
+      </div>
+      <div id="bonusHistorySummary" style="font-size:0.86rem; color:var(--text-muted); margin-bottom:12px;"></div>
+      <div id="bonusHistoryList" style="max-height:55vh; overflow-y:auto;"></div>
+      <div style="text-align:right; margin-top:12px;">
+        <button type="button" class="btn" id="btnDoneBonusHistory" data-i18n="btn_close">Luk</button>
       </div>
     </div>
   </div>
