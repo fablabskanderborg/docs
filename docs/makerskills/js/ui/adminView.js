@@ -11,6 +11,9 @@ import {
   sortCategoriesConsistently
 } from '../utils.js';
 import {
+  adminListStaffUsers,
+  adminSearchUsersByEmail,
+  adminUpdateUserRoleAndProfile,
   deleteSkill,
   fetchCatalog,
   fetchClassOverviewData,
@@ -275,12 +278,26 @@ export function initAdminView(callbacks) {
   document.getElementById('classSkillMissingModal').addEventListener('click', (e) => {
     if (e.target.id === 'classSkillMissingModal') closeClassSkillMissingModal();
   });
+
+  document.getElementById('btnAdminSearchUser')?.addEventListener('click', handleAdminSearchUsers);
+  document.getElementById('adminUserSearchEmail')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      handleAdminSearchUsers();
+    }
+  });
+  document.getElementById('adminUserEditForm')?.addEventListener('submit', handleAdminSaveUserRole);
+  document.getElementById('btnCancelEditUser')?.addEventListener('click', hideAdminUserEditForm);
+  document.getElementById('btnCancelEditUserBottom')?.addEventListener('click', hideAdminUserEditForm);
 }
 
 export async function openAdminModal() {
   if (!roles.canManageClasses()) return;
   document.getElementById('adminRoleSubtitle').textContent = `Logget ind som: ${t(`role_${state.role}`)}`;
   document.getElementById('adminOnlyEditorCard').style.display = roles.canEditOfficialTree() ? 'block' : 'none';
+  const usersCard = document.getElementById('adminOnlyUsersCard');
+  if (usersCard) usersCard.style.display = roles.isAdmin() ? 'block' : 'none';
+  hideAdminUserEditForm();
   document.getElementById('adminModal').style.display = 'flex';
   await renderAdminContent();
 }
@@ -305,6 +322,9 @@ async function renderAdminContent() {
   renderGlobalCategoryToggles();
   renderCustomSkillsForStaff();
   await renderManagedClasses();
+  if (roles.isAdmin()) {
+    await renderAdminStaffList();
+  }
 }
 
 function renderGlobalCategoryToggles() {
@@ -1276,5 +1296,193 @@ async function handleExportFeedbackCsv() {
     downloadCSV(`makerskilltree-feedback-${new Date().toISOString().slice(0, 10)}.csv`, rows);
   } catch (err) {
     alert(`Kunne ikke hente feedback: ${err.message}`);
+  }
+}
+
+/* ============================================================================
+   BRUGER- & ROLLETILDELING (KUN ADMIN)
+   ============================================================================ */
+function splitFullName(fullName) {
+  const clean = String(fullName || '').trim();
+  if (!clean) return { first: '', last: '' };
+  const parts = clean.split(/\s+/);
+  if (parts.length === 1) return { first: parts[0], last: '' };
+  return {
+    first: parts.slice(0, -1).join(' '),
+    last: parts[parts.length - 1]
+  };
+}
+
+function hideAdminUserEditForm() {
+  const form = document.getElementById('adminUserEditForm');
+  if (form) form.style.display = 'none';
+  const status = document.getElementById('adminEditUserStatus');
+  if (status) status.textContent = '';
+}
+
+function openAdminUserEditForm(userRow) {
+  const form = document.getElementById('adminUserEditForm');
+  if (!form || !userRow) return;
+
+  const isTargetAdmin = userRow.role === 'admin';
+  const { first, last } = splitFullName(userRow.full_name);
+
+  document.getElementById('adminEditUserId').value = userRow.id;
+  document.getElementById('adminEditUserEmail').textContent =
+    `${userRow.email || '(ingen e-mail)'} • ${t(`role_${userRow.role || 'student'}`)}`;
+  document.getElementById('adminUserFirstName').value = first;
+  document.getElementById('adminUserLastName').value = last;
+  document.getElementById('adminUserInstitution').value = userRow.institution || '';
+
+  const radios = form.querySelectorAll('input[name="adminUserRole"]');
+  radios.forEach((r) => {
+    r.disabled = isTargetAdmin;
+    r.checked = r.value === (isTargetAdmin ? 'superuser' : (userRow.role || 'student'));
+  });
+
+  const statusEl = document.getElementById('adminEditUserStatus');
+  if (isTargetAdmin) {
+    statusEl.style.color = 'var(--in-progress-color)';
+    statusEl.textContent = 'Admin-rollen er beskyttet og kan kun ændres i Supabase. Navn og institution kan stadig opdateres.';
+  } else {
+    statusEl.textContent = '';
+  }
+
+  form.dataset.targetIsAdmin = isTargetAdmin ? 'true' : 'false';
+  form.style.display = 'block';
+  document.getElementById('adminUserFirstName').focus();
+}
+
+async function handleAdminSearchUsers() {
+  if (!roles.isAdmin()) return;
+  const input = document.getElementById('adminUserSearchEmail');
+  const resultsEl = document.getElementById('adminUserSearchResults');
+  const query = (input?.value || '').trim();
+
+  if (query.length < 2) {
+    resultsEl.innerHTML = '<span style="font-size:0.82rem; color:var(--text-muted);">Indtast mindst 2 tegn fra brugerens e-mailadresse.</span>';
+    return;
+  }
+
+  resultsEl.innerHTML = '<span style="font-size:0.82rem; color:var(--text-muted);">Søger...</span>';
+  try {
+    const users = await adminSearchUsersByEmail(query);
+    if (!users.length) {
+      resultsEl.innerHTML = '<span style="font-size:0.82rem; color:var(--text-muted);">Ingen oprettede brugere matchede den e-mailadresse. Brugeren skal oprette en konto først.</span>';
+      return;
+    }
+
+    resultsEl.innerHTML = '';
+    users.forEach((u) => {
+      const row = document.createElement('div');
+      row.className = 'student-row';
+      row.innerHTML = `
+        <div>
+          <strong>${esc(u.email)}</strong>
+          <span style="margin-left:6px; font-size:0.75rem; color:var(--accent-primary); font-weight:700;">${esc(t(`role_${u.role || 'student'}`))}</span>
+          <br>
+          <span style="font-size:0.78rem; color:var(--text-muted);">
+            ${esc(u.full_name || 'Intet navn')}${u.institution ? ` • ${esc(u.institution)}` : ''}
+          </span>
+        </div>
+      `;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'btn btn-sm';
+      btn.textContent = '✏️ Vælg';
+      btn.addEventListener('click', () => openAdminUserEditForm(u));
+      row.appendChild(btn);
+      resultsEl.appendChild(row);
+    });
+
+    if (users.length === 1) {
+      openAdminUserEditForm(users[0]);
+    }
+  } catch (err) {
+    resultsEl.innerHTML = `<span style="font-size:0.82rem; color:var(--exception-red);">Søgning fejlede: ${esc(err.message)}</span>`;
+  }
+}
+
+async function handleAdminSaveUserRole(e) {
+  e.preventDefault();
+  if (!roles.isAdmin()) return;
+
+  const form = document.getElementById('adminUserEditForm');
+  const userId = document.getElementById('adminEditUserId').value;
+  const first = document.getElementById('adminUserFirstName').value.trim();
+  const last = document.getElementById('adminUserLastName').value.trim();
+  const institution = document.getElementById('adminUserInstitution').value.trim();
+  const isTargetAdmin = form.dataset.targetIsAdmin === 'true';
+  const checkedRole = form.querySelector('input[name="adminUserRole"]:checked')?.value || 'student';
+  const targetRole = isTargetAdmin ? 'admin' : checkedRole;
+  const fullName = [first, last].filter(Boolean).join(' ').trim();
+
+  if (!userId || !fullName) return;
+
+  const btn = document.getElementById('btnSaveUserRole');
+  const statusEl = document.getElementById('adminEditUserStatus');
+  btn.disabled = true;
+  statusEl.style.color = 'var(--text-muted)';
+  statusEl.textContent = 'Gemmer...';
+
+  try {
+    await adminUpdateUserRoleAndProfile({
+      userId,
+      fullName,
+      institution,
+      role: targetRole
+    });
+    statusEl.style.color = 'var(--active-achieved)';
+    statusEl.textContent = `✅ Gemt (${fullName} – ${t(`role_${targetRole}`)})`;
+    await renderAdminStaffList();
+    if ((document.getElementById('adminUserSearchEmail')?.value || '').trim().length >= 2) {
+      await handleAdminSearchUsers();
+    }
+  } catch (err) {
+    statusEl.style.color = 'var(--exception-red)';
+    statusEl.textContent = `Fejl: ${err.message}`;
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function renderAdminStaffList() {
+  const container = document.getElementById('adminStaffList');
+  if (!container || !roles.isAdmin()) return;
+
+  container.innerHTML = '<span style="font-size:0.82rem; color:var(--text-muted);">Henter...</span>';
+  try {
+    const staff = await adminListStaffUsers();
+    if (!staff.length) {
+      container.innerHTML = '<span style="font-size:0.82rem; color:var(--text-muted);">Ingen undervisere eller superbrugere tildelt endnu.</span>';
+      return;
+    }
+
+    container.innerHTML = '';
+    staff.forEach((u) => {
+      const row = document.createElement('div');
+      row.className = 'student-row';
+      row.innerHTML = `
+        <div>
+          <strong>${esc(u.full_name || u.email)}</strong>
+          <span style="margin-left:6px; font-size:0.74rem; padding:1px 7px; border-radius:999px; border:1px solid var(--accent-primary); color:var(--accent-primary); font-weight:700;">
+            ${esc(t(`role_${u.role}`))}
+          </span>
+          <br>
+          <span style="font-size:0.78rem; color:var(--text-muted);">
+            ${esc(u.email)}${u.institution ? ` • ${esc(u.institution)}` : ''}
+          </span>
+        </div>
+      `;
+      const editBtn = document.createElement('button');
+      editBtn.type = 'button';
+      editBtn.className = 'btn btn-sm btn-secondary';
+      editBtn.textContent = '✏️ Redigér';
+      editBtn.addEventListener('click', () => openAdminUserEditForm(u));
+      row.appendChild(editBtn);
+      container.appendChild(row);
+    });
+  } catch (err) {
+    container.innerHTML = `<span style="font-size:0.82rem; color:var(--exception-red);">Kunne ikke hente brugerliste: ${esc(err.message)}</span>`;
   }
 }
