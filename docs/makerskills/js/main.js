@@ -22,6 +22,7 @@ import { renderMolecularIntoContainer } from './ui/molecularView.js';
 import { renderHexViewIntoContainer } from './ui/hexView.js';
 import { renderAccessibleListView, renderPrintSheet } from './ui/listAndPrintView.js';
 import { closeEnlargedHexModal, initSkillModal, openSkillEnlargedModal } from './ui/skillModal.js';
+import { initModalFocusManagement } from './ui/modalFocus.js';
 import {
   closeCustomSkillModal,
   initCustomSkillModal,
@@ -329,8 +330,8 @@ async function initData() {
     if (state.allSkills.length === 0) {
       const emptyTitle = document.getElementById('emptyTitle');
       const emptyDesc = document.getElementById('emptyDesc');
-      if (emptyTitle) emptyTitle.textContent = 'Kunne ikke hente data';
-      if (emptyDesc) emptyDesc.textContent = 'Tjek internetforbindelsen og genindlæs siden.';
+      if (emptyTitle) emptyTitle.textContent = t('offline_title');
+      if (emptyDesc) emptyDesc.textContent = t('offline_desc');
     }
   }
 
@@ -642,6 +643,7 @@ window.addEventListener('DOMContentLoaded', async () => {
     onReloadAll: initData
   });
 
+  initModalFocusManagement();
   wireEvents();
   if (supabaseClient) {
     supabaseClient.auth.onAuthStateChange((event) => {
