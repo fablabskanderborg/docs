@@ -22,6 +22,8 @@ export const state = {
   userClassLabel: 'Intet hold',
   avatarPath: '',
   enrolledClasses: [],
+  feedbackPointsEarned: 0,
+  mentorPointsOnly: 0,
   mentorPointsEarned: 0,
 
   // Katalogdata

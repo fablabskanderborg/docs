@@ -3,9 +3,11 @@ import { state, roles } from './state.js';
 import { applyTranslations, loadTranslations, t } from './i18n.js';
 import { compressImageToBlob, esc, refreshIcons, triggerScreenShake } from './utils.js';
 import {
+  fetchAndClearUnseenMentorships,
   fetchCatalog,
   fetchEnrolledClasses,
-  fetchMyMentorPoints,
+  fetchMentorshipHistory,
+  fetchMyBonusBreakdown,
   fetchProfile,
   fetchUserProgress,
   getSession,
@@ -218,7 +220,8 @@ async function renderApp() {
   document.getElementById('footerUserTitle').textContent = calculateGlobalTitle(langSkills, state.userProgress);
   document.getElementById('footerScore').textContent = `${achievedCount} / ${available.length}`;
   document.getElementById('footerPoints').textContent = `${earnedPts} pt`;
-  document.getElementById('footerMentorPoints').textContent = `🤝 ${state.mentorPointsEarned} pt`;
+  document.getElementById('footerMentorPoints').textContent =
+    `💬 ${state.feedbackPointsEarned} + 🤝 ${state.mentorPointsOnly} = ${state.mentorPointsEarned} pt`;
 
   if (state.viewMode === 'list') {
     treeEl.style.display = 'none';
@@ -271,10 +274,11 @@ async function hydrateLoggedInUser(user) {
     await loadTranslations(prof.preferred_language);
   }
 
-  const [progRes, classes, mentorPts] = await Promise.all([
+  const [progRes, classes, bonusRes, unseenMentorships] = await Promise.all([
     fetchUserProgress(user.id),
     fetchEnrolledClasses(user.id),
-    fetchMyMentorPoints(user.id)
+    fetchMyBonusBreakdown(user.id),
+    fetchAndClearUnseenMentorships()
   ]);
 
   state.userProgress = progRes.progress;
@@ -282,7 +286,22 @@ async function hydrateLoggedInUser(user) {
   state.userProofPaths = progRes.proofPaths;
   state.enrolledClasses = classes;
   state.userClassLabel = classes.length ? classes.map((c) => c.name).join(', ') : t('no_class');
-  state.mentorPointsEarned = mentorPts;
+  state.feedbackPointsEarned = bonusRes.feedbackPts;
+  state.mentorPointsOnly = bonusRes.mentorPts;
+  state.mentorPointsEarned = bonusRes.total;
+
+  if (unseenMentorships.length > 0) {
+    const totalNewPts = unseenMentorships.reduce((s, r) => s + (parseInt(r.points_awarded, 10) || 2), 0);
+    const names = [...new Set(unseenMentorships.map((r) => r.learner_name).filter(Boolean))].join(', ');
+    setTimeout(() => {
+      showSpecialSplash(
+        '🤝',
+        t('bonus_received_splash_title'),
+        `${t('bonus_received_splash_sub')} ${names}`,
+        `+${totalNewPts} ${t('lbl_bonus_points').replace(':', '')}`
+      );
+    }, 600);
+  }
 
   updateRoleButtons();
   updateViewFilterOptions();
@@ -386,6 +405,8 @@ async function handleSignOut() {
   state.avatarPath = '';
   state.userClassLabel = t('no_class');
   state.enrolledClasses = [];
+  state.feedbackPointsEarned = 0;
+  state.mentorPointsOnly = 0;
   state.mentorPointsEarned = 0;
   state.selectedViewFilter = 'MAKER_DEFAULT';
   state.userProgress = safeParseJson('ms_local_progress', {});
@@ -602,6 +623,35 @@ function wireEvents() {
   document.getElementById('adminLiveEditBtn').addEventListener('click', () => openVisualEditor());
   document.getElementById('btnCloseSplash').addEventListener('click', () => { document.getElementById('titleSplash').style.display = 'none'; });
 
+  // Bonus / Giv-det-videre historik fra footeren
+  document.getElementById('footerBonusBtn')?.addEventListener('click', openMyBonusHistoryModal);
+  document.getElementById('btnCloseBonusHistory')?.addEventListener('click', () => {
+    document.getElementById('bonusHistoryModal').style.display = 'none';
+  });
+  document.getElementById('btnDoneBonusHistory')?.addEventListener('click', () => {
+    document.getElementById('bonusHistoryModal').style.display = 'none';
+  });
+
+  // (D) Luk alle modaler ved klik udenfor (på baggrunden)
+  const backdropCloseMap = [
+    ['adminModal', closeAdminModal],
+    ['customSkillModal', closeCustomSkillModal],
+    ['studentTreeModal', closeStudentTreeModal],
+    ['classOverviewModal', closeClassOverviewModal],
+    ['settingsModal', () => { document.getElementById('settingsModal').style.display = 'none'; }],
+    ['teamModal', () => { document.getElementById('teamModal').style.display = 'none'; }],
+    ['authModal', () => { document.getElementById('authModal').style.display = 'none'; }],
+    ['resetPasswordModal', () => { document.getElementById('resetPasswordModal').style.display = 'none'; }],
+    ['joinPromptModal', () => { document.getElementById('joinPromptModal').style.display = 'none'; }],
+    ['bonusHistoryModal', () => { document.getElementById('bonusHistoryModal').style.display = 'none'; }],
+    ['titleSplash', () => { document.getElementById('titleSplash').style.display = 'none'; }]
+  ];
+  backdropCloseMap.forEach(([id, closeFn]) => {
+    document.getElementById(id)?.addEventListener('click', (e) => {
+      if (e.target.id === id) closeFn();
+    });
+  });
+
   document.getElementById('guideBtn').addEventListener('click', startTutorial);
   document.getElementById('btnTutSkip').addEventListener('click', closeTutorial);
   document.getElementById('tutNextBtn').addEventListener('click', () => {
@@ -620,7 +670,7 @@ function wireEvents() {
     if (document.getElementById('customSkillModal').style.display === 'flex') return closeCustomSkillModal();
     if (document.getElementById('visualEditorModal').style.display === 'flex') return attemptCloseVisualEditor();
     if (document.getElementById('adminModal').style.display === 'flex') return closeAdminModal();
-    ['settingsModal', 'teamModal', 'authModal', 'resetPasswordModal', 'joinPromptModal', 'titleSplash'].forEach((id) => {
+    ['settingsModal', 'teamModal', 'authModal', 'resetPasswordModal', 'joinPromptModal', 'bonusHistoryModal', 'titleSplash'].forEach((id) => {
       const el = document.getElementById(id);
       if (el) el.style.display = 'none';
     });
@@ -658,3 +708,43 @@ window.addEventListener('DOMContentLoaded', async () => {
     setTimeout(startTutorial, 500);
   }
 });
+
+async function openMyBonusHistoryModal() {
+  const modal = document.getElementById('bonusHistoryModal');
+  const summaryEl = document.getElementById('bonusHistorySummary');
+  const listEl = document.getElementById('bonusHistoryList');
+  if (!modal) return;
+
+  summaryEl.textContent = `Feedback: ${state.feedbackPointsEarned} pt  +  Giv det videre: ${state.mentorPointsOnly} pt  =  ${state.mentorPointsEarned} pt`;
+  if (!state.user || !supabaseClient) {
+    listEl.innerHTML = `<div class="history-empty">${esc(t('fb_login_required'))}</div>`;
+    modal.style.display = 'flex';
+    return;
+  }
+
+  listEl.innerHTML = '<div class="history-empty">Indlæser...</div>';
+  modal.style.display = 'flex';
+
+  const rows = await fetchMentorshipHistory(state.user.id);
+  if (!rows.length) {
+    listEl.innerHTML = `<div class="history-empty">${esc(t('bonus_history_empty'))}</div>`;
+    return;
+  }
+
+  const skillMap = new Map(state.allSkills.map((s) => [s.id, s]));
+  listEl.innerHTML = rows
+    .map((r) => {
+      const sk = skillMap.get(r.skill_id);
+      const dt = r.created_at ? new Date(r.created_at).toLocaleDateString('da-DK', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+      return `
+        <div class="history-entry-row" style="margin-bottom:8px;">
+          <div>
+            <strong>${esc(r.learner_name)}</strong> — ${esc(sk?.shortDesc || r.skill_id)}<br>
+            <span class="history-entry-meta">${esc(dt)}${sk?.cat ? ` • ${esc(sk.cat)}` : ''}</span>
+          </div>
+          <strong style="color:var(--active-achieved); white-space:nowrap;">+${r.points_awarded} pt</strong>
+        </div>
+      `;
+    })
+    .join('');
+}

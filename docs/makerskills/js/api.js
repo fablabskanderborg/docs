@@ -352,8 +352,8 @@ export async function resolveAvatarDisplayUrl(avatarPath) {
   return data.signedUrl;
 }
 
-// === SAMLEDE "GIV DET VIDERE"-POINT (MENTORHJÆLP + UDFØRT FEEDBACK) ===
-export async function fetchMyMentorPoints(userId) {
+// === BONUSPOINT (FEEDBACK = 1 PT + GIV-DET-VIDERE = 2 PT) ===
+export async function fetchMyBonusBreakdown(userId) {
   const [mentorRes, fbRes] = await Promise.all([
     supabaseClient.from('skill_mentorships').select('points_awarded').eq('mentor_id', userId),
     supabaseClient.from('skill_feedback').select('id', { count: 'exact', head: true }).eq('user_id', userId)
@@ -364,7 +364,26 @@ export async function fetchMyMentorPoints(userId) {
     0
   );
   const feedbackPts = fbRes.count || 0;
-  return mentorPts + feedbackPts;
+  return { feedbackPts, mentorPts, total: feedbackPts + mentorPts };
+}
+
+export async function fetchMyMentorPoints(userId) {
+  const res = await fetchMyBonusBreakdown(userId);
+  return res.total;
+}
+
+export async function fetchMentorshipHistory(targetUserId) {
+  const { data, error } = await supabaseClient.rpc('get_mentorship_history', {
+    p_user_id: targetUserId
+  });
+  if (error) return [];
+  return data || [];
+}
+
+export async function fetchAndClearUnseenMentorships() {
+  const { data, error } = await supabaseClient.rpc('consume_unseen_mentorships');
+  if (error) return [];
+  return data || [];
 }
 
 export async function fetchEligibleMentors(skillId, classId = null) {
@@ -398,7 +417,7 @@ export async function saveSkillMentorship(learnerId, skillId, mentorId, classId 
     mentor_id: mentorId,
     learner_id: learnerId,
     class_id: classId || null,
-    points_awarded: 5
+    points_awarded: 2
   });
   if (error) throw error;
 }
