@@ -131,5 +131,10 @@
   "tut_4_title": "🫧 4. Udfordringer & Giv det videre",
   "tut_4_text": "Klik på en bobbel for at åbne målet, uploade foto, give mentorpoint videre og sende feedback.",
   "tut_5_title": "👤 5. Status & Tæller",
-  "tut_5_text": "Nederst kan du se dit navn, din rolle, dit hold, opnåede udfordringer samt point og mentorpoint."
+  "tut_5_text": "Nederst kan du se dit navn, din rolle, dit hold, opnåede udfordringer samt point og mentorpoint.",
+  "btn_forgot_password": "Glemt adgangskode?",
+  "forgot_password_sent": "Hvis e-mailen findes i systemet, er der sendt et link til nulstilling af adgangskode.",
+  "reset_password_title": "Vælg ny adgangskode",
+  "new_password": "Ny adgangskode (mindst 6 tegn):",
+  "btn_save_password": "Gem ny adgangskode"
 }

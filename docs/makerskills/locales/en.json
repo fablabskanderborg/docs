@@ -131,5 +131,10 @@
   "tut_4_title": "🫧 4. Challenges & Pay it forward",
   "tut_4_text": "Click a bubble to open goals, upload a photo, credit a peer mentor, and share feedback.",
   "tut_5_title": "👤 5. Status & Progress",
-  "tut_5_text": "At the bottom you see your name, role, class, achieved challenges, points, and mentor points."
+  "tut_5_text": "At the bottom you see your name, role, class, achieved challenges, points, and mentor points.",
+  "btn_forgot_password": "Forgot password?",
+  "forgot_password_sent": "If the email exists in our system, a password reset link has been sent.",
+  "reset_password_title": "Set new password",
+  "new_password": "New password (at least 6 characters):",
+  "btn_save_password": "Save new password"
 }
