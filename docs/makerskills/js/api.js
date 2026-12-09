@@ -22,6 +22,7 @@ export function skillRowFromDb(s) {
     guideText: s.guide_text || '',
     infoText: s.info_text || '',
     isOfficial: s.is_official !== false,
+    requireProof: !!s.require_proof,
     createdBy: s.created_by || null,
     visibility: s.visibility || 'public',
     version: parseInt(s.version, 10) || 1
@@ -45,6 +46,7 @@ export function skillRowToDb(s) {
     guide_text: (s.guideText || '').trim(),
     info_text: (s.infoText || '').trim(),
     is_official: s.isOfficial !== false,
+    require_proof: !!s.requireProof,
     created_by: s.createdBy || null,
     visibility: s.visibility || 'public',
     version: parseInt(s.version, 10) || 1
@@ -356,7 +358,12 @@ export async function resolveAvatarDisplayUrl(avatarPath) {
 export async function fetchMyBonusBreakdown(userId) {
   const [mentorRes, fbRes] = await Promise.all([
     supabaseClient.from('skill_mentorships').select('points_awarded').eq('mentor_id', userId),
-    supabaseClient.from('skill_feedback').select('id', { count: 'exact', head: true }).eq('user_id', userId)
+    supabaseClient
+      .from('skill_feedback')
+      .select('id', { count: 'exact', head: true })
+      .eq('user_id', userId)
+      .not('scope_fit', 'is', null)
+      .not('guide_rating', 'is', null)
   ]);
 
   const mentorPts = (mentorRes.data || []).reduce(

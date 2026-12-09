@@ -174,6 +174,34 @@ export function spawnFloatingEmojis(x, y) {
   }
 }
 
+export function fireSideConfetti() {
+  if (typeof window.confetti !== 'function') return;
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+
+  const burst = (originX, angle, count, scalar) => {
+    window.confetti({
+      particleCount: count,
+      angle,
+      spread: 62,
+      startVelocity: 52,
+      scalar,
+      gravity: 0.9,
+      ticks: 260,
+      zIndex: 35000,
+      origin: { x: originX, y: 0.72 }
+    });
+  };
+
+  // Stor konfetti fra begge sider af udfordringsfeltet (over modal-baggrunden)
+  burst(0.08, 60, 75, 1.45);
+  burst(0.92, 120, 75, 1.45);
+
+  setTimeout(() => {
+    burst(0.14, 65, 55, 1.3);
+    burst(0.86, 115, 55, 1.3);
+  }, 180);
+}
+
 export function triggerScreenShake() {
   if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   document.body.classList.add('shake');
