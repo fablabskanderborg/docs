@@ -163,7 +163,7 @@ function countTodayForStudent(stu, allowedSkills) {
 
 function renderGroupedHistoryMarkup(entries, { showStudentName = true }) {
   if (entries.length === 0) {
-    return '<div class="history-empty">Ingen opnåede udfordringer fundet for det valgte tidsrum / filter.</div>';
+    return `<div class="history-empty">${esc(t('history_empty'))}</div>`;
   }
 
   const byDate = new Map();
@@ -192,7 +192,7 @@ function renderGroupedHistoryMarkup(entries, { showStudentName = true }) {
                     <div>
                       ${showStudentName ? `<strong>${esc(item.studentName)}</strong> — ` : ''}
                       <strong>${esc(item.skillTitle)}</strong>
-                      ${item.verified ? '<span style="margin-left:6px; font-size:0.74rem; color:var(--active-achieved); font-weight:700;">🔒 Godkendt</span>' : ''}
+                      ${item.verified ? `<span style="margin-left:6px; font-size:0.74rem; color:var(--active-achieved); font-weight:700;">${esc(t('verified_badge'))}</span>` : ''}
                     </div>
                     <div class="history-entry-meta">${esc(item.category)} • ${esc(t('level'))} ${item.level}</div>
                   </div>
@@ -835,10 +835,10 @@ function renderClassHistoryPanel(container, allEntries) {
   const branches = sortCategoriesConsistently([...new Set(ov.skills.map((s) => s.cat))]);
 
   const rangeButtons = [
-    ['today', 'I dag'],
-    ['7d', 'Sidste 7 dage'],
-    ['30d', 'Sidste 30 dage'],
-    ['all', 'Al historik']
+    ['today', t('range_today')],
+    ['7d', t('range_7d')],
+    ['30d', t('range_30d')],
+    ['all', t('range_all')]
   ];
 
   container.innerHTML = `
@@ -855,17 +855,17 @@ function renderClassHistoryPanel(container, allEntries) {
             )
             .join('')}
         </div>
-        <button type="button" class="btn btn-sm btn-secondary" id="btnExportClassHistoryCsv">📥 Eksporter CSV</button>
+        <button type="button" class="btn btn-sm btn-secondary" id="btnExportClassHistoryCsv">${esc(t('export_csv'))}</button>
       </div>
 
       <div class="history-extra-filters">
         <label style="display:flex; align-items:center; gap:6px; font-size:0.82rem; color:var(--text-muted);">
-          <span>Specifik dato:</span>
+          <span>${esc(t('specific_date'))}</span>
           <input type="date" id="classHistDateInput" value="${esc(ov.specificDate)}">
         </label>
 
         <select id="classHistStudentSelect" aria-label="Filtrér på elev">
-          <option value="">Alle elever (${ov.stats.totalStudents})</option>
+          <option value="">${esc(t('all_students'))} (${ov.stats.totalStudents})</option>
           ${ov.stats.students
             .map(
               (stu) => `<option value="${esc(stu.id)}" ${ov.studentFilter === stu.id ? 'selected' : ''}>${esc(stu.name)}</option>`
@@ -874,7 +874,7 @@ function renderClassHistoryPanel(container, allEntries) {
         </select>
 
         <select id="classHistBranchSelect" aria-label="Filtrér på gren">
-          <option value="">Alle grene</option>
+          <option value="">${esc(t('all_branches'))}</option>
           ${branches
             .map((b) => `<option value="${esc(b)}" ${ov.branchFilter === b ? 'selected' : ''}>${esc(b)}</option>`)
             .join('')}
@@ -882,7 +882,7 @@ function renderClassHistoryPanel(container, allEntries) {
 
         ${
           ov.specificDate || ov.studentFilter || ov.branchFilter
-            ? '<button type="button" class="btn btn-sm btn-secondary" id="btnResetClassHistFilters">↺ Nulstil filtre</button>'
+            ? `<button type="button" class="btn btn-sm btn-secondary" id="btnResetClassHistFilters">${esc(t('reset_filters'))}</button>`
             : ''
         }
       </div>
@@ -890,15 +890,15 @@ function renderClassHistoryPanel(container, allEntries) {
 
     <div class="history-summary-grid">
       <div class="history-stat-card">
-        <span class="history-stat-label">Opnåede udfordringer</span>
+        <span class="history-stat-label">${esc(t('stat_achieved'))}</span>
         <span class="history-stat-value">${filtered.length}</span>
       </div>
       <div class="history-stat-card">
-        <span class="history-stat-label">Aktive elever</span>
+        <span class="history-stat-label">${esc(t('stat_active_students'))}</span>
         <span class="history-stat-value">${activeStudentsInPeriod} / ${ov.stats.totalStudents}</span>
       </div>
       <div class="history-stat-card">
-        <span class="history-stat-label">Samlede point</span>
+        <span class="history-stat-label">${esc(t('stat_total_points'))}</span>
         <span class="history-stat-value" style="color:var(--in-progress-color);">${totalPointsInPeriod} pt</span>
       </div>
     </div>
@@ -968,25 +968,25 @@ function openClassSkillMissingModal(skill) {
   document.getElementById('classSkillMissingTitle').textContent = skill.shortDesc;
   document.getElementById('classSkillMissingDesc').textContent = skill.fullDesc || '';
   document.getElementById('classSkillMissingHeading').textContent =
-    `Elever der mangler denne udfordring (${stat.missing.length})`;
+    `${t('missing_students_heading')} (${stat.missing.length})`;
 
   const missingList = document.getElementById('classSkillMissingList');
   missingList.innerHTML = '';
 
   if (stats.totalStudents === 0) {
-    missingList.innerHTML = '<span style="font-size:0.86rem; color:var(--text-muted);">Der er ingen elever tilmeldt dette hold endnu.</span>';
+    missingList.innerHTML = `<span style="font-size:0.86rem; color:var(--text-muted);">${esc(t('no_students_enrolled'))}</span>`;
   } else if (stat.missing.length === 0) {
-    missingList.innerHTML = '<div style="padding:10px; border-radius:6px; background:var(--achieved-fill); color:var(--active-achieved); font-weight:700;">🎉 Alle elever på holdet har opnået denne udfordring!</div>';
+    missingList.innerHTML = `<div style="padding:10px; border-radius:6px; background:var(--achieved-fill); color:var(--active-achieved); font-weight:700;">${esc(t('all_students_achieved'))}</div>`;
   } else {
     stat.missing.forEach((stu) => {
       const isPend = isSkillPending(stu.progress, skill.id);
       const isProg = isSkillInProgress(stu.progress, skill.id);
 
-      let badgeHtml = '<span style="font-size:0.76rem; color:var(--text-muted);">○ Ikke startet</span>';
+      let badgeHtml = `<span style="font-size:0.76rem; color:var(--text-muted);">${esc(t('not_started'))}</span>`;
       if (isPend) {
-        badgeHtml = '<span style="font-size:0.76rem; background:var(--pending-btn-bg); color:#fff; padding:2px 8px; border-radius:999px; font-weight:700;">⏳ Afventer godkendelse</span>';
+        badgeHtml = `<span style="font-size:0.76rem; background:var(--pending-btn-bg); color:#fff; padding:2px 8px; border-radius:999px; font-weight:700;">⏳ ${esc(t('state_pending'))}</span>`;
       } else if (isProg) {
-        badgeHtml = '<span style="font-size:0.76rem; color:var(--in-progress-color); font-weight:700;">◐ Kan næsten</span>';
+        badgeHtml = `<span style="font-size:0.76rem; color:var(--in-progress-color); font-weight:700;">◐ ${esc(t('state_in_progress'))}</span>`;
       }
 
       const row = document.createElement('div');
@@ -1028,11 +1028,11 @@ function openClassSkillMissingModal(skill) {
   const achievedDetails = document.getElementById('classSkillAchievedDetails');
   achievedDetails.open = false;
   document.getElementById('classSkillAchievedSummary').textContent =
-    `Har opnået udfordringen (${stat.achieved.length})`;
+    `${t('achieved_students_summary')} (${stat.achieved.length})`;
 
   const achievedList = document.getElementById('classSkillAchievedList');
   if (stat.achieved.length === 0) {
-    achievedList.innerHTML = '<span style="font-size:0.84rem; color:var(--text-muted);">Ingen elever har opnået udfordringen endnu.</span>';
+    achievedList.innerHTML = `<span style="font-size:0.84rem; color:var(--text-muted);">${esc(t('no_students_achieved_yet'))}</span>`;
   } else {
     achievedList.innerHTML = stat.achieved
       .map((stu) => {
@@ -1117,10 +1117,10 @@ function renderStudentHistoryPanel(container, stu, allEntries) {
   const uniqueDays = new Set(filtered.filter((e) => e.dateKey !== 'UNKNOWN').map((e) => e.dateKey)).size;
 
   const rangeButtons = [
-    ['today', 'I dag'],
-    ['7d', 'Sidste 7 dage'],
-    ['30d', 'Sidste 30 dage'],
-    ['all', 'Al historik']
+    ['today', t('range_today')],
+    ['7d', t('range_7d')],
+    ['30d', t('range_30d')],
+    ['all', t('range_all')]
   ];
 
   container.innerHTML = `
@@ -1137,21 +1137,21 @@ function renderStudentHistoryPanel(container, stu, allEntries) {
             )
             .join('')}
         </div>
-        <button type="button" class="btn btn-sm btn-secondary" id="btnExportStudentHistoryCsv">📥 Eksporter CSV</button>
+        <button type="button" class="btn btn-sm btn-secondary" id="btnExportStudentHistoryCsv">${esc(t('export_csv'))}</button>
       </div>
     </div>
 
     <div class="history-summary-grid">
       <div class="history-stat-card">
-        <span class="history-stat-label">Opnåede udfordringer</span>
+        <span class="history-stat-label">${esc(t('stat_achieved'))}</span>
         <span class="history-stat-value">${filtered.length}</span>
       </div>
       <div class="history-stat-card">
-        <span class="history-stat-label">Aktive dage</span>
+        <span class="history-stat-label">${esc(t('stat_active_days'))}</span>
         <span class="history-stat-value">${uniqueDays}</span>
       </div>
       <div class="history-stat-card">
-        <span class="history-stat-label">Optjente point</span>
+        <span class="history-stat-label">${esc(t('stat_earned_points'))}</span>
         <span class="history-stat-value" style="color:var(--in-progress-color);">${totalPts} pt</span>
       </div>
     </div>

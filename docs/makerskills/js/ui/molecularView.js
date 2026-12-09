@@ -437,7 +437,7 @@ export function renderClassMolecularIntoContainer(
   } else {
     const hint = document.createElement('span');
     hint.style.cssText = 'font-size:0.86rem; color:var(--text-muted); font-style:italic;';
-    hint.textContent = '🫧 Klik på et område og en gren for at se holdets fremgang';
+    hint.textContent = t('class_mol_hint');
     topBar.appendChild(hint);
   }
   container.appendChild(topBar);
@@ -678,7 +678,7 @@ export function renderClassMolecularIntoContainer(
         </svg>
         <div class="circle-content">
           <div class="circle-text" style="font-size:0.75rem; font-weight:800;">${esc(n.catName)}</div>
-          <div class="circle-level">Alle: ${doneSkills}/${n.skills.length}</div>
+          <div class="circle-level">${esc(t('all_label'))}: ${doneSkills}/${n.skills.length}</div>
         </div>
       `;
       btn.addEventListener('click', () => {

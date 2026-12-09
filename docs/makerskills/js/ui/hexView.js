@@ -290,7 +290,7 @@ export function renderClassHexViewIntoContainer(
       ).length;
       const pill = document.createElement('div');
       pill.className = 'hex-branch-pill';
-      pill.innerHTML = `Alle: <strong>${fullyAchievedSkillsCount}/${catSkills.length}</strong>`;
+      pill.innerHTML = `${esc(t('all_label'))}: <strong>${fullyAchievedSkillsCount}/${catSkills.length}</strong>`;
       col.appendChild(pill);
 
       const uniqueLevels = [...new Set(catSkills.map((s) => parseInt(s.level, 10) || 1))].sort((a, b) => a - b);

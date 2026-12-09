@@ -342,8 +342,8 @@ function renderConnectionsBox(skill, isReadOnly, prog, proofs) {
     box.appendChild(wrap);
   };
 
-  buildGroup('Åbner forbindelse til:', outConns, 'to_skill_id', '➔');
-  buildGroup('Åbnet via:', inConns, 'from_skill_id', '⬅');
+  buildGroup(t('conn_opens'), outConns, 'to_skill_id', '➔');
+  buildGroup(t('conn_opened_by'), inConns, 'from_skill_id', '⬅');
   box.style.display = 'flex';
 }
 
@@ -376,7 +376,7 @@ async function switchSkillTab(tabName) {
       } else if (/^https?:\/\//i.test(gUrl) && /\.(jpeg|jpg|gif|png|webp|svg)(\?.*)?$/i.test(gUrl)) {
         mediaHtml = `<img src="${esc(gUrl)}" alt="Vejledningsbillede">`;
       } else if (/^https?:\/\//i.test(gUrl)) {
-        mediaHtml = `<div style="margin-top:6px;"><a href="${esc(gUrl)}" target="_blank" rel="noopener" style="color:var(--accent-primary); font-weight:700;">🔗 Åbn vejledning</a></div>`;
+        mediaHtml = `<div style="margin-top:6px;"><a href="${esc(gUrl)}" target="_blank" rel="noopener" style="color:var(--accent-primary); font-weight:700;">${esc(t('open_guide_link'))}</a></div>`;
       }
     }
     panel.innerHTML = `<div>${esc(gText)}</div>${mediaHtml}`;
@@ -531,7 +531,7 @@ export async function openQuickFeedbackPopup(skill) {
           <button type="button" class="btn btn-sm btn-secondary" id="btnSkipQuickFb">✕</button>
         </div>
         <p style="font-size:0.84rem; color:var(--text-muted); margin-top:0;">
-          Udført feedback giver <strong>+1 Giv det videre-point</strong>.
+          ${esc(t('quick_fb_points_hint'))}
         </p>
         <div id="quickFbBody"></div>
       </div>
