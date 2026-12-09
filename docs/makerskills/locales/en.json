@@ -200,7 +200,5 @@
   "theme_branches": "Multicolor (Branches)",
   "require_proof_notice": "📷 This challenge requires a documentation photo before you can mark it as achieved.",
   "require_proof_badge": "📷 Photo required",
-  "avatar_upload_hint": "Click to change avatar",
-  "fb_required_hint": "Select both difficulty and guide rating to submit (+1 bonus point).",
-  "fb_for_skill": "Feedback for:"
+  "avatar_upload_hint": "Click to change avatar"
 }

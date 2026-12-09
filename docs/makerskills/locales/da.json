@@ -200,7 +200,5 @@
   "theme_branches": "Flerfarvet (Grene)",
   "require_proof_notice": "📷 Denne udfordring kræver et dokumentationsbillede, før du kan markere den som opnået.",
   "require_proof_badge": "📷 Kræver foto",
-  "avatar_upload_hint": "Klik for at skifte avatar",
-  "fb_required_hint": "Vælg både sværhedsgrad og vurdering af vejledning for at sende (+1 bonuspoint).",
-  "fb_for_skill": "Feedback på:"
+  "avatar_upload_hint": "Klik for at skifte avatar"
 }
