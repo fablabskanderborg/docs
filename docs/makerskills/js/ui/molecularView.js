@@ -1,4 +1,4 @@
-import { DEFAULT_POINTS, DOMAIN_ICONS, DOMAIN_MAP, DOMAIN_ORDER } from '../config.js';
+import { DEFAULT_POINTS, DOMAIN_ICONS, DOMAIN_MAP, DOMAIN_ORDER, getBranchColorStyle } from '../config.js';
 import { state } from '../state.js';
 import { t } from '../i18n.js';
 import { esc, sortCategoriesConsistently } from '../utils.js';
@@ -321,7 +321,7 @@ export async function renderMolecularIntoContainer(
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = `mol-node category-node ${n.isExpanded ? 'active-cat' : ''} ${catDone === n.skills.length ? 'achieved' : ''}`;
-      btn.style.cssText = `width:${diameter}px; height:${diameter}px; left:${cx}px; top:${cy}px;`;
+      btn.style.cssText = `width:${diameter}px; height:${diameter}px; left:${cx}px; top:${cy}px; ${getBranchColorStyle(n.catName)}`;
       btn.setAttribute('aria-expanded', String(n.isExpanded));
       btn.innerHTML = `
         <svg class="circle-svg" viewBox="0 0 100 100" aria-hidden="true">
@@ -357,7 +357,7 @@ export async function renderMolecularIntoContainer(
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = `mol-node skill-node ${statusClass} ${!s.isOfficial ? 'custom-skill' : ''}`;
-      btn.style.cssText = `width:${diameter}px; height:${diameter}px; left:${cx}px; top:${cy}px;`;
+      btn.style.cssText = `width:${diameter}px; height:${diameter}px; left:${cx}px; top:${cy}px; ${getBranchColorStyle(s.cat)}`;
       btn.innerHTML = `
         <svg class="circle-svg" viewBox="0 0 100 100" aria-hidden="true">
           <circle class="circle-outer-ring" cx="50" cy="50" r="46" />

@@ -1,7 +1,8 @@
-import { DEFAULT_POINTS, DOMAIN_MAP, DOMAIN_ORDER } from '../config.js';
+import { DEFAULT_POINTS, DOMAIN_MAP, DOMAIN_ORDER, getBranchColorStyle } from '../config.js';
 import { state } from '../state.js';
 import { t } from '../i18n.js';
 import { esc, sortCategoriesConsistently } from '../utils.js';
+import { resolveAvatarDisplayUrl } from '../api.js';
 import {
   computeBranchProgression,
   getLatestCategoryTitle,
@@ -64,13 +65,46 @@ function createSkillHexButton(skill, progressMap, activeProofs, isReadOnly, onOp
   return btn;
 }
 
-export function renderHexViewIntoContainer(
+let hexRenderToken = 0;
+
+export async function renderHexViewIntoContainer(
   container,
   skillsList,
   progressMap,
-  { isReadOnly = false, proofMap = null, onOpenSkill, onRequestRender }
+  { isReadOnly = false, proofMap = null, onOpenSkill, onOpenAvatarUpload = null, onRequestRender }
 ) {
+  const myToken = ++hexRenderToken;
+  const avatarUrl = !isReadOnly && state.avatarPath ? await resolveAvatarDisplayUrl(state.avatarPath) : '';
+  if (myToken !== hexRenderToken) return;
+
   container.innerHTML = '';
+
+  if (!isReadOnly) {
+    const avatarBar = document.createElement('div');
+    avatarBar.className = 'hex-avatar-bar';
+    const avatarBtn = document.createElement('button');
+    avatarBtn.type = 'button';
+    avatarBtn.className = 'hex-avatar-btn';
+    avatarBtn.setAttribute('aria-label', `${state.userName} – ${t('avatar_upload_hint')}`);
+    avatarBtn.innerHTML = `
+      <span class="hex-avatar-circle">
+        ${
+          avatarUrl
+            ? `<img src="${esc(avatarUrl)}" alt="${esc(state.userName)}" class="hex-avatar-img">`
+            : `<i data-lucide="user-circle" aria-hidden="true" style="width:26px; height:26px; color:var(--accent-primary);"></i>`
+        }
+      </span>
+      <span>
+        ${esc(state.userName)}
+        <span class="hex-avatar-hint" style="display:block;">${esc(t('avatar_upload_hint'))}</span>
+      </span>
+    `;
+    avatarBtn.addEventListener('click', () => {
+      if (typeof onOpenAvatarUpload === 'function') onOpenAvatarUpload();
+    });
+    avatarBar.appendChild(avatarBtn);
+    container.appendChild(avatarBar);
+  }
   const activeProofs = proofMap || state.userProofPaths;
   const activeDomains = [...new Set(skillsList.map((s) => DOMAIN_MAP[s.cat] || '💻 Software'))];
   const orderedDomains = DOMAIN_ORDER.filter((d) => activeDomains.includes(d));
@@ -106,6 +140,7 @@ export function renderHexViewIntoContainer(
 
       const col = document.createElement('div');
       col.className = 'hex-column';
+      col.setAttribute('style', getBranchColorStyle(catName));
 
       const catIcon = catSkills[0]?.svg || 'folder';
       const catDone = catSkills.filter((s) => isSkillAchieved(progressMap, s.id)).length;

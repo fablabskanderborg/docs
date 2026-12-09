@@ -125,7 +125,7 @@ function normalizeSkill(s) {
     parseInt(s.level, 10) || 1, parseInt(s.points, 10) || 0,
     s.svg || 'folder', (s.shortDesc || '').trim(), (s.fullDesc || '').trim(),
     (s.guideUrl || '').trim(), (s.guideText || '').trim(), (s.infoText || '').trim(),
-    s.isOfficial !== false
+    s.isOfficial !== false, !!s.requireProof
   ]);
 }
 
@@ -304,7 +304,7 @@ function renderBoard() {
 
       card.innerHTML = `
         <span class="ve-card-pts">${s.points} pt</span>
-        ${s.guideUrl || s.guideText ? '<span class="ve-card-guide-dot" title="Har vejledning">📘</span>' : ''}
+        ${s.guideUrl || s.guideText || s.requireProof ? `<span class="ve-card-guide-dot" title="${s.requireProof ? 'Kræver fotodokumentation' : 'Har vejledning'}">${s.guideUrl || s.guideText ? '📘' : ''}${s.requireProof ? '📷' : ''}</span>` : ''}
         <i data-lucide="${esc(s.svg)}" style="width:20px; height:20px; color:var(--accent-primary);"></i>
         <div class="ve-card-title">${esc(s.shortDesc)}${!s.isOfficial ? ' ★' : ''}</div>
         <div class="ve-card-id">${esc(s.id)}</div>
@@ -460,7 +460,7 @@ function addSkillAtLevel(level) {
     lang: veLang, id: cleanId, cat: veBranch, catTitle: '#', subCat: sample?.subCat || '',
     level, points: DEFAULT_POINTS, svg: sample?.svg || 'star',
     shortDesc: title.trim(), fullDesc: '', guideUrl: '', guideText: '', infoText: '',
-    isOfficial: true, createdBy: state.user?.id || null, visibility: 'public', version: 1
+    isOfficial: true, requireProof: false, createdBy: state.user?.id || null, visibility: 'public', version: 1
   };
   selectedKey = k;
   updateDirtyUI();
@@ -497,6 +497,10 @@ function renderInspector() {
       <div class="ve-field" style="flex:1;"><label>Lucide ikon</label><input type="text" id="veInSvg" value="${esc(s.svg)}"></div>
       <div class="ve-field" style="flex:1;"><label>Titel-badge (# = ingen)</label><input type="text" id="veInCatTitle" value="${esc(s.catTitle)}"></div>
     </div>
+    <label style="display:flex; align-items:center; gap:8px; font-size:0.84rem; font-weight:700; cursor:pointer; background:var(--card-bg); padding:8px 10px; border-radius:6px; border:1px solid var(--inactive-border);">
+      <input type="checkbox" id="veInRequireProof" style="width:auto;" ${s.requireProof ? 'checked' : ''}>
+      <span>📷 Skal indeholde billeddokumentation</span>
+    </label>
     <hr style="border:none; border-top:1px solid var(--inactive-border); width:100%;">
     <div>
       <strong style="color:var(--exception-red); font-size:0.86rem;">🔴 Røde undtagelsesforbindelser</strong>
@@ -526,6 +530,11 @@ function renderInspector() {
   bind('veInInfo', 'infoText');
   bind('veInSvg', 'svg', (v) => v, true);
   bind('veInCatTitle', 'catTitle');
+  document.getElementById('veInRequireProof').addEventListener('change', (e) => {
+    s.requireProof = !!e.target.checked;
+    updateDirtyUI();
+    renderBoard();
+  });
 
   const outWrap = document.getElementById('veOutgoingList');
   outgoing.forEach(([, toId]) => {
@@ -612,6 +621,7 @@ async function pushAllChanges() {
         guide_text: (s.guideText || '').trim(),
         info_text: (s.infoText || '').trim(),
         is_official: s.isOfficial !== false,
+        require_proof: !!s.requireProof,
         version: (parseInt(s.version, 10) || 1) + (baseline.skills[skKey(s.lang, s.id)] ? 1 : 0),
         updated_at: new Date().toISOString()
       }));
