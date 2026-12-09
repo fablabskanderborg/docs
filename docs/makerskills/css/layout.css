@@ -844,3 +844,88 @@ footer {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* === ETAPE 1: HOLD-HJÆLPERE, 5-PRIKS SKALA & KLIKBAR BONUS-HISTORIK === */
+.helpers-box {
+  background: var(--card-bg);
+  border: 1.5px solid var(--inactive-border);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 0.82rem;
+}
+.helpers-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.helper-chip {
+  background: var(--achieved-fill);
+  color: var(--active-achieved);
+  border: 1px solid var(--active-achieved);
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.fb-dot-scale-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 6px;
+  flex-wrap: wrap;
+}
+.fb-scale-end {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+.fb-dot-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.fb-dot-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 2px solid var(--inactive-border);
+  background: var(--inner-bg);
+  color: var(--text-main);
+  font-size: 0.75rem;
+  font-weight: 800;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  transition: transform 0.12s ease, background-color 0.15s ease, border-color 0.15s ease;
+}
+.fb-dot-btn:hover,
+.fb-dot-btn:focus-visible {
+  transform: scale(1.12);
+  border-color: var(--accent-primary);
+}
+.fb-dot-btn.filled {
+  background: var(--accent-primary);
+  border-color: var(--accent-primary);
+  color: var(--accent-contrast-text);
+}
+
+.footer-bonus-btn {
+  background: transparent;
+  border: 1px dashed var(--accent-primary);
+  border-radius: 999px;
+  padding: 3px 10px;
+  color: var(--accent-primary);
+  font-weight: 800;
+  font-size: 0.84rem;
+  cursor: pointer;
+  font-family: inherit;
+}
+.footer-bonus-btn:hover {
+  background: var(--card-bg);
+}
