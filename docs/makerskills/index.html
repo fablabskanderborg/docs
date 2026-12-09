@@ -116,9 +116,13 @@
         </div>
 
         <div class="enlarged-circle-svg-wrap" id="enlargedHexWrap">
-          <svg class="circle-svg" viewBox="0 0 100 100" aria-hidden="true">
+          <svg class="circle-svg enlarged-circle-svg" viewBox="0 0 100 100" aria-hidden="true">
             <circle class="circle-outer-ring" cx="50" cy="50" r="46" />
             <circle class="circle-inner-ring" cx="50" cy="50" r="40" />
+          </svg>
+          <svg class="hex-svg enlarged-hex-svg" viewBox="0 0 100 86.6" aria-hidden="true">
+            <polygon class="hex-outer-frame" points="25,2 75,2 98,43.3 75,84.6 25,84.6 2,43.3" />
+            <polygon class="hex-inner-frame" points="28,9 72,9 90,43.3 72,77.6 28,77.6 10,43.3" />
           </svg>
 
           <div class="enlarged-circle-inner-content">
@@ -174,6 +178,10 @@
               <span id="proofUploadText" data-i18n="upload_proof">Upload dokumentationsbillede</span>
               <input type="file" id="proofFileInput" accept="image/*" class="sr-only">
             </label>
+          </div>
+
+          <div class="require-proof-notice" id="requireProofNotice" data-i18n="require_proof_notice">
+            📷 Denne udfordring kræver et dokumentationsbillede, før du kan markere den som opnået.
           </div>
 
           <div class="locked-validation-notice" id="lockedValidationNotice" data-i18n="locked_by_teacher">
@@ -319,7 +327,7 @@
 
       <div class="admin-section">
         <h3 data-i18n="choose_theme">Vælg farvetema</h3>
-        <div class="theme-cards">
+        <div class="theme-cards" style="grid-template-columns:repeat(2, 1fr);">
           <button type="button" class="theme-card" data-theme-choice="green-dark">
             <div class="theme-preview-dots"><span class="theme-dot" style="background:#07120e;"></span><span class="theme-dot" style="background:#34d399;"></span></div>
             <span data-i18n="theme_green">Grøn / Sort</span>
@@ -331,6 +339,15 @@
           <button type="button" class="theme-card" data-theme-choice="nordic-light">
             <div class="theme-preview-dots"><span class="theme-dot" style="background:#f4f1ea;"></span><span class="theme-dot" style="background:#0f766e;"></span></div>
             <span data-i18n="theme_light">Nordic Light</span>
+          </button>
+          <button type="button" class="theme-card" data-theme-choice="branch-colors">
+            <div class="theme-preview-dots">
+              <span class="theme-dot" style="background:#34d399;"></span>
+              <span class="theme-dot" style="background:#38bdf8;"></span>
+              <span class="theme-dot" style="background:#f472b6;"></span>
+              <span class="theme-dot" style="background:#fb923c;"></span>
+            </div>
+            <span data-i18n="theme_branches">Flerfarvet (Grene)</span>
           </button>
         </div>
       </div>
@@ -480,6 +497,7 @@
             <option value="green-dark" data-i18n="theme_green">Grøn / Sort</option>
             <option value="blue-dark" data-i18n="theme_blue">Blå / Sort</option>
             <option value="nordic-light" data-i18n="theme_light">Nordic Light</option>
+            <option value="branch-colors" data-i18n="theme_branches">Flerfarvet (Grene)</option>
           </select>
         </div>
 
