@@ -18,6 +18,18 @@ const HEX_SVG = `
   </svg>
 `;
 
+const STACKED_HEX_SVG = `
+  <svg class="hex-svg stacked-hex-svg" viewBox="0 0 100 86.6" aria-hidden="true">
+    <polygon class="stacked-strip" points="25.0,2.0 75.0,2.0 77.3,6.2 22.7,6.2" />
+    <polygon class="stacked-strip" points="20.7,9.7 79.3,9.7 81.6,13.9 18.4,13.9" />
+    <polygon class="stacked-strip" points="16.4,17.4 83.6,17.4 85.9,21.6 14.1,21.6" />
+    <polygon class="stacked-center" points="12.0,25.3 88.0,25.3 98.0,43.3 88.0,61.3 12.0,61.3 2.0,43.3" />
+    <polygon class="stacked-strip" points="14.1,65.0 85.9,65.0 83.6,69.2 16.4,69.2" />
+    <polygon class="stacked-strip" points="18.4,72.7 81.6,72.7 79.3,76.9 20.7,76.9" />
+    <polygon class="stacked-strip" points="22.7,80.4 77.3,80.4 75.0,84.6 25.0,84.6" />
+  </svg>
+`;
+
 function getFoldText(isExpanded) {
   if (state.lang === 'en') return isExpanded ? '▲ Hide' : '▼ Show';
   if (state.lang === 'uk') return isExpanded ? '▲ Приховати' : '▼ Показати';
@@ -183,24 +195,23 @@ export async function renderHexViewIntoContainer(
 
         const batchKey = `hex_${catName}_lvl_${lvlObj.level}`;
 
-        if (lvlObj.isUnlocked && lvlObj.isAllAchieved) {
+        if (lvlObj.isThresholdMet && lvlObj.achievedSkills.length > 0) {
           const isExpanded = !!state.manuallyExpandedBatches[batchKey];
-          const groupLabel = getCollapsedGroupLabel(lvlObj.skills, lvlObj.level);
-          const groupIcon = lvlObj.skills[0]?.svg || catIcon;
+          const groupLabel = `${t('level')} ${lvlObj.level}`;
+          const countLabel = `${lvlObj.achievedSkills.length}/${lvlObj.skills.length}`;
 
           const collapsedBtn = document.createElement('button');
           collapsedBtn.type = 'button';
-          collapsedBtn.className = 'hex-container subcat-hex completed';
+          collapsedBtn.className = `hex-container subcat-hex stacked-hex completed ${lvlObj.isAllAchieved ? 'all-done' : 'partial-done'}`;
           collapsedBtn.setAttribute('aria-expanded', String(isExpanded));
           collapsedBtn.setAttribute(
             'aria-label',
-            `${groupLabel} (${lvlObj.skills.length} opnåede udfordringer) – klik for at ${isExpanded ? 'skjule' : 'vise'}`
+            `${catName} ${groupLabel} (${countLabel} opnåede udfordringer) – klik for at ${isExpanded ? 'skjule' : 'vise'}`
           );
           collapsedBtn.innerHTML = `
-            ${HEX_SVG}
-            <div class="hex-content">
-              <i data-lucide="${esc(groupIcon)}" class="hex-icon" aria-hidden="true"></i>
-              <div class="hex-text" style="font-size:0.58rem;">${esc(groupLabel)}</div>
+            ${STACKED_HEX_SVG}
+            <div class="hex-content stacked-hex-content">
+              <div class="stacked-title">${esc(groupLabel)} • ${esc(countLabel)}</div>
               <div class="subcat-fold-label">${esc(getFoldText(isExpanded))}</div>
             </div>
           `;
@@ -210,11 +221,17 @@ export async function renderHexViewIntoContainer(
           });
           col.appendChild(collapsedBtn);
 
+          // Hvis brugeren folder samlingen ud, vises de opnåede udfordringer lige over samlingen
           if (isExpanded) {
-            lvlObj.visibleSkills.forEach((s) => {
+            lvlObj.achievedSkills.forEach((s) => {
               col.appendChild(createSkillHexButton(s, progressMap, activeProofs, isReadOnly, onOpenSkill));
             });
           }
+
+          // Resterende ikke-opnåede udfordringer i samme trin forbliver synlige lige over det kollapsede ikon
+          lvlObj.remainingSkills.forEach((s) => {
+            col.appendChild(createSkillHexButton(s, progressMap, activeProofs, isReadOnly, onOpenSkill));
+          });
         } else {
           lvlObj.visibleSkills.forEach((s) => {
             col.appendChild(createSkillHexButton(s, progressMap, activeProofs, isReadOnly, onOpenSkill));
@@ -351,13 +368,12 @@ export function renderClassHexViewIntoContainer(
 
           const collapsedBtn = document.createElement('button');
           collapsedBtn.type = 'button';
-          collapsedBtn.className = 'hex-container subcat-hex completed';
+          collapsedBtn.className = 'hex-container subcat-hex stacked-hex completed all-done';
           collapsedBtn.setAttribute('aria-expanded', String(isExpanded));
           collapsedBtn.innerHTML = `
-            ${HEX_SVG}
-            <div class="hex-content">
-              <i data-lucide="${esc(groupIcon)}" class="hex-icon" aria-hidden="true"></i>
-              <div class="hex-text" style="font-size:0.58rem;">${esc(groupLabel)}</div>
+            ${STACKED_HEX_SVG}
+            <div class="hex-content stacked-hex-content">
+              <div class="stacked-title">${esc(t('level'))} ${lvl} • ${lvlSkills.length}/${lvlSkills.length}</div>
               <div class="subcat-fold-label">${esc(getFoldText(isExpanded))}</div>
             </div>
           `;

@@ -68,6 +68,8 @@ export function computeBranchProgression(catName, catSkills, progressMap) {
   });
 
   const unlockedLevels = new Set();
+  const thresholdMetLevels = new Set();
+  const thresholdByLevel = {};
   if (uniqueLevels.length > 0) unlockedLevels.add(uniqueLevels[0]);
   let nextLockedInfo = null;
 
@@ -84,16 +86,20 @@ export function computeBranchProgression(catName, catSkills, progressMap) {
     );
     const configuredTh = getThreshold(state.lang, catName, lvl);
     const effectiveTh = totalPts > 0 ? Math.min(configuredTh, totalPts) : 0;
+    thresholdByLevel[lvl] = effectiveTh;
 
     if (earnedPts >= effectiveTh) {
       unlockedLevels.add(nextLvl);
+      if (earnedPts > 0 || (effectiveTh === 0 && lvlSkills.some((s) => isSkillAchieved(progressMap, s.id)))) {
+        thresholdMetLevels.add(lvl);
+      }
     } else {
       nextLockedInfo = { level: lvl, earned: earnedPts, required: effectiveTh };
       break;
     }
   }
 
-  const levelsData = uniqueLevels.map((lvl) => {
+  const levelsData = uniqueLevels.map((lvl, idx) => {
     const lvlSkills = catSkills.filter((s) => (parseInt(s.level, 10) || 1) === lvl);
     const totalPts = lvlSkills.reduce((sum, s) => sum + (s.points ?? DEFAULT_POINTS), 0);
     const earnedPts = lvlSkills.reduce(
@@ -105,7 +111,24 @@ export function computeBranchProgression(catName, catSkills, progressMap) {
     const visibleSkills = lvlSkills.filter(
       (s) => isUnlocked || !s.isOfficial || exceptionUnlockedIds.has(s.id) || isSkillAchieved(progressMap, s.id)
     );
-    return { level: lvl, skills: lvlSkills, totalPts, earnedPts, isUnlocked, isAllAchieved, visibleSkills };
+    const achievedSkills = visibleSkills.filter((s) => isSkillAchieved(progressMap, s.id));
+    const remainingSkills = visibleSkills.filter((s) => !isSkillAchieved(progressMap, s.id));
+    const isTopLevel = idx === uniqueLevels.length - 1;
+    const isThresholdMet = isUnlocked && achievedSkills.length > 0 && (isTopLevel ? isAllAchieved : thresholdMetLevels.has(lvl));
+
+    return {
+      level: lvl,
+      skills: lvlSkills,
+      totalPts,
+      earnedPts,
+      threshold: thresholdByLevel[lvl] ?? totalPts,
+      isUnlocked,
+      isAllAchieved,
+      isThresholdMet,
+      visibleSkills,
+      achievedSkills,
+      remainingSkills
+    };
   });
 
   return { levelsData, unlockedLevels, exceptionUnlockedIds, nextLockedInfo };

@@ -569,3 +569,50 @@
   border: 1px solid var(--inactive-border);
   cursor: pointer;
 }
+
+/* === SAMLET GREN / KOLLAPSET TRIN (samlet_gren.svg form) === */
+.stacked-hex .stacked-strip {
+  fill: var(--achieved-fill);
+  stroke: var(--active-achieved);
+  stroke-width: 1.8;
+  transition: stroke 0.25s, fill 0.25s;
+}
+.stacked-hex .stacked-center {
+  fill: var(--achieved-fill);
+  stroke: var(--active-achieved);
+  stroke-width: 2.4;
+  transition: stroke 0.25s, fill 0.25s;
+}
+.stacked-hex.completed .stacked-hex-svg {
+  filter: drop-shadow(0 0 8px rgba(34, 197, 94, 0.45));
+}
+.stacked-hex-content {
+  padding: 28px 12px;
+  gap: 1px;
+}
+.stacked-title {
+  font-size: 0.64rem;
+  font-weight: 800;
+  color: var(--text-main);
+  line-height: 1.1;
+  white-space: nowrap;
+}
+.stacked-hex .subcat-fold-label {
+  font-size: 0.58rem;
+  font-weight: 800;
+  color: var(--active-achieved);
+  margin-top: 1px;
+}
+
+/* Flerfarvet gren-tema: samlet_gren i grenens egen farve */
+[data-theme="branch-colors"] .hex-column[style*="--branch-stroke"] .stacked-hex .stacked-strip,
+[data-theme="branch-colors"] .hex-column[style*="--branch-stroke"] .stacked-hex .stacked-center {
+  fill: var(--branch-fill);
+  stroke: var(--branch-stroke);
+}
+[data-theme="branch-colors"] .hex-column[style*="--branch-stroke"] .stacked-hex.completed .stacked-hex-svg {
+  filter: drop-shadow(0 0 8px color-mix(in srgb, var(--branch-stroke) 55%, transparent));
+}
+[data-theme="branch-colors"] .hex-column[style*="--branch-stroke"] .stacked-hex .subcat-fold-label {
+  color: var(--branch-text, var(--branch-stroke));
+}

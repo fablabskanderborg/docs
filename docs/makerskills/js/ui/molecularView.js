@@ -157,8 +157,43 @@ export async function renderMolecularIntoContainer(
         plan.visibleLevels.forEach((lvlObj, colIdx) => {
           const colX = firstColX + colIdx * skillColGap;
           let prevInCol = cNode;
+          let rowIdx = 0;
 
-          lvlObj.visibleSkills.forEach((s, rowIdx) => {
+          const batchKey = `mol_${plan.catName}_lvl_${lvlObj.level}`;
+          const canCollapse = lvlObj.isThresholdMet && lvlObj.achievedSkills.length > 0;
+          const isExpanded = !!state.manuallyExpandedBatches[batchKey];
+
+          if (canCollapse) {
+            const nodeY = baseSkillY - rowIdx * skillRowGap;
+            const colNode = {
+              id: `COLLAPSED_${plan.catName}_${lvlObj.level}`,
+              type: 'collapsed_tier',
+              catName: plan.catName,
+              level: lvlObj.level,
+              achievedCount: lvlObj.achievedSkills.length,
+              totalCount: lvlObj.skills.length,
+              batchKey,
+              isExpanded,
+              x: colX,
+              y: nodeY,
+              r: skillRadius
+            };
+            nodes.push(colNode);
+            bonds.push({
+              source: prevInCol,
+              target: colNode,
+              isActive: true,
+              isAchieved: true
+            });
+            prevInCol = colNode;
+            rowIdx++;
+          }
+
+          const skillsToRender = canCollapse
+            ? (isExpanded ? [...lvlObj.achievedSkills, ...lvlObj.remainingSkills] : lvlObj.remainingSkills)
+            : lvlObj.visibleSkills;
+
+          skillsToRender.forEach((s) => {
             const nodeY = baseSkillY - rowIdx * skillRowGap;
             const sNode = {
               id: `SKILL_${s.id}`,
@@ -178,6 +213,7 @@ export async function renderMolecularIntoContainer(
               isAchieved: isSkillAchieved(progressMap, s.id)
             });
             prevInCol = sNode;
+            rowIdx++;
           });
         });
       }
@@ -337,6 +373,31 @@ export async function renderMolecularIntoContainer(
       btn.addEventListener('click', () => {
         if (curExpandedCats.has(n.catName)) curExpandedCats.delete(n.catName);
         else curExpandedCats.add(n.catName);
+        onRequestRender();
+      });
+      canvasEl.appendChild(btn);
+      return;
+    }
+
+    if (n.type === 'collapsed_tier') {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'mol-node collapsed-tier-node achieved';
+      btn.style.cssText = `width:${diameter}px; height:${diameter}px; left:${cx}px; top:${cy}px; ${getBranchColorStyle(n.catName)}`;
+      btn.setAttribute('aria-expanded', String(n.isExpanded));
+      btn.innerHTML = `
+        <svg class="circle-svg" viewBox="0 0 100 100" aria-hidden="true">
+          <circle class="circle-outer-ring" cx="50" cy="50" r="46" />
+          <circle class="circle-inner-ring" cx="50" cy="50" r="40" />
+        </svg>
+        <div class="circle-content">
+          <div class="circle-text" style="font-size:0.74rem; font-weight:800;">${esc(t('level'))} ${n.level}</div>
+          <div class="circle-level">${n.achievedCount}/${n.totalCount}</div>
+          <div class="circle-level" style="color:var(--active-achieved);">${n.isExpanded ? '▲' : '▼'}</div>
+        </div>
+      `;
+      btn.addEventListener('click', () => {
+        state.manuallyExpandedBatches[n.batchKey] = !n.isExpanded;
         onRequestRender();
       });
       canvasEl.appendChild(btn);
