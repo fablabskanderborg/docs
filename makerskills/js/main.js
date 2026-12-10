@@ -1,0 +1,822 @@
+import { DEFAULT_POINTS, DOMAIN_MAP, MAKER_DEFAULT_DOMAINS } from './config.js';
+import { state, roles } from './state.js';
+import { applyTranslations, loadTranslations, t } from './i18n.js';
+import { compressImageToBlob, esc, fireSideConfetti, refreshIcons, triggerScreenShake } from './utils.js';
+import {
+  fetchAndClearUnseenMentorships,
+  fetchCatalog,
+  fetchEnrolledClasses,
+  fetchLocations,
+  fetchMentorshipHistory,
+  fetchMyBonusBreakdown,
+  fetchProfile,
+  fetchUserProgress,
+  getSession,
+  joinClassByCode,
+  saveProfileAvatar,
+  sendPasswordResetEmail,
+  supabaseClient,
+  updateProfilePreferences,
+  updateUserPassword,
+  uploadUserAvatar
+} from './api.js';
+import { calculateGlobalTitle, isSkillAchieved } from './engine/progression.js';
+import { renderMolecularIntoContainer } from './ui/molecularView.js';
+import { renderHexViewIntoContainer } from './ui/hexView.js';
+import { renderAccessibleListView, renderPrintSheet } from './ui/listAndPrintView.js';
+import { closeEnlargedHexModal, initSkillModal, openSkillEnlargedModal } from './ui/skillModal.js';
+import { initModalFocusManagement } from './ui/modalFocus.js';
+import {
+  closeCustomSkillModal,
+  initCustomSkillModal,
+  openCustomSkillModal,
+  updateCustomSkillButtonVisibility
+} from './ui/customSkillModal.js';
+import {
+  attemptCloseVisualEditor,
+  hasUnsavedEditorChanges,
+  initVisualEditor,
+  openVisualEditor,
+  openVisualEditorForSkill
+} from './ui/editorView.js';
+import {
+  closeAdminModal,
+  closeClassOverviewModal,
+  closeClassSkillMissingModal,
+  closeStudentTreeModal,
+  initAdminView,
+  openAdminModal,
+  renderStudentTreeOverlay
+} from './ui/adminView.js';
+
+let tutStep = 0;
+
+function safeParseJson(key, fallback) {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+// === TEMA, TRÆ-DESIGN & SPROG ===
+function applyTheme(themeName) {
+  state.theme = themeName || 'green-dark';
+  document.documentElement.setAttribute('data-theme', state.theme);
+  localStorage.setItem('ms_theme', state.theme);
+  document.querySelectorAll('[data-theme-choice]').forEach((card) => {
+    card.classList.toggle('active', card.dataset.themeChoice === state.theme);
+  });
+  const authSel = document.getElementById('authPrefTheme');
+  if (authSel) authSel.value = state.theme;
+}
+
+function applyTreeStyle(styleName) {
+  state.treeStyle = styleName === 'molecular' ? 'molecular' : 'hex';
+  localStorage.setItem('ms_treeStyle', state.treeStyle);
+  document.querySelectorAll('[data-tree-style]').forEach((btn) => {
+    const active = btn.dataset.treeStyle === state.treeStyle;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', String(active));
+  });
+}
+
+async function handleThemeChange(newTheme) {
+  applyTheme(newTheme);
+  if (state.user) await updateProfilePreferences(state.user.id, { theme: newTheme });
+}
+
+async function handleLanguageChange(newLang) {
+  await loadTranslations(newLang);
+  if (state.user) await updateProfilePreferences(state.user.id, { preferred_language: newLang });
+  updateViewFilterOptions();
+  renderApp();
+}
+
+// === AVATAR-UPLOAD FRA STAM-BOBLEN (MOLEKYLÆR VISNING) ===
+function triggerAvatarUpload() {
+  if (!state.user || !supabaseClient) {
+    alert('Log ind for at uploade dit eget avatarbillede.');
+    return;
+  }
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = 'image/*';
+  input.onchange = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const jpegBlob = await compressImageToBlob(file, 400, 0.85);
+      const path = await uploadUserAvatar(state.user.id, jpegBlob);
+      await saveProfileAvatar(state.user.id, path);
+      state.avatarPath = path;
+      renderApp();
+    } catch (err) {
+      alert(`Kunne ikke uploade avatar: ${err.message}`);
+    }
+  };
+  input.click();
+}
+
+// === VISNINGSTILSTAND (TRÆ vs. WCAG-LISTE & A4-PRINT) ===
+function setViewMode(mode) {
+  state.viewMode = mode === 'list' ? 'list' : 'tree';
+  localStorage.setItem('ms_viewMode', state.viewMode);
+  document.getElementById('btnModeTree').setAttribute('aria-pressed', String(state.viewMode === 'tree'));
+  document.getElementById('btnModeList').setAttribute('aria-pressed', String(state.viewMode === 'list'));
+  renderApp();
+}
+
+function getFilteredSkills() {
+  let langSkills = state.allSkills.filter((s) => (s.lang || 'da') === state.lang);
+  if (langSkills.length === 0) langSkills = state.allSkills.filter((s) => (s.lang || 'da') === 'da');
+
+  let available = langSkills.filter((s) => !state.hiddenCats.includes(s.cat));
+  if (state.selectedViewFilter === 'MAKER_DEFAULT') {
+    available = available.filter((s) => MAKER_DEFAULT_DOMAINS.includes(DOMAIN_MAP[s.cat] || '💻 Software'));
+  } else if (state.selectedViewFilter.startsWith('DOMAIN:')) {
+    const dom = state.selectedViewFilter.replace('DOMAIN:', '');
+    available = available.filter((s) => (DOMAIN_MAP[s.cat] || '💻 Software') === dom);
+  } else if (state.selectedViewFilter !== 'ALL') {
+    const cls = state.enrolledClasses.find((c) => c.id === state.selectedViewFilter);
+    if (cls?.categories?.length) {
+      const allowedIds = new Set(state.allSkills.filter((s) => cls.categories.includes(s.cat)).map((s) => s.id));
+      available = available.filter((s) => allowedIds.has(s.id));
+    }
+  }
+  return { langSkills, available };
+}
+
+function updateViewFilterOptions() {
+  const select = document.getElementById('userViewFilterSelect');
+  select.innerHTML = `
+    <option value="MAKER_DEFAULT">${esc(t('maker_default'))}</option>
+    <option value="ALL">${esc(t('show_all'))}</option>
+  `;
+
+  if (state.enrolledClasses.length > 0) {
+    const grp = document.createElement('optgroup');
+    grp.label = `— ${t('lbl_class')} —`;
+    state.enrolledClasses.forEach((c) => {
+      const opt = document.createElement('option');
+      opt.value = c.id;
+      opt.textContent = `👥 ${c.name}${c.requireValidation ? ' 🔒' : ''}`;
+      grp.appendChild(opt);
+    });
+    select.appendChild(grp);
+  }
+
+  const doms = [
+    ...new Set(
+      state.allSkills
+        .filter((s) => (s.lang || 'da') === state.lang)
+        .map((s) => DOMAIN_MAP[s.cat] || '💻 Software')
+    )
+  ];
+  if (doms.length > 1) {
+    const grp = document.createElement('optgroup');
+    grp.label = '— Områder —';
+    doms.forEach((d) => {
+      const opt = document.createElement('option');
+      opt.value = `DOMAIN:${d}`;
+      opt.textContent = `📂 ${d}`;
+      grp.appendChild(opt);
+    });
+    select.appendChild(grp);
+  }
+
+  if (Array.from(select.options).some((o) => o.value === state.selectedViewFilter)) {
+    select.value = state.selectedViewFilter;
+  } else {
+    state.selectedViewFilter = 'MAKER_DEFAULT';
+    select.value = 'MAKER_DEFAULT';
+  }
+}
+
+async function renderApp() {
+  const treeEl = document.getElementById('honeycombGrid');
+  const listEl = document.getElementById('accessibleListView');
+  const emptyEl = document.getElementById('emptyState');
+
+  const { langSkills, available } = getFilteredSkills();
+  updateCustomSkillButtonVisibility();
+
+  if (langSkills.length === 0) {
+    emptyEl.style.display = 'block';
+    treeEl.innerHTML = '';
+    listEl.innerHTML = '';
+    return;
+  }
+  emptyEl.style.display = 'none';
+
+  const achievedCount = available.filter((s) => isSkillAchieved(state.userProgress, s.id)).length;
+  const earnedPts = available
+    .filter((s) => isSkillAchieved(state.userProgress, s.id))
+    .reduce((sum, s) => sum + (s.points ?? DEFAULT_POINTS), 0);
+
+  document.getElementById('footerUserName').textContent = state.userName;
+  document.getElementById('footerUserRole').textContent = t(`role_${state.role}`);
+  document.getElementById('footerUserClass').textContent = state.userClassLabel;
+  document.getElementById('footerUserTitle').textContent = calculateGlobalTitle(langSkills, state.userProgress);
+  document.getElementById('footerScore').textContent = `${achievedCount} / ${available.length}`;
+  document.getElementById('footerPoints').textContent = `${earnedPts} pt`;
+  document.getElementById('footerMentorPoints').textContent =
+    `💬 ${state.feedbackPointsEarned} + 🤝 ${state.mentorPointsOnly} = ${state.mentorPointsEarned} pt`;
+
+  if (state.viewMode === 'list') {
+    treeEl.style.display = 'none';
+    listEl.style.display = 'flex';
+    renderAccessibleListView(listEl, available, state.userProgress, { onOpenSkill: openSkillEnlargedModal });
+  } else {
+    listEl.style.display = 'none';
+    treeEl.style.display = 'flex';
+
+    if (state.treeStyle === 'hex') {
+      await renderHexViewIntoContainer(treeEl, available, state.userProgress, {
+        isReadOnly: false,
+        proofMap: state.userProofPaths,
+        onOpenSkill: openSkillEnlargedModal,
+        onOpenBranchInfo: openBranchInfoModal,
+        onOpenAvatarUpload: triggerAvatarUpload,
+        onRequestRender: renderApp
+      });
+    } else {
+      await renderMolecularIntoContainer(treeEl, available, state.userProgress, {
+        isReadOnly: false,
+        proofMap: state.userProofPaths,
+        onOpenSkill: openSkillEnlargedModal,
+        onOpenAvatarUpload: triggerAvatarUpload,
+        onRequestRender: renderApp
+      });
+    }
+  }
+
+  refreshIcons();
+}
+
+// === AUTH & INITIALISERING ===
+function updateRoleButtons() {
+  document.getElementById('adminBtn').style.display = roles.canManageClasses() ? 'inline-flex' : 'none';
+  document.getElementById('adminLiveEditBtn').style.display = roles.canEditOfficialTree() ? 'inline-flex' : 'none';
+  const authBtn = document.getElementById('authBtn');
+  authBtn.textContent = state.user ? t('btn_logout') : t('btn_login');
+  authBtn.className = state.user ? 'btn btn-secondary' : 'btn';
+  updateCustomSkillButtonVisibility();
+}
+
+async function hydrateLoggedInUser(user) {
+  state.user = user;
+  const prof = await fetchProfile(user.id);
+
+  state.role = prof?.role || 'student';
+  state.userName = prof?.full_name || user.user_metadata?.full_name || user.email?.split('@')[0] || 'Bruger';
+  state.avatarPath = prof?.avatar_url || '';
+  if (prof?.theme) applyTheme(prof.theme);
+  if (prof?.preferred_language && prof.preferred_language !== state.lang) {
+    await loadTranslations(prof.preferred_language);
+  }
+
+  const [progRes, classes, bonusRes, unseenMentorships] = await Promise.all([
+    fetchUserProgress(user.id),
+    fetchEnrolledClasses(user.id),
+    fetchMyBonusBreakdown(user.id),
+    fetchAndClearUnseenMentorships()
+  ]);
+
+  state.userProgress = progRes.progress;
+  state.userVerifiedBy = progRes.verifiedBy;
+  state.userProofPaths = progRes.proofPaths;
+  state.enrolledClasses = classes;
+  state.userClassLabel = classes.length ? classes.map((c) => c.name).join(', ') : t('no_class');
+  state.feedbackPointsEarned = bonusRes.feedbackPts;
+  state.mentorPointsOnly = bonusRes.mentorPts;
+  state.mentorPointsEarned = bonusRes.total;
+
+  if (unseenMentorships.length > 0) {
+    const totalNewPts = unseenMentorships.reduce((s, r) => s + (parseInt(r.points_awarded, 10) || 2), 0);
+    const names = [...new Set(unseenMentorships.map((r) => r.learner_name).filter(Boolean))].join(', ');
+    setTimeout(() => {
+      showSpecialSplash(
+        '🤝',
+        t('bonus_received_splash_title'),
+        `${t('bonus_received_splash_sub')} ${names}`,
+        `+${totalNewPts} ${t('lbl_bonus_points').replace(':', '')}`
+      );
+    }, 600);
+  }
+
+  updateRoleButtons();
+  updateViewFilterOptions();
+  if (classes.length === 0 && !localStorage.getItem('ms_hide_join_prompt')) {
+    setTimeout(() => { document.getElementById('joinPromptModal').style.display = 'flex'; }, 700);
+  }
+}
+
+async function initData() {
+  applyTheme(state.theme);
+  applyTreeStyle(state.treeStyle);
+  await loadTranslations(state.lang);
+  setViewMode(state.viewMode);
+
+  if (!supabaseClient) {
+    state.userProgress = safeParseJson('ms_local_progress', {});
+    state.userProofPaths = safeParseJson('ms_local_proofs', {});
+    await renderApp();
+    return;
+  }
+
+  try {
+    const session = await getSession();
+    if (session?.user) {
+      await hydrateLoggedInUser(session.user);
+    } else {
+      state.user = null;
+      state.role = 'student';
+      state.userName = t('guest');
+      state.avatarPath = '';
+      state.userClassLabel = t('no_class');
+      state.userProgress = safeParseJson('ms_local_progress', {});
+      state.userProofPaths = safeParseJson('ms_local_proofs', {});
+      updateRoleButtons();
+    }
+
+    const [catalog, locations] = await Promise.all([fetchCatalog(), fetchLocations()]);
+    state.allSkills = catalog.skills;
+    state.levelThresholds = catalog.thresholds;
+    state.skillConnections = catalog.connections;
+    state.locations = locations;
+    localStorage.setItem('ms_allSkills', JSON.stringify(state.allSkills));
+  } catch (err) {
+    console.error('Init fejl:', err);
+    state.allSkills = safeParseJson('ms_allSkills', []);
+    if (state.allSkills.length === 0) {
+      const emptyTitle = document.getElementById('emptyTitle');
+      const emptyDesc = document.getElementById('emptyDesc');
+      if (emptyTitle) emptyTitle.textContent = t('offline_title');
+      if (emptyDesc) emptyDesc.textContent = t('offline_desc');
+    }
+  }
+
+  updateViewFilterOptions();
+  await renderApp();
+}
+
+async function handleAuthSubmit(e) {
+  e.preventDefault();
+  const email = document.getElementById('authEmail').value.trim();
+  const password = document.getElementById('authPassword').value.trim();
+  const fullName = document.getElementById('authName').value.trim();
+  const prefLang = document.getElementById('authPrefLang').value;
+  const prefTheme = document.getElementById('authPrefTheme').value;
+
+  try {
+    let user;
+    if (state.isSignUpMode) {
+      if (!fullName) return alert('Udfyld dit fulde navn.');
+      const { data, error } = await supabaseClient.auth.signUp({
+        email,
+        password,
+        options: { data: { full_name: fullName, preferred_language: prefLang, theme: prefTheme } }
+      });
+      if (error) throw error;
+      user = data.user;
+      alert('Bruger oprettet!');
+    } else {
+      const { data, error } = await supabaseClient.auth.signInWithPassword({ email, password });
+      if (error) throw error;
+      user = data.user;
+    }
+
+    document.getElementById('authModal').style.display = 'none';
+    if (user) {
+      await hydrateLoggedInUser(user);
+      const catalog = await fetchCatalog();
+      state.allSkills = catalog.skills;
+    }
+    await renderApp();
+  } catch (err) {
+    alert(`Login fejl: ${err.message}`);
+  }
+}
+
+async function handleSignOut() {
+  if (hasUnsavedEditorChanges() && !confirm('Du har ugemte ændringer i editoren. Log ud alligevel?')) return;
+  await supabaseClient.auth.signOut();
+  state.user = null;
+  state.role = 'student';
+  state.userName = t('guest');
+  state.avatarPath = '';
+  state.userClassLabel = t('no_class');
+  state.enrolledClasses = [];
+  state.feedbackPointsEarned = 0;
+  state.mentorPointsOnly = 0;
+  state.mentorPointsEarned = 0;
+  state.selectedViewFilter = 'MAKER_DEFAULT';
+  state.userProgress = safeParseJson('ms_local_progress', {});
+  state.userProofPaths = safeParseJson('ms_local_proofs', {});
+  updateRoleButtons();
+  const catalog = await fetchCatalog();
+  state.allSkills = catalog.skills;
+  updateViewFilterOptions();
+  await renderApp();
+}
+
+// === HOLD-MODAL ===
+function renderTeamModal() {
+  const container = document.getElementById('userClassList');
+  if (!state.user || state.enrolledClasses.length === 0) {
+    container.innerHTML = `<span style="font-size:0.85rem; color:var(--text-muted);">${esc(t('no_class'))}</span>`;
+    return;
+  }
+  container.innerHTML = state.enrolledClasses
+    .map((c) => `
+      <div class="class-tag">
+        <span><strong>${esc(c.name)}</strong> (Kode: <code style="color:var(--accent-primary);">${esc(c.code || '-')}</code>)</span>
+        <span style="font-size:0.78rem;">${esc(c.requireValidation ? t('validation_required_badge') : t('validation_free_badge'))}</span>
+      </div>
+    `)
+    .join('');
+}
+
+async function handleJoinCode(inputId, closeModalId) {
+  if (!state.user) return alert('Log ind for at tilmelde dig et hold.');
+  const input = document.getElementById(inputId);
+  const code = input.value.trim().toUpperCase();
+  if (code.length !== 5) return alert(t('join_code_desc'));
+
+  try {
+    const cls = await joinClassByCode(state.user.id, code);
+    input.value = '';
+    if (closeModalId) document.getElementById(closeModalId).style.display = 'none';
+    state.enrolledClasses = await fetchEnrolledClasses(state.user.id);
+    state.userClassLabel = state.enrolledClasses.map((c) => c.name).join(', ');
+    state.selectedViewFilter = cls.id;
+    updateViewFilterOptions();
+    renderTeamModal();
+    await renderApp();
+    alert(`Du er nu tilmeldt: ${cls.name}!`);
+  } catch (err) {
+    alert(err.message);
+  }
+}
+
+// === SPLASH & TUTORIAL ===
+function showSpecialSplash(icon, header, sub, title) {
+  document.getElementById('splashIcon').textContent = icon;
+  document.getElementById('splashHeader').textContent = header;
+  document.getElementById('splashSub').textContent = sub;
+  document.getElementById('splashTitleText').textContent = title;
+  document.getElementById('titleSplash').style.display = 'flex';
+  triggerScreenShake();
+  fireSideConfetti();
+}
+
+function getTutSteps() {
+  return [
+    { targetId: 'authBtn', title: t('tut_1_title'), text: t('tut_1_text'), pos: { top: '76px', right: '20px' } },
+    { targetId: 'teamBtn', title: t('tut_2_title'), text: t('tut_2_text'), pos: { top: '76px', right: '110px' } },
+    { targetId: 'adminBtn', title: t('tut_3_title'), text: t('tut_3_text'), pos: { top: '76px', right: '200px' } },
+    { targetId: 'honeycombGrid', title: t('tut_4_title'), text: t('tut_4_text'), pos: { top: '42%', left: '50%', transform: 'translate(-50%,-50%)' } },
+    { targetId: 'targetUser', title: t('tut_5_title'), text: t('tut_5_text'), pos: { bottom: '66px', left: '20px' } }
+  ];
+}
+
+function showTutStep() {
+  document.querySelectorAll('.highlight-target').forEach((el) => el.classList.remove('highlight-target'));
+  const steps = getTutSteps();
+  const step = steps[tutStep];
+  document.getElementById('tutTitle').textContent = step.title;
+  document.getElementById('tutText').textContent = step.text;
+  document.getElementById('tutStepCount').textContent = `${t('tut_step')} ${tutStep + 1} / ${steps.length}`;
+
+  const box = document.getElementById('tutorialBox');
+  box.style.top = step.pos.top || 'auto';
+  box.style.bottom = step.pos.bottom || 'auto';
+  box.style.left = step.pos.left || 'auto';
+  box.style.right = step.pos.right || 'auto';
+  box.style.transform = step.pos.transform || 'none';
+
+  document.getElementById(step.targetId)?.classList.add('highlight-target');
+  document.getElementById('tutNextBtn').textContent = tutStep === steps.length - 1 ? t('tut_finish') : t('tut_next');
+}
+
+function startTutorial() {
+  tutStep = 0;
+  document.getElementById('tutorialOverlay').style.display = 'block';
+  document.getElementById('tutorialBox').style.display = 'block';
+  showTutStep();
+}
+
+function closeTutorial() {
+  document.querySelectorAll('.highlight-target').forEach((el) => el.classList.remove('highlight-target'));
+  document.getElementById('tutorialOverlay').style.display = 'none';
+  document.getElementById('tutorialBox').style.display = 'none';
+  localStorage.setItem('ms_hasSeenTutorial', 'true');
+}
+
+// === EVENT LISTENERS & OPSTART ===
+function wireEvents() {
+  document.getElementById('userLangSelect').addEventListener('change', (e) => handleLanguageChange(e.target.value));
+  document.getElementById('settingsLangSelect').addEventListener('change', (e) => handleLanguageChange(e.target.value));
+  document.getElementById('userViewFilterSelect').addEventListener('change', (e) => {
+    state.selectedViewFilter = e.target.value;
+    localStorage.setItem('ms_selectedViewFilter', e.target.value);
+    state.expandedDomains.clear();
+    state.expandedCategories.clear();
+    renderApp();
+  });
+
+  document.getElementById('btnModeTree').addEventListener('click', () => setViewMode('tree'));
+  document.getElementById('btnModeList').addEventListener('click', () => setViewMode('list'));
+
+  document.getElementById('printBtn').addEventListener('click', () => {
+    const { available } = getFilteredSkills();
+    renderPrintSheet(document.getElementById('printOnlyContainer'), available, state.userProgress);
+    window.print();
+  });
+
+  document.getElementById('settingsBtn').addEventListener('click', () => {
+    applyTheme(state.theme);
+    applyTreeStyle(state.treeStyle);
+    document.getElementById('settingsModal').style.display = 'flex';
+  });
+  document.getElementById('btnCloseSettings').addEventListener('click', () => {
+    document.getElementById('settingsModal').style.display = 'none';
+  });
+  document.getElementById('btnDoneSettings').addEventListener('click', () => {
+    document.getElementById('settingsModal').style.display = 'none';
+  });
+
+  document.querySelectorAll('[data-theme-choice]').forEach((btn) => {
+    btn.addEventListener('click', () => handleThemeChange(btn.dataset.themeChoice));
+  });
+  document.querySelectorAll('[data-tree-style]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      applyTreeStyle(btn.dataset.treeStyle);
+      if (state.viewMode !== 'tree') setViewMode('tree');
+      else renderApp();
+    });
+  });
+  document.getElementById('authPrefTheme').addEventListener('change', (e) => handleThemeChange(e.target.value));
+
+  document.getElementById('teamBtn').addEventListener('click', () => {
+    renderTeamModal();
+    document.getElementById('teamModal').style.display = 'flex';
+  });
+  document.getElementById('btnCloseTeamTop').addEventListener('click', () => { document.getElementById('teamModal').style.display = 'none'; });
+  document.getElementById('btnCloseTeamBottom').addEventListener('click', () => { document.getElementById('teamModal').style.display = 'none'; });
+  document.getElementById('btnJoinClass').addEventListener('click', () => handleJoinCode('joinCodeInput', null));
+
+  document.getElementById('btnPromptJoin').addEventListener('click', () => handleJoinCode('promptJoinCodeInput', 'joinPromptModal'));
+  document.getElementById('btnCloseJoinPrompt').addEventListener('click', () => {
+    if (document.getElementById('dontShowJoinPromptAgain').checked) localStorage.setItem('ms_hide_join_prompt', 'true');
+    document.getElementById('joinPromptModal').style.display = 'none';
+  });
+
+  document.getElementById('authBtn').addEventListener('click', () => {
+    if (state.user) handleSignOut();
+    else document.getElementById('authModal').style.display = 'flex';
+  });
+  document.getElementById('btnCancelAuth').addEventListener('click', () => { document.getElementById('authModal').style.display = 'none'; });
+  document.getElementById('authForm').addEventListener('submit', handleAuthSubmit);
+  document.getElementById('authToggleLink').addEventListener('click', () => {
+    state.isSignUpMode = !state.isSignUpMode;
+    document.getElementById('nameInputWrapper').style.display = state.isSignUpMode ? 'block' : 'none';
+    const forgotBtn = document.getElementById('btnForgotPassword');
+    if (forgotBtn) forgotBtn.style.display = state.isSignUpMode ? 'none' : 'inline-flex';
+    applyTranslations();
+  });
+
+  document.getElementById('btnForgotPassword')?.addEventListener('click', async () => {
+    let email = document.getElementById('authEmail').value.trim();
+    if (!email) {
+      email = (prompt('Indtast den e-mailadresse, du vil nulstille adgangskoden for:') || '').trim();
+    }
+    if (!email) return;
+    try {
+      await sendPasswordResetEmail(email);
+      alert(t('forgot_password_sent'));
+    } catch (err) {
+      alert(`Kunne ikke sende nulstillingslink: ${err.message}`);
+    }
+  });
+
+  document.getElementById('btnCancelResetPwd')?.addEventListener('click', () => {
+    document.getElementById('resetPasswordModal').style.display = 'none';
+  });
+
+  document.getElementById('resetPasswordForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const pwd = document.getElementById('newPasswordInput').value.trim();
+    if (pwd.length < 6) return alert('Adgangskoden skal være på mindst 6 tegn.');
+    try {
+      await updateUserPassword(pwd);
+      document.getElementById('newPasswordInput').value = '';
+      document.getElementById('resetPasswordModal').style.display = 'none';
+      alert('✅ Din adgangskode er nu opdateret!');
+    } catch (err) {
+      alert(`Kunne ikke opdatere adgangskode: ${err.message}`);
+    }
+  });
+
+  document.getElementById('createCustomBtn').addEventListener('click', openCustomSkillModal);
+  document.getElementById('adminBtn').addEventListener('click', openAdminModal);
+  document.getElementById('adminLiveEditBtn').addEventListener('click', () => openVisualEditor());
+  document.getElementById('btnCloseSplash').addEventListener('click', () => { document.getElementById('titleSplash').style.display = 'none'; });
+
+  // Bonus / Giv-det-videre historik fra footeren
+  document.getElementById('footerBonusBtn')?.addEventListener('click', openMyBonusHistoryModal);
+  document.getElementById('btnCloseBonusHistory')?.addEventListener('click', () => {
+    document.getElementById('bonusHistoryModal').style.display = 'none';
+  });
+  document.getElementById('btnDoneBonusHistory')?.addEventListener('click', () => {
+    document.getElementById('bonusHistoryModal').style.display = 'none';
+  });
+  document.getElementById('btnCloseBranchInfo')?.addEventListener('click', () => {
+    document.getElementById('branchInfoModal').style.display = 'none';
+  });
+  document.getElementById('btnDoneBranchInfo')?.addEventListener('click', () => {
+    document.getElementById('branchInfoModal').style.display = 'none';
+  });
+
+  // (D) Luk alle modaler ved klik udenfor (på baggrunden)
+  const backdropCloseMap = [
+    ['adminModal', closeAdminModal],
+    ['customSkillModal', closeCustomSkillModal],
+    ['studentTreeModal', closeStudentTreeModal],
+    ['classOverviewModal', closeClassOverviewModal],
+    ['settingsModal', () => { document.getElementById('settingsModal').style.display = 'none'; }],
+    ['teamModal', () => { document.getElementById('teamModal').style.display = 'none'; }],
+    ['authModal', () => { document.getElementById('authModal').style.display = 'none'; }],
+    ['resetPasswordModal', () => { document.getElementById('resetPasswordModal').style.display = 'none'; }],
+    ['joinPromptModal', () => { document.getElementById('joinPromptModal').style.display = 'none'; }],
+    ['bonusHistoryModal', () => { document.getElementById('bonusHistoryModal').style.display = 'none'; }],
+    ['branchInfoModal', () => { document.getElementById('branchInfoModal').style.display = 'none'; }],
+    ['titleSplash', () => { document.getElementById('titleSplash').style.display = 'none'; }]
+  ];
+  backdropCloseMap.forEach(([id, closeFn]) => {
+    document.getElementById(id)?.addEventListener('click', (e) => {
+      if (e.target.id === id) closeFn();
+    });
+  });
+
+  document.getElementById('guideBtn').addEventListener('click', startTutorial);
+  document.getElementById('btnTutSkip').addEventListener('click', closeTutorial);
+  document.getElementById('tutNextBtn').addEventListener('click', () => {
+    if (tutStep < getTutSteps().length - 1) { tutStep++; showTutStep(); }
+    else closeTutorial();
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    const quickFb = document.getElementById('quickFeedbackModal');
+    if (quickFb && quickFb.style.display === 'flex') { quickFb.style.display = 'none'; return; }
+    if (document.getElementById('classSkillMissingModal').style.display === 'flex') return closeClassSkillMissingModal();
+    if (document.getElementById('classOverviewModal').style.display === 'flex') return closeClassOverviewModal();
+    if (document.getElementById('enlargedHexModal').style.display === 'flex') return closeEnlargedHexModal();
+    if (document.getElementById('studentTreeModal').style.display === 'flex') return closeStudentTreeModal();
+    if (document.getElementById('customSkillModal').style.display === 'flex') return closeCustomSkillModal();
+    if (document.getElementById('visualEditorModal').style.display === 'flex') return attemptCloseVisualEditor();
+    if (document.getElementById('adminModal').style.display === 'flex') return closeAdminModal();
+    ['settingsModal', 'teamModal', 'authModal', 'resetPasswordModal', 'joinPromptModal', 'bonusHistoryModal', 'branchInfoModal', 'titleSplash'].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.style.display = 'none';
+    });
+  });
+}
+
+window.addEventListener('DOMContentLoaded', async () => {
+  initSkillModal({
+    onStateChanged: renderApp,
+    onOpenEditorForSkill: openVisualEditorForSkill,
+    onStudentTreeChanged: renderStudentTreeOverlay,
+    onShowSplash: showSpecialSplash
+  });
+  initCustomSkillModal({ onCatalogChanged: () => { updateViewFilterOptions(); renderApp(); } });
+  initVisualEditor({ onCatalogChanged: () => { updateViewFilterOptions(); renderApp(); } });
+  initAdminView({
+    onAppChanged: () => { updateViewFilterOptions(); renderApp(); },
+    onOpenSkill: openSkillEnlargedModal,
+    onOpenEditor: openVisualEditor,
+    onReloadAll: initData
+  });
+
+  initModalFocusManagement();
+  wireEvents();
+  if (supabaseClient) {
+    supabaseClient.auth.onAuthStateChange((event) => {
+      if (event === 'PASSWORD_RECOVERY') {
+        document.getElementById('resetPasswordModal').style.display = 'flex';
+      }
+    });
+  }
+  await initData();
+
+  if (!localStorage.getItem('ms_hasSeenTutorial')) {
+    setTimeout(startTutorial, 500);
+  }
+});
+
+async function openMyBonusHistoryModal() {
+  const modal = document.getElementById('bonusHistoryModal');
+  const summaryEl = document.getElementById('bonusHistorySummary');
+  const listEl = document.getElementById('bonusHistoryList');
+  if (!modal) return;
+
+  summaryEl.textContent = `Feedback: ${state.feedbackPointsEarned} pt  +  Giv det videre: ${state.mentorPointsOnly} pt  =  ${state.mentorPointsEarned} pt`;
+  if (!state.user || !supabaseClient) {
+    listEl.innerHTML = `<div class="history-empty">${esc(t('fb_login_required'))}</div>`;
+    modal.style.display = 'flex';
+    return;
+  }
+
+  listEl.innerHTML = '<div class="history-empty">Indlæser...</div>';
+  modal.style.display = 'flex';
+
+  const rows = await fetchMentorshipHistory(state.user.id);
+  if (!rows.length) {
+    listEl.innerHTML = `<div class="history-empty">${esc(t('bonus_history_empty'))}</div>`;
+    return;
+  }
+
+  const skillMap = new Map(state.allSkills.map((s) => [s.id, s]));
+  listEl.innerHTML = rows
+    .map((r) => {
+      const sk = skillMap.get(r.skill_id);
+      const dt = r.created_at ? new Date(r.created_at).toLocaleDateString('da-DK', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+      return `
+        <div class="history-entry-row" style="margin-bottom:8px;">
+          <div>
+            <strong>${esc(r.learner_name)}</strong> — ${esc(sk?.shortDesc || r.skill_id)}<br>
+            <span class="history-entry-meta">${esc(dt)}${sk?.cat ? ` • ${esc(sk.cat)}` : ''}</span>
+          </div>
+          <strong style="color:var(--active-achieved); white-space:nowrap;">+${r.points_awarded} pt</strong>
+        </div>
+      `;
+    })
+    .join('');
+}
+
+function getActiveLocationForUser() {
+  const selectedClass = state.enrolledClasses.find((c) => c.id === state.selectedViewFilter && c.locationId);
+  const fallbackClass = state.enrolledClasses.find((c) => c.locationId);
+  const locId = selectedClass?.locationId || fallbackClass?.locationId || null;
+  if (locId) {
+    return state.locations.find((l) => l.id === locId) || null;
+  }
+  return state.locations.length === 1 ? state.locations[0] : null;
+}
+
+function openBranchInfoModal(catName) {
+  const modal = document.getElementById('branchInfoModal');
+  const badgeEl = document.getElementById('branchInfoLocationBadge');
+  const titleEl = document.getElementById('branchInfoTitle');
+  const bodyEl = document.getElementById('branchInfoBody');
+  if (!modal) return;
+
+  const loc = getActiveLocationForUser();
+  titleEl.textContent = catName;
+  badgeEl.textContent = loc ? `📍 ${loc.name}` : t('branch_info_title');
+
+  if (!loc) {
+    bodyEl.innerHTML = `<p style="color:var(--text-muted); font-size:0.9rem;">${esc(t('branch_info_no_location'))}</p>`;
+    modal.style.display = 'flex';
+    return;
+  }
+
+  const item = loc.branchItems?.[catName] || null;
+  let html = '';
+
+  if (item && (item.title || item.description || item.imageUrl)) {
+    if (item.title) {
+      html += `<h3 style="margin:6px 0 4px 0; color:var(--accent-primary); font-size:1.05rem;">${esc(item.title)}</h3>`;
+    }
+    if (item.imageUrl && /^https?:\/\//i.test(item.imageUrl)) {
+      html += `<img src="${esc(item.imageUrl)}" alt="${esc(item.title || catName)}" class="branch-info-hero">`;
+    }
+    if (item.description) {
+      html += `<p style="font-size:0.9rem; line-height:1.5; margin:6px 0 12px 0;">${esc(item.description)}</p>`;
+    }
+  } else {
+    html += `<p style="color:var(--text-muted); font-size:0.88rem; font-style:italic;">${esc(t('branch_info_no_equipment'))}</p>`;
+  }
+
+  if (loc.description || (loc.workshopImages && loc.workshopImages.length > 0)) {
+    html += `<hr style="border:none; border-top:1px solid var(--inactive-border); margin:12px 0;">`;
+    html += `<strong style="font-size:0.86rem; color:var(--accent-primary);">📍 ${esc(loc.name)}</strong>`;
+    if (loc.description) {
+      html += `<p style="font-size:0.84rem; color:var(--text-muted); margin:4px 0 8px 0;">${esc(loc.description)}</p>`;
+    }
+    if (loc.workshopImages?.length) {
+      html += `<div style="font-size:0.8rem; font-weight:700; color:var(--text-muted);">${esc(t('branch_info_workshop_photos'))}</div>`;
+      html += `<div class="branch-workshop-gallery">${loc.workshopImages
+        .filter((u) => /^https?:\/\//i.test(u))
+        .map((u) => `<img src="${esc(u)}" alt="${esc(loc.name)}" onclick="window.open('${esc(u)}','_blank','noopener')">`)
+        .join('')}</div>`;
+    }
+  }
+
+  bodyEl.innerHTML = html;
+  modal.style.display = 'flex';
+}

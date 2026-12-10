@@ -1,0 +1,826 @@
+/* ============================================================================
+   6-KANT DESIGN (BIKUBE MED SAMMENFLETTEDE SØJLER & HOLD-OVERBLIK)
+   ============================================================================ */
+.hex-grid-wrapper {
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: flex-end;
+  gap: 36px 46px;
+  padding: 20px 18px 48px 18px;
+  margin: auto;
+}
+
+.hex-domain-section {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+
+.hex-domain-header {
+  font-size: 0.9rem;
+  font-weight: 800;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  color: var(--accent-primary);
+  background: var(--card-bg);
+  border: 1.5px solid var(--inactive-border);
+  border-radius: 999px;
+  padding: 6px 18px;
+  text-align: center;
+}
+
+.hex-domain-columns {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding-top: 56px;
+}
+
+.hex-column {
+  display: flex;
+  flex-direction: column-reverse;
+  align-items: center;
+  gap: 6px;
+  width: 112px;
+  flex-shrink: 0;
+  position: relative;
+}
+
+.hex-domain-columns .hex-column:not(:last-child) {
+  margin-right: -18px;
+}
+
+.hex-domain-columns .hex-column:nth-child(even) {
+  transform: translateY(-50px);
+}
+
+.hex-branch-pill {
+  order: -2;
+  margin-top: 8px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  background: var(--card-bg);
+  border: 1px solid var(--inactive-border);
+  border-radius: 999px;
+  padding: 2px 8px;
+  white-space: nowrap;
+  z-index: 5;
+}
+
+.hex-branch-pill strong {
+  color: var(--accent-primary);
+}
+
+/* SEKSKANT-KNAP */
+.hex-container {
+  width: 112px;
+  height: 97px;
+  position: relative;
+  border: none;
+  background: transparent;
+  padding: 0;
+  color: inherit;
+  font-family: inherit;
+  cursor: pointer;
+  z-index: 3;
+  transition: transform 0.16s ease, opacity 0.25s ease;
+  touch-action: manipulation;
+  user-select: none;
+}
+
+.hex-container:hover,
+.hex-container:focus-visible {
+  transform: scale(1.07);
+  z-index: 30;
+}
+
+.hex-container:active {
+  transform: scale(0.96);
+}
+
+.hex-svg {
+  width: 100%;
+  height: 100%;
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: visible;
+}
+
+.hex-outer-frame {
+  fill: var(--card-bg);
+  stroke: var(--inactive-border);
+  stroke-width: 3;
+  transition: stroke 0.25s, fill 0.25s, filter 0.25s;
+}
+
+.hex-inner-frame {
+  fill: var(--inner-bg);
+  stroke: var(--inactive-border);
+  stroke-width: 1.5;
+  transition: stroke 0.25s, fill 0.25s;
+}
+
+/* Grund-sekskant i bunden af hver gren */
+.cat-hex-container {
+  order: -1;
+}
+
+.cat-hex-container .hex-outer-frame {
+  stroke: var(--accent-primary);
+  stroke-width: 3.4;
+}
+
+.cat-hex-container.completed .hex-outer-frame {
+  stroke: var(--active-achieved);
+  fill: var(--achieved-fill);
+  filter: drop-shadow(0 0 9px rgba(34, 197, 94, 0.5));
+}
+
+.cat-hex-container.completed .hex-inner-frame {
+  stroke: var(--active-achieved);
+}
+
+/* Kollapset samling af opnåede udfordringer (stiplet grøn 6-kant) */
+.subcat-hex .hex-outer-frame {
+  stroke-dasharray: 6 3;
+  stroke-width: 3.4;
+  stroke: var(--accent-primary);
+}
+
+.subcat-hex.completed .hex-outer-frame {
+  stroke: var(--active-achieved);
+  stroke-dasharray: 6 3;
+  fill: var(--achieved-fill);
+  filter: drop-shadow(0 0 10px rgba(34, 197, 94, 0.55));
+}
+
+.subcat-hex.completed .hex-inner-frame {
+  stroke: var(--active-achieved);
+  stroke-dasharray: 4 2;
+}
+
+/* Status-tilstande på udfordrings-sekskanter */
+.hex-container.in-progress .hex-outer-frame {
+  stroke: var(--in-progress-color);
+  stroke-dasharray: 6 3;
+  fill: var(--in-progress-fill);
+}
+.hex-container.in-progress .hex-inner-frame { stroke: var(--in-progress-color); }
+.hex-container.in-progress .hex-icon { color: var(--in-progress-color); }
+
+.hex-container.pending .hex-outer-frame {
+  stroke: var(--pending-color);
+  stroke-dasharray: 5 3;
+  fill: var(--pending-fill);
+}
+.hex-container.pending .hex-inner-frame { stroke: var(--pending-color); }
+.hex-container.pending .hex-icon { color: var(--pending-color); }
+
+.hex-container.active .hex-outer-frame,
+.hex-container.class-all .hex-outer-frame {
+  stroke: var(--active-achieved);
+  stroke-dasharray: none;
+  fill: var(--achieved-fill);
+  filter: drop-shadow(0 0 9px rgba(34, 197, 94, 0.5));
+}
+.hex-container.active .hex-inner-frame,
+.hex-container.class-all .hex-inner-frame { stroke: var(--active-achieved); }
+.hex-container.active .hex-icon,
+.hex-container.class-all .hex-icon { color: var(--active-achieved); }
+
+/* HOLD-OVERBLIK: Nogen har lavet / er i gang -> IKKE fyldt ud, men tydelig kantfarve */
+.hex-container.class-partial .hex-outer-frame {
+  fill: var(--card-bg);
+  stroke: var(--in-progress-color);
+  stroke-width: 3.8;
+  stroke-dasharray: none;
+  filter: drop-shadow(0 0 6px rgba(245, 158, 11, 0.45));
+}
+.hex-container.class-partial .hex-inner-frame {
+  fill: var(--inner-bg);
+  stroke: var(--in-progress-color);
+}
+.hex-container.class-partial .hex-icon {
+  color: var(--in-progress-color);
+}
+
+.hex-class-counter {
+  font-size: 0.66rem;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--card-bg);
+  border: 1px solid var(--inactive-border);
+  color: var(--text-main);
+  line-height: 1.2;
+}
+.hex-container.class-all .hex-class-counter {
+  border-color: var(--active-achieved);
+  color: var(--active-achieved);
+}
+.hex-container.class-partial .hex-class-counter {
+  border-color: var(--in-progress-color);
+  color: var(--in-progress-color);
+}
+
+.hex-container.custom-skill .hex-outer-frame {
+  stroke-dasharray: 4 3;
+}
+
+/* Indhold inde i 6-kanten */
+.hex-content {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 12px 15px;
+  pointer-events: none;
+  text-align: center;
+}
+
+.hex-icon {
+  color: var(--accent-primary);
+  width: 17px;
+  height: 17px;
+  flex-shrink: 0;
+}
+
+.subcat-hex.completed .hex-icon,
+.cat-hex-container.completed .cat-big-icon {
+  color: var(--active-achieved);
+}
+
+.cat-big-icon {
+  width: 24px;
+  height: 24px;
+  color: var(--accent-primary);
+  flex-shrink: 0;
+}
+
+.hex-text {
+  font-size: 0.64rem;
+  font-weight: 700;
+  line-height: 1.14;
+  color: var(--text-main);
+  max-width: 82px;
+  overflow-wrap: break-word;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.hex-level {
+  font-size: 0.64rem;
+  font-weight: 800;
+  color: var(--text-muted);
+  line-height: 1;
+}
+
+.subcat-fold-label {
+  font-size: 0.64rem;
+  font-weight: 800;
+  color: var(--accent-primary);
+  margin-top: 1px;
+}
+
+.hex-cat-name {
+  font-size: 0.62rem;
+  font-weight: 800;
+  color: var(--text-main);
+  line-height: 1.1;
+  max-width: 82px;
+  overflow-wrap: break-word;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.hex-cat-badge {
+  font-size: 0.54rem;
+  font-weight: 800;
+  color: var(--active-achieved);
+  max-width: 80px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hex-mini-badge {
+  position: absolute;
+  bottom: 4px;
+  right: 12px;
+  background: var(--card-bg);
+  border: 1.5px solid var(--accent-primary);
+  border-radius: 50%;
+  width: 20px;
+  height: 20px;
+  font-size: 0.64rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 6;
+  pointer-events: none;
+}
+
+.hex-custom-star {
+  position: absolute;
+  top: 4px;
+  right: 14px;
+  background: var(--accent-primary);
+  color: var(--accent-contrast-text);
+  border-radius: 999px;
+  padding: 0 5px;
+  font-size: 0.6rem;
+  font-weight: 800;
+  z-index: 6;
+  pointer-events: none;
+}
+
+/* Farveforklaring i Hold-overblik header */
+.class-overview-legend {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.class-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--text-main);
+}
+
+.class-legend-swatch {
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  display: inline-block;
+  border: 2.5px solid var(--inactive-border);
+  background: var(--card-bg);
+}
+
+.class-legend-swatch.all {
+  background: var(--achieved-fill);
+  border-color: var(--active-achieved);
+}
+
+.class-legend-swatch.partial {
+  background: var(--card-bg);
+  border-color: var(--in-progress-color);
+}
+
+.class-legend-swatch.none {
+  background: var(--card-bg);
+  border-color: var(--inactive-border);
+}
+
+@media (max-width: 768px) {
+  .hex-grid-wrapper {
+    gap: 28px 18px;
+    padding: 14px 8px 40px 8px;
+  }
+  .hex-domain-columns {
+    flex-wrap: wrap;
+    padding-top: 16px;
+    gap: 10px;
+  }
+  .hex-domain-columns .hex-column:not(:last-child) {
+    margin-right: 0;
+  }
+  .hex-domain-columns .hex-column:nth-child(even) {
+    transform: none;
+  }
+}
+
+/* === ETAPE 2 (H): AVATAR-BAR I 6-KANT TEMAET === */
+.hex-avatar-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 4px 0 8px 0;
+}
+.hex-avatar-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  background: var(--card-bg);
+  border: 2px solid var(--accent-primary);
+  border-radius: 999px;
+  padding: 5px 16px 5px 6px;
+  color: var(--text-main);
+  font-family: inherit;
+  font-weight: 800;
+  font-size: 0.88rem;
+  cursor: pointer;
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+.hex-avatar-btn:hover,
+.hex-avatar-btn:focus-visible {
+  transform: scale(1.03);
+  box-shadow: 0 0 0 3px var(--bond-color);
+}
+.hex-avatar-circle {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  overflow: hidden;
+  border: 2px solid var(--accent-primary);
+  background: var(--inner-bg);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.hex-avatar-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.hex-avatar-hint {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+/* === ETAPE 2 (G): FLERFARVET GREN-TEMA === */
+[data-theme="branch-colors"] .hex-column[style*="--branch-stroke"] .cat-hex-container .hex-outer-frame,
+[data-theme="branch-colors"] .hex-column[style*="--branch-stroke"] .hex-container:not(.active):not(.in-progress):not(.pending):not(.class-all):not(.class-partial) .hex-outer-frame {
+  stroke: var(--branch-stroke);
+}
+[data-theme="branch-colors"] .hex-column[style*="--branch-stroke"] .cat-hex-container .cat-big-icon,
+[data-theme="branch-colors"] .hex-column[style*="--branch-stroke"] .hex-container:not(.active):not(.in-progress):not(.pending) .hex-icon {
+  color: var(--branch-text, var(--branch-stroke));
+}
+[data-theme="branch-colors"] .hex-column[style*="--branch-stroke"] .hex-branch-pill {
+  border-color: var(--branch-stroke);
+}
+[data-theme="branch-colors"] .hex-column[style*="--branch-stroke"] .hex-branch-pill strong {
+  color: var(--branch-text, var(--branch-stroke));
+}
+[data-theme="branch-colors"] .hex-column[style*="--branch-stroke"] .hex-container.active .hex-outer-frame,
+[data-theme="branch-colors"] .hex-column[style*="--branch-stroke"] .subcat-hex.completed .hex-outer-frame,
+[data-theme="branch-colors"] .hex-column[style*="--branch-stroke"] .cat-hex-container.completed .hex-outer-frame {
+  stroke: var(--branch-stroke);
+  fill: var(--branch-fill);
+  filter: drop-shadow(0 0 9px color-mix(in srgb, var(--branch-stroke) 55%, transparent));
+}
+[data-theme="branch-colors"] .hex-column[style*="--branch-stroke"] .hex-container.active .hex-inner-frame,
+[data-theme="branch-colors"] .hex-column[style*="--branch-stroke"] .subcat-hex.completed .hex-inner-frame,
+[data-theme="branch-colors"] .hex-column[style*="--branch-stroke"] .cat-hex-container.completed .hex-inner-frame {
+  stroke: var(--branch-stroke);
+}
+[data-theme="branch-colors"] .hex-column[style*="--branch-stroke"] .hex-container.active .hex-icon,
+[data-theme="branch-colors"] .hex-column[style*="--branch-stroke"] .subcat-hex.completed .hex-icon,
+[data-theme="branch-colors"] .hex-column[style*="--branch-stroke"] .cat-hex-container.completed .cat-big-icon {
+  color: var(--branch-text, var(--branch-stroke));
+}
+
+/* === ETAPE 3 (I): INVERTEREDE FARVER PÅ NEDERSTE GREN-SEKSKANTER === */
+.cat-hex-container {
+  cursor: pointer;
+}
+.cat-hex-container .hex-outer-frame {
+  fill: var(--accent-primary);
+  stroke: var(--text-main);
+  stroke-width: 3.2;
+}
+.cat-hex-container .hex-inner-frame {
+  fill: var(--accent-primary);
+  stroke: var(--accent-contrast-text);
+  stroke-opacity: 0.35;
+  stroke-width: 1.5;
+}
+.cat-hex-container .cat-big-icon,
+.cat-hex-container .hex-cat-name {
+  color: var(--accent-contrast-text);
+}
+.cat-hex-container .hex-cat-badge {
+  background: var(--card-bg);
+  color: var(--active-achieved);
+  padding: 1px 6px;
+  border-radius: 999px;
+}
+.cat-hex-container.completed .hex-outer-frame {
+  fill: var(--active-achieved);
+  stroke: var(--text-main);
+}
+.cat-hex-container.completed .hex-inner-frame {
+  fill: var(--active-achieved);
+  stroke: var(--achieved-contrast-text);
+}
+.cat-hex-container.completed .cat-big-icon,
+.cat-hex-container.completed .hex-cat-name {
+  color: var(--achieved-contrast-text);
+}
+
+/* Flerfarvet gren-tema: inverteret bund-sekskant i grenens egen farve */
+[data-theme="branch-colors"] .hex-column[style*="--branch-stroke"] .cat-hex-container .hex-outer-frame,
+[data-theme="branch-colors"] .hex-column[style*="--branch-stroke"] .cat-hex-container.completed .hex-outer-frame {
+  fill: var(--branch-stroke);
+  stroke: #ffffff;
+}
+[data-theme="branch-colors"] .hex-column[style*="--branch-stroke"] .cat-hex-container .hex-inner-frame,
+[data-theme="branch-colors"] .hex-column[style*="--branch-stroke"] .cat-hex-container.completed .hex-inner-frame {
+  fill: var(--branch-stroke);
+  stroke: rgba(15, 23, 42, 0.35);
+}
+[data-theme="branch-colors"] .hex-column[style*="--branch-stroke"] .cat-hex-container .cat-big-icon,
+[data-theme="branch-colors"] .hex-column[style*="--branch-stroke"] .cat-hex-container .hex-cat-name,
+[data-theme="branch-colors"] .hex-column[style*="--branch-stroke"] .cat-hex-container.completed .cat-big-icon,
+[data-theme="branch-colors"] .hex-column[style*="--branch-stroke"] .cat-hex-container.completed .hex-cat-name {
+  color: #0b1120;
+}
+
+/* Branch Info Modal (Udstyr & Lokation) */
+.branch-info-hero {
+  width: 100%;
+  max-height: 240px;
+  object-fit: cover;
+  border-radius: var(--radius-sm);
+  border: 1.5px solid var(--accent-primary);
+  margin: 10px 0;
+  display: block;
+}
+.branch-workshop-gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 8px;
+  margin-top: 8px;
+}
+.branch-workshop-gallery img {
+  width: 100%;
+  height: 100px;
+  object-fit: cover;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--inactive-border);
+  cursor: pointer;
+}
+
+/* === SAMLET GREN / KOLLAPSET TRIN (samlet_gren.svg form) === */
+.stacked-hex .stacked-strip {
+  fill: var(--achieved-fill);
+  stroke: var(--active-achieved);
+  stroke-width: 1.8;
+  transition: stroke 0.25s, fill 0.25s;
+}
+.stacked-hex .stacked-center {
+  fill: var(--achieved-fill);
+  stroke: var(--active-achieved);
+  stroke-width: 2.4;
+  transition: stroke 0.25s, fill 0.25s;
+}
+.stacked-hex.completed .stacked-hex-svg {
+  filter: drop-shadow(0 0 8px rgba(34, 197, 94, 0.45));
+}
+.stacked-hex-content {
+  padding: 28px 12px;
+  gap: 1px;
+}
+.stacked-title {
+  font-size: 0.64rem;
+  font-weight: 800;
+  color: var(--text-main);
+  line-height: 1.1;
+  white-space: nowrap;
+}
+.stacked-hex .subcat-fold-label {
+  font-size: 0.58rem;
+  font-weight: 800;
+  color: var(--active-achieved);
+  margin-top: 1px;
+}
+
+/* Flerfarvet gren-tema: samlet_gren i grenens egen farve */
+[data-theme="branch-colors"] .hex-column[style*="--branch-stroke"] .stacked-hex .stacked-strip,
+[data-theme="branch-colors"] .hex-column[style*="--branch-stroke"] .stacked-hex .stacked-center {
+  fill: var(--branch-fill);
+  stroke: var(--branch-stroke);
+}
+[data-theme="branch-colors"] .hex-column[style*="--branch-stroke"] .stacked-hex.completed .stacked-hex-svg {
+  filter: drop-shadow(0 0 8px color-mix(in srgb, var(--branch-stroke) 55%, transparent));
+}
+[data-theme="branch-colors"] .hex-column[style*="--branch-stroke"] .stacked-hex .subcat-fold-label {
+  color: var(--branch-text, var(--branch-stroke));
+}
+
+/* === MOBIL & TABLET OPTIMERING (6-KANT BIKUBE) === */
+@media (max-width: 540px) {
+  .hex-avatar-btn {
+    font-size: 0.8rem;
+    padding: 4px 12px 4px 5px;
+    gap: 8px;
+  }
+  .hex-avatar-circle {
+    width: 34px;
+    height: 34px;
+  }
+  .hex-domain-header {
+    font-size: 0.8rem;
+    padding: 5px 14px;
+  }
+  .hex-column {
+    width: 98px;
+    gap: 5px;
+  }
+  .hex-container {
+    width: 98px;
+    height: 85px;
+  }
+  .hex-text,
+  .hex-cat-name {
+    font-size: 0.58rem;
+    max-width: 72px;
+  }
+  .stacked-title {
+    font-size: 0.58rem;
+  }
+  .hex-branch-pill {
+    font-size: 0.64rem;
+    padding: 2px 6px;
+  }
+}
+
+/* === ETAPE 7: 6-KANTET AVATAR, TITEL-BADGES RUNDT OM AVATAR & TITEL UNDER POINT === */
+.hex-avatar-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin: 6px 0 12px 0;
+  padding: 0 12px;
+}
+
+.hex-avatar-hex-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  background: transparent;
+  border: none;
+  padding: 4px 8px;
+  color: var(--text-main);
+  font-family: inherit;
+  cursor: pointer;
+  transition: transform 0.16s ease;
+}
+.hex-avatar-hex-btn:hover,
+.hex-avatar-hex-btn:focus-visible {
+  transform: scale(1.05);
+}
+
+.hex-avatar-frame {
+  position: relative;
+  width: 82px;
+  height: 71px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.hex-avatar-outer {
+  fill: var(--card-bg);
+  stroke: var(--accent-primary);
+  stroke-width: 4;
+}
+.hex-avatar-clip {
+  position: relative;
+  z-index: 2;
+  width: 72px;
+  height: 62px;
+  clip-path: polygon(25% 0%, 75% 0%, 100% 50%, 75% 100%, 25% 100%, 0% 50%);
+  background: var(--inner-bg);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+.hex-avatar-name {
+  font-size: 0.86rem;
+  font-weight: 800;
+  color: var(--text-main);
+  line-height: 1.15;
+}
+
+.avatar-title-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-width: 280px;
+}
+.avatar-title-badges-left {
+  justify-content: flex-end;
+}
+.avatar-title-badges-right {
+  justify-content: flex-start;
+}
+.avatar-title-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: var(--active-achieved);
+  background: var(--achieved-fill);
+  border: 1.5px solid var(--active-achieved);
+  border-radius: 999px;
+  padding: 3px 10px;
+  white-space: nowrap;
+}
+
+.hex-branch-title-badge {
+  order: -3;
+  margin-top: 3px;
+  font-size: 0.62rem;
+  font-weight: 800;
+  color: var(--active-achieved);
+  background: var(--achieved-fill);
+  border: 1px solid var(--active-achieved);
+  border-radius: 999px;
+  padding: 1px 7px;
+  max-width: 108px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: center;
+  z-index: 5;
+}
+
+@media (max-width: 540px) {
+  .hex-avatar-bar {
+    gap: 8px;
+  }
+  .avatar-title-badges {
+    justify-content: center;
+    max-width: 100%;
+  }
+  .hex-avatar-frame {
+    width: 72px;
+    height: 62px;
+  }
+  .hex-avatar-clip {
+    width: 64px;
+    height: 55px;
+  }
+}
+
+/* === ETAPE 8: PRÆCIS HALV BIKUBE-FORSKYDNING UANSET POINT & TITLER === */
+.hex-domain-columns {
+  padding-top: 58px;
+  padding-bottom: 72px;
+}
+
+/* Præcis halv sekskant-højde: (97px + 6px gap) / 2 = 51.5px */
+.hex-domain-columns .hex-column:nth-child(even) {
+  transform: translateY(-51.5px);
+}
+
+/* Point og titler tages ud af søjlens flow, så de aldrig skubber 6-kanterne op */
+.hex-branch-footer {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  z-index: 12;
+  pointer-events: none;
+}
+
+.hex-branch-footer .hex-branch-pill {
+  order: 0;
+  margin-top: 0;
+}
+
+.hex-branch-footer .hex-branch-title-badge {
+  order: 1;
+  margin-top: 0;
+}
+
+/* På smalle skærme hvor søjlerne bryder om på flere linjer, lægges footeren i normalt flow */
+@media (max-width: 768px) {
+  .hex-domain-columns {
+    padding-bottom: 16px;
+  }
+  .hex-branch-footer {
+    position: static;
+    transform: none;
+    order: -2;
+    margin-top: 6px;
+  }
+}

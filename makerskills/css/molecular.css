@@ -1,0 +1,960 @@
+/* ============================================================================
+   MOLEKYLÆRT BOBBELTRÆ & FORSTØRRET UDFORDRINGS-POPUP
+   ============================================================================ */
+.molecular-stage-wrapper {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin: auto;
+  width: 100%;
+}
+
+.organic-breadcrumb-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: center;
+  z-index: 40;
+  margin: 4px 0 10px 0;
+}
+
+.molecular-canvas {
+  position: relative;
+  margin: auto;
+  transition: width 0.35s ease, height 0.35s ease;
+}
+
+.molecular-bonds-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.mol-bond-line,
+.mol-exception-line {
+  fill: none;
+  stroke: var(--bond-color);
+  stroke-width: 4.5;
+  stroke-linecap: round;
+  opacity: 0.85;
+  pointer-events: none;
+  transition: stroke 0.3s, stroke-width 0.3s;
+}
+.mol-bond-line.active-bond {
+  stroke: var(--accent-primary);
+  stroke-width: 6;
+}
+.mol-bond-line.achieved-bond {
+  stroke: var(--active-achieved);
+  stroke-width: 6;
+}
+
+/* Molekyle-bobler */
+.mol-node {
+  position: absolute;
+  border-radius: 50%;
+  border: none;
+  background: transparent;
+  padding: 0;
+  color: inherit;
+  font-family: inherit;
+  transform: translate(-50%, -50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  cursor: pointer;
+  user-select: none;
+  z-index: 5;
+  transition: left 0.38s cubic-bezier(0.22, 1, 0.36, 1),
+              top 0.38s cubic-bezier(0.22, 1, 0.36, 1),
+              width 0.35s ease,
+              height 0.35s ease,
+              transform 0.2s ease;
+}
+
+.mol-node:hover,
+.mol-node:focus-visible {
+  transform: translate(-50%, -50%) scale(1.08);
+  z-index: 35;
+}
+.mol-node:active { transform: translate(-50%, -50%) scale(0.96); }
+
+.circle-svg {
+  width: 100%;
+  height: 100%;
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.circle-outer-ring {
+  fill: var(--card-bg);
+  stroke: var(--inactive-border);
+  stroke-width: 3.2;
+  transition: stroke 0.25s, fill 0.25s;
+}
+.circle-inner-ring {
+  fill: var(--inner-bg);
+  stroke: var(--inactive-border);
+  stroke-width: 1.4;
+  transition: stroke 0.25s, fill 0.25s;
+}
+
+.mol-node.trunk-node .circle-outer-ring {
+  stroke: var(--accent-primary);
+  stroke-width: 4.5;
+  fill: var(--card-bg);
+}
+
+.trunk-avatar-wrap {
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  overflow: hidden;
+  border: 2.5px solid var(--accent-primary);
+  background: var(--inner-bg);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.trunk-avatar-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.trunk-avatar-label {
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: var(--text-main);
+  max-width: 90%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mol-node.domain-node .circle-outer-ring { stroke-width: 3.8; stroke: var(--accent-primary); }
+.mol-node.domain-node.active-domain .circle-outer-ring {
+  stroke-width: 4.5;
+  filter: drop-shadow(0 0 14px var(--bond-color));
+}
+.mol-node.category-node.active-cat .circle-outer-ring {
+  stroke: var(--accent-primary);
+  stroke-width: 4.2;
+}
+.mol-node.collapsed-tier-node .circle-outer-ring {
+  stroke: var(--active-achieved);
+  stroke-width: 4;
+  fill: var(--achieved-fill);
+}
+.mol-node.collapsed-tier-node .circle-inner-ring {
+  stroke: var(--active-achieved);
+  stroke-dasharray: 4 2;
+}
+
+/* Status-stilarter */
+.mol-node.in-progress .circle-outer-ring,
+.enlarged-circle-svg-wrap.in-progress .circle-outer-ring {
+  stroke: var(--in-progress-color);
+  stroke-dasharray: 7 4;
+  fill: var(--in-progress-fill);
+}
+.mol-node.in-progress .circle-inner-ring,
+.enlarged-circle-svg-wrap.in-progress .circle-inner-ring { stroke: var(--in-progress-color); }
+.mol-node.in-progress .circle-icon { color: var(--in-progress-color); }
+
+.mol-node.pending .circle-outer-ring,
+.enlarged-circle-svg-wrap.pending .circle-outer-ring {
+  stroke: var(--pending-color);
+  stroke-dasharray: 5 3;
+  fill: var(--pending-fill);
+}
+.mol-node.pending .circle-inner-ring,
+.enlarged-circle-svg-wrap.pending .circle-inner-ring { stroke: var(--pending-color); }
+.mol-node.pending .circle-icon { color: var(--pending-color); }
+
+.mol-node.achieved .circle-outer-ring,
+.mol-node.class-all .circle-outer-ring,
+.enlarged-circle-svg-wrap.achieved .circle-outer-ring {
+  stroke: var(--active-achieved);
+  fill: var(--achieved-fill);
+}
+.mol-node.achieved .circle-inner-ring,
+.mol-node.class-all .circle-inner-ring,
+.enlarged-circle-svg-wrap.achieved .circle-inner-ring { stroke: var(--active-achieved); }
+
+/* HOLD-OVERBLIK: Nogen i gang / opnået -> IKKE fyldt ud, tydelig kantfarve */
+.mol-node.class-partial .circle-outer-ring {
+  fill: var(--card-bg);
+  stroke: var(--in-progress-color);
+  stroke-width: 4.2;
+  stroke-dasharray: none;
+  filter: drop-shadow(0 0 6px rgba(245, 158, 11, 0.45));
+}
+.mol-node.class-partial .circle-inner-ring {
+  fill: var(--inner-bg);
+  stroke: var(--in-progress-color);
+}
+
+.mol-class-counter {
+  font-size: 0.7rem;
+  font-weight: 800;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--card-bg);
+  border: 1px solid var(--inactive-border);
+  color: var(--text-main);
+}
+.mol-node.class-all .mol-class-counter {
+  border-color: var(--active-achieved);
+  color: var(--active-achieved);
+}
+.mol-node.class-partial .mol-class-counter {
+  border-color: var(--in-progress-color);
+  color: var(--in-progress-color);
+}
+
+.mol-node.custom-skill .circle-outer-ring {
+  stroke: #38bdf8;
+  stroke-dasharray: 4 3;
+}
+
+.circle-content {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 10px;
+  pointer-events: none;
+}
+
+.mol-node.skill-node .circle-content {
+  padding: 12px;
+  gap: 4px;
+}
+
+.circle-icon { color: var(--accent-primary); width: 18px; height: 18px; flex-shrink: 0; }
+.mol-node.achieved .circle-icon,
+.mol-node.collapsed-tier-node .circle-icon { color: var(--active-achieved); }
+
+.circle-text {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-align: center;
+  line-height: 1.15;
+  color: var(--text-main);
+  max-width: 88%;
+  overflow-wrap: break-word;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.mol-node.skill-node .circle-text {
+  font-size: 0.82rem;
+  font-weight: 800;
+  line-height: 1.16;
+}
+
+.circle-level { font-size: 0.68rem; font-weight: 700; color: var(--text-muted); line-height: 1.1; }
+.cat-badge-label {
+  font-size: 0.66rem;
+  font-weight: 800;
+  color: var(--active-achieved);
+  max-width: 86%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Satellitbobler er fjernet i grenvisningen – funktionerne ligger nu i de 5 cirkler over modalen */
+
+/* FORSTØRRET UDFORDRINGS-MODAL (z-index 18000) */
+.enlarged-hex-modal {
+  display: none;
+  position: fixed;
+  inset: 0;
+  background: var(--modal-backdrop);
+  backdrop-filter: blur(7px);
+  z-index: 18000;
+  justify-content: center;
+  align-items: center;
+  padding: 16px;
+  overflow-y: auto;
+}
+
+.enlarged-popup-layout {
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 24px;
+  flex-wrap: wrap;
+  max-width: 960px;
+  width: 100%;
+}
+
+.enlarged-popup-wrapper {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  max-width: 100%;
+}
+
+.enlarged-outer-header {
+  font-size: 0.88rem;
+  font-weight: 800;
+  color: var(--accent-primary);
+  text-transform: uppercase;
+  letter-spacing: 0.8px;
+  margin-bottom: 10px;
+  background: var(--card-bg);
+  padding: 8px 16px;
+  border-radius: 999px;
+  border: 1.5px solid var(--inactive-border);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.enlarged-circle-svg-wrap {
+  width: 390px;
+  max-width: 92vw;
+  min-height: 390px;
+  position: relative;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+}
+
+.enlarged-circle-inner-content {
+  position: relative;
+  width: 82%;
+  max-height: 330px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 12px 10px;
+  z-index: 2;
+}
+
+.enlarged-icon-wrap {
+  width: 42px;
+  height: 42px;
+  background: var(--card-bg);
+  border-radius: 50%;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  margin-bottom: 6px;
+  border: 2px solid var(--accent-primary);
+  color: var(--accent-primary);
+  flex-shrink: 0;
+}
+
+.enlarged-title {
+  font-size: 1.05rem;
+  font-weight: 800;
+  color: var(--text-main);
+  margin: 0 0 8px 0;
+  line-height: 1.25;
+}
+
+.skill-tabs {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 8px;
+  background: var(--card-bg);
+  padding: 4px;
+  border-radius: 18px;
+  border: 1px solid var(--inactive-border);
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.skill-tab-btn {
+  background: transparent;
+  border: none;
+  color: var(--text-muted);
+  font-size: 0.78rem;
+  font-weight: 700;
+  padding: 6px 10px;
+  min-height: 34px;
+  border-radius: 14px;
+  cursor: pointer;
+}
+.skill-tab-btn.active {
+  background: var(--accent-primary);
+  color: var(--accent-contrast-text);
+}
+
+.enlarged-tab-panel {
+  font-size: 0.88rem;
+  color: var(--text-main);
+  line-height: 1.45;
+  width: 100%;
+  overflow-y: auto;
+  max-height: 155px;
+  padding: 4px 6px;
+}
+.enlarged-tab-panel img,
+.enlarged-tab-panel iframe {
+  max-width: 100%;
+  border-radius: var(--radius-sm);
+  margin-top: 6px;
+}
+
+.enlarged-reward {
+  font-size: 0.8rem;
+  color: var(--active-achieved);
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.enlarged-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 390px;
+  max-width: 92vw;
+  margin-top: 12px;
+}
+
+.state-buttons-row {
+  display: flex;
+  gap: 8px;
+  width: 100%;
+}
+
+.btn-state {
+  flex: 1;
+  min-height: var(--touch-min);
+  padding: 10px 10px;
+  font-size: 0.88rem;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-weight: 700;
+  border: 2px solid var(--inactive-border);
+  background: var(--card-bg);
+  color: var(--text-main);
+}
+.btn-state.in-progress-btn.active {
+  background: var(--in-progress-color);
+  border-color: var(--in-progress-color);
+  color: var(--in-progress-contrast-text);
+}
+.btn-state.pending-btn.active {
+  background: var(--pending-btn-bg);
+  border-color: var(--pending-btn-bg);
+  color: #ffffff;
+}
+.btn-state.achieved-btn.active {
+  background: var(--active-achieved);
+  border-color: var(--active-achieved);
+  color: var(--achieved-contrast-text);
+}
+
+.locked-validation-notice {
+  background: var(--achieved-fill);
+  border: 1.5px solid var(--active-achieved);
+  color: var(--active-achieved);
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  font-size: 0.84rem;
+  font-weight: 700;
+  text-align: center;
+  display: none;
+}
+
+.proof-upload-box {
+  background: var(--card-bg);
+  border: 1.5px dashed var(--inactive-border);
+  border-radius: var(--radius-sm);
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+.proof-preview-img {
+  max-width: 100%;
+  max-height: 120px;
+  border-radius: var(--radius-sm);
+  border: 1.5px solid var(--accent-primary);
+  object-fit: cover;
+  cursor: pointer;
+}
+
+.enlarged-connections-box {
+  width: 100%;
+  background: var(--card-bg);
+  border: 1.5px solid rgba(239, 68, 68, 0.65);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+  font-size: 0.82rem;
+  display: none;
+  flex-direction: column;
+  gap: 6px;
+}
+.conn-jump-list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.conn-jump-chip {
+  background: var(--exception-red-soft);
+  border: 1.5px solid var(--exception-red);
+  color: var(--text-main);
+  border-radius: 999px;
+  padding: 5px 10px;
+  min-height: 34px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.next-skill-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  background: var(--card-bg);
+  padding: 16px 18px;
+  border-radius: var(--radius-lg);
+  border: 1.5px dashed var(--inactive-border);
+  max-width: 220px;
+}
+.next-skill-label {
+  font-size: 0.8rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  color: var(--accent-primary);
+  text-align: center;
+}
+.next-skill-circle {
+  width: 150px;
+  height: 150px;
+  border-radius: 50%;
+  border: none;
+  background: transparent;
+  position: relative;
+  cursor: pointer;
+  padding: 0;
+  color: inherit;
+}
+
+/* === ETAPE 2 (F): SEKSKANT-FORM PÅ FORSTØRRET POPUP I 6-KANT TEMAET === */
+.enlarged-circle-svg-wrap .enlarged-hex-svg {
+  display: none;
+}
+.enlarged-circle-svg-wrap.is-hex-mode {
+  width: 440px;
+  max-width: 94vw;
+  min-height: 382px;
+}
+.enlarged-circle-svg-wrap.is-hex-mode .enlarged-circle-svg {
+  display: none;
+}
+.enlarged-circle-svg-wrap.is-hex-mode .enlarged-hex-svg {
+  display: block;
+}
+.enlarged-circle-svg-wrap.is-hex-mode .enlarged-circle-inner-content {
+  width: 72%;
+  max-height: 310px;
+}
+.enlarged-circle-svg-wrap.is-hex-mode.in-progress .hex-outer-frame {
+  stroke: var(--in-progress-color);
+  stroke-dasharray: 6 3;
+  fill: var(--in-progress-fill);
+}
+.enlarged-circle-svg-wrap.is-hex-mode.in-progress .hex-inner-frame { stroke: var(--in-progress-color); }
+.enlarged-circle-svg-wrap.is-hex-mode.pending .hex-outer-frame {
+  stroke: var(--pending-color);
+  stroke-dasharray: 5 3;
+  fill: var(--pending-fill);
+}
+.enlarged-circle-svg-wrap.is-hex-mode.pending .hex-inner-frame { stroke: var(--pending-color); }
+.enlarged-circle-svg-wrap.is-hex-mode.achieved .hex-outer-frame {
+  stroke: var(--active-achieved);
+  fill: var(--achieved-fill);
+}
+.enlarged-circle-svg-wrap.is-hex-mode.achieved .hex-inner-frame { stroke: var(--active-achieved); }
+
+/* === ETAPE 2 (G): FLERFARVET GREN-TEMA I MOLEKYLÆR VISNING === */
+[data-theme="branch-colors"] .mol-node[style*="--branch-stroke"] .circle-outer-ring {
+  stroke: var(--branch-stroke);
+}
+[data-theme="branch-colors"] .mol-node[style*="--branch-stroke"].achieved .circle-outer-ring {
+  stroke: var(--branch-stroke);
+  fill: var(--branch-fill);
+}
+[data-theme="branch-colors"] .mol-node[style*="--branch-stroke"].achieved .circle-inner-ring {
+  stroke: var(--branch-stroke);
+}
+
+/* === ETAPE 2 (E): FOTOKRAV-ADVARSEL I MODAL === */
+.require-proof-notice {
+  background: var(--in-progress-fill);
+  border: 1.5px solid var(--in-progress-color);
+  color: var(--in-progress-color);
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  font-size: 0.82rem;
+  font-weight: 700;
+  text-align: center;
+  display: none;
+}
+
+/* ============================================================================
+   ETAPE 5 (B): CENTRERET 3-KOLONNE UDFORDRINGS-MODAL, 5 CIRKEL-FUNKTIONER,
+   LUK-IKON I BAGGRUNDEN & KLIK-HVOR-SOM-HELST-PÅ-BAGGRUNDEN
+   ============================================================================ */
+.enlarged-popup-layout {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 24px;
+  max-width: 1180px;
+  width: 100%;
+  pointer-events: none; /* Så klik på al tom baggrund rammer #enlargedHexModal */
+}
+
+.enlarged-side-col {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  pointer-events: none;
+}
+.enlarged-left-col {
+  align-items: flex-end;
+}
+.enlarged-right-col {
+  align-items: flex-start;
+}
+.enlarged-side-col > * {
+  pointer-events: auto;
+  width: 100%;
+  max-width: 260px;
+}
+
+.enlarged-popup-wrapper {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  max-width: 100%;
+  pointer-events: none;
+}
+.enlarged-popup-wrapper > * {
+  pointer-events: auto;
+}
+
+.enlarged-outer-header {
+  margin-bottom: 10px;
+}
+
+/* 5 runde funktions-knapper centreret ovenover udfordringen */
+.skill-circle-tabs {
+  display: flex;
+  gap: 10px;
+  justify-content: center;
+  align-items: center;
+  margin-bottom: 12px;
+  padding: 0;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  flex-wrap: wrap;
+}
+.skill-circle-tabs .skill-tab-btn {
+  width: 58px;
+  height: 58px;
+  border-radius: 50%;
+  background: var(--card-bg);
+  border: 2px solid var(--inactive-border);
+  color: var(--text-main);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 4px;
+  font-size: 0.62rem;
+  font-weight: 800;
+  line-height: 1.05;
+  cursor: pointer;
+  transition: transform 0.14s ease, border-color 0.15s ease, background-color 0.15s ease;
+}
+.skill-circle-tabs .skill-tab-btn i,
+.skill-circle-tabs .skill-tab-btn svg {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+}
+.skill-circle-tabs .skill-tab-btn:hover,
+.skill-circle-tabs .skill-tab-btn:focus-visible {
+  transform: scale(1.08);
+  border-color: var(--accent-primary);
+}
+.skill-circle-tabs .skill-tab-btn.active {
+  background: var(--accent-primary);
+  border-color: var(--accent-primary);
+  color: var(--accent-contrast-text);
+  box-shadow: 0 0 0 3px var(--bond-color);
+}
+
+/* Wrapper om selve udfordringen + Luk-ikon (cirkel med kryds) i øverste højre hjørne */
+.enlarged-stage-wrap {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+}
+.enlarged-close-icon-btn {
+  position: absolute;
+  top: -8px;
+  right: -12px;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  z-index: 20;
+  padding: 0;
+  transition: color 0.15s ease, transform 0.15s ease;
+}
+.enlarged-close-icon-btn:hover,
+.enlarged-close-icon-btn:focus-visible {
+  color: var(--text-main);
+  transform: scale(1.14);
+}
+.enlarged-close-icon-btn svg {
+  width: 34px;
+  height: 34px;
+}
+
+/* Bedre indre margen og ombrydning i både cirkel og sekskant */
+.enlarged-circle-inner-content {
+  width: 74%;
+  max-height: 295px;
+  padding: 14px 12px;
+}
+.enlarged-circle-svg-wrap.is-hex-mode .enlarged-circle-inner-content {
+  width: 68%;
+  max-height: 280px;
+  padding: 12px 10px;
+}
+.enlarged-tab-panel {
+  font-size: 0.9rem;
+  line-height: 1.48;
+  max-height: 195px;
+  padding: 6px 10px;
+  overflow-wrap: break-word;
+  word-break: break-word;
+}
+.enlarged-proof-gallery {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+.enlarged-proof-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+}
+.enlarged-proof-item img {
+  max-width: 100%;
+  max-height: 120px;
+  border-radius: var(--radius-sm);
+  border: 1.5px solid var(--accent-primary);
+  object-fit: cover;
+  cursor: pointer;
+}
+
+/* Scrollbar Giv-det-videre liste (viser top 3 efter flest point) */
+.mentor-list-scroll {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 138px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+.mentor-list-item {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  border: 1.5px solid var(--inactive-border);
+  background: var(--inner-bg);
+  color: var(--text-main);
+  font-family: inherit;
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+.mentor-list-item:hover,
+.mentor-list-item:focus-visible {
+  border-color: var(--accent-primary);
+}
+.mentor-list-item.selected {
+  border-color: var(--active-achieved);
+  background: var(--achieved-fill);
+  color: var(--active-achieved);
+}
+.mentor-pts-pill {
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: var(--accent-primary);
+  background: var(--card-bg);
+  border: 1px solid var(--inactive-border);
+  border-radius: 999px;
+  padding: 1px 7px;
+  white-space: nowrap;
+}
+
+@media (max-width: 960px) {
+  .enlarged-popup-layout {
+    grid-template-columns: 1fr;
+    justify-items: center;
+  }
+  .enlarged-side-col {
+    align-items: center;
+    width: 100%;
+  }
+  .enlarged-side-col > * {
+    max-width: 390px;
+  }
+  .enlarged-left-col { order: 2; }
+  .enlarged-popup-wrapper { order: 1; }
+  .enlarged-right-col { order: 3; }
+}
+
+/* === MOBIL & TABLET OPTIMERING (MOLEKYLÆR & UDFORDRINGS-MODAL) === */
+@media (max-width: 960px) {
+  .enlarged-hex-modal {
+    align-items: flex-start;
+    padding: 12px 10px 28px 10px;
+  }
+  .enlarged-popup-layout {
+    gap: 16px;
+  }
+  .enlarged-close-icon-btn {
+    top: -6px;
+    right: -4px;
+  }
+}
+
+@media (max-width: 540px) {
+  .enlarged-outer-header {
+    font-size: 0.76rem;
+    padding: 6px 12px;
+    gap: 6px;
+  }
+  .skill-circle-tabs {
+    gap: 6px;
+    margin-bottom: 10px;
+  }
+  .skill-circle-tabs .skill-tab-btn {
+    width: 52px;
+    height: 52px;
+    font-size: 0.56rem;
+  }
+  .skill-circle-tabs .skill-tab-btn i,
+  .skill-circle-tabs .skill-tab-btn svg {
+    width: 16px;
+    height: 16px;
+  }
+  .enlarged-circle-svg-wrap {
+    width: 320px;
+    min-height: 320px;
+  }
+  .enlarged-circle-svg-wrap.is-hex-mode {
+    width: 344px;
+    min-height: 298px;
+  }
+  .enlarged-circle-inner-content {
+    width: 78%;
+    max-height: 255px;
+    padding: 10px 8px;
+  }
+  .enlarged-circle-svg-wrap.is-hex-mode .enlarged-circle-inner-content {
+    width: 72%;
+    max-height: 235px;
+    padding: 8px 6px;
+  }
+  .enlarged-icon-wrap {
+    width: 34px;
+    height: 34px;
+    margin-bottom: 4px;
+  }
+  .enlarged-title {
+    font-size: 0.94rem;
+    margin-bottom: 4px;
+  }
+  .enlarged-tab-panel {
+    font-size: 0.82rem;
+    max-height: 145px;
+    padding: 4px 6px;
+  }
+  .enlarged-actions {
+    width: 320px;
+    margin-top: 8px;
+  }
+  .enlarged-close-icon-btn {
+    top: -10px;
+    right: -2px;
+    width: 36px;
+    height: 36px;
+  }
+  .enlarged-close-icon-btn svg {
+    width: 30px;
+    height: 30px;
+  }
+}
+
+/* Opnåede titler som badges rundt om avataren i molekylær visning */
+.mol-avatar-badges {
+  position: absolute;
+  transform: translateX(-50%);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  max-width: 360px;
+  z-index: 12;
+  pointer-events: none;
+}
