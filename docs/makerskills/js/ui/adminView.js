@@ -319,7 +319,12 @@ export async function openAdminModal() {
   const usersCard = document.getElementById('adminOnlyUsersCard');
   if (usersCard) usersCard.style.display = roles.isAdmin() ? 'block' : 'none';
   hideAdminUserEditForm();
-  document.getElementById('adminModal').style.display = 'flex';
+  const modal = document.getElementById('adminModal');
+  modal.style.display = 'flex';
+  const wideBox = modal.querySelector('.admin-modal-wide');
+  const bodyGrid = modal.querySelector('.admin-body-grid');
+  if (wideBox) wideBox.scrollTop = 0;
+  if (bodyGrid) bodyGrid.scrollTop = 0;
   await renderAdminContent();
 }
 

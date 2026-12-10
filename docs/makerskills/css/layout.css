@@ -379,12 +379,21 @@ footer {
 }
 
 .admin-body-grid {
+  flex: 1;
+  min-height: 0;
   padding: 20px 22px;
   overflow-y: auto;
   display: grid;
   grid-template-columns: 1.15fr 0.85fr;
   gap: 22px;
   align-items: start;
+}
+
+/* Skjulte fil-inputs i knapper må ikke have position:absolute (.sr-only),
+   da browseren ellers scroller overliggende overflow:hidden modaler blanke ved klik */
+label input[type="file"].sr-only,
+#proofFileInput.sr-only {
+  display: none !important;
 }
 @media (max-width: 960px) {
   .admin-body-grid { grid-template-columns: 1fr; }
