@@ -653,3 +653,126 @@
     padding: 2px 6px;
   }
 }
+
+/* === ETAPE 7: 6-KANTET AVATAR, TITEL-BADGES RUNDT OM AVATAR & TITEL UNDER POINT === */
+.hex-avatar-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin: 6px 0 12px 0;
+  padding: 0 12px;
+}
+
+.hex-avatar-hex-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  background: transparent;
+  border: none;
+  padding: 4px 8px;
+  color: var(--text-main);
+  font-family: inherit;
+  cursor: pointer;
+  transition: transform 0.16s ease;
+}
+.hex-avatar-hex-btn:hover,
+.hex-avatar-hex-btn:focus-visible {
+  transform: scale(1.05);
+}
+
+.hex-avatar-frame {
+  position: relative;
+  width: 82px;
+  height: 71px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.hex-avatar-outer {
+  fill: var(--card-bg);
+  stroke: var(--accent-primary);
+  stroke-width: 4;
+}
+.hex-avatar-clip {
+  position: relative;
+  z-index: 2;
+  width: 72px;
+  height: 62px;
+  clip-path: polygon(25% 0%, 75% 0%, 100% 50%, 75% 100%, 25% 100%, 0% 50%);
+  background: var(--inner-bg);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+.hex-avatar-name {
+  font-size: 0.86rem;
+  font-weight: 800;
+  color: var(--text-main);
+  line-height: 1.15;
+}
+
+.avatar-title-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-width: 280px;
+}
+.avatar-title-badges-left {
+  justify-content: flex-end;
+}
+.avatar-title-badges-right {
+  justify-content: flex-start;
+}
+.avatar-title-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: var(--active-achieved);
+  background: var(--achieved-fill);
+  border: 1.5px solid var(--active-achieved);
+  border-radius: 999px;
+  padding: 3px 10px;
+  white-space: nowrap;
+}
+
+.hex-branch-title-badge {
+  order: -3;
+  margin-top: 3px;
+  font-size: 0.62rem;
+  font-weight: 800;
+  color: var(--active-achieved);
+  background: var(--achieved-fill);
+  border: 1px solid var(--active-achieved);
+  border-radius: 999px;
+  padding: 1px 7px;
+  max-width: 108px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: center;
+  z-index: 5;
+}
+
+@media (max-width: 540px) {
+  .hex-avatar-bar {
+    gap: 8px;
+  }
+  .avatar-title-badges {
+    justify-content: center;
+    max-width: 100%;
+  }
+  .hex-avatar-frame {
+    width: 72px;
+    height: 62px;
+  }
+  .hex-avatar-clip {
+    width: 64px;
+    height: 55px;
+  }
+}

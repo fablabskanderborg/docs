@@ -945,3 +945,16 @@
     height: 30px;
   }
 }
+
+/* Opnåede titler som badges rundt om avataren i molekylær visning */
+.mol-avatar-badges {
+  position: absolute;
+  transform: translateX(-50%);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  max-width: 360px;
+  z-index: 12;
+  pointer-events: none;
+}

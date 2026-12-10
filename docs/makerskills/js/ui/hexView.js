@@ -6,6 +6,7 @@ import { resolveAvatarDisplayUrl } from '../api.js';
 import {
   computeBranchProgression,
   getLatestCategoryTitle,
+  getUnlockedCategoryTitles,
   isSkillAchieved,
   isSkillInProgress,
   isSkillPending
@@ -91,32 +92,6 @@ export async function renderHexViewIntoContainer(
 
   container.innerHTML = '';
 
-  if (!isReadOnly) {
-    const avatarBar = document.createElement('div');
-    avatarBar.className = 'hex-avatar-bar';
-    const avatarBtn = document.createElement('button');
-    avatarBtn.type = 'button';
-    avatarBtn.className = 'hex-avatar-btn';
-    avatarBtn.setAttribute('aria-label', `${state.userName} – ${t('avatar_upload_hint')}`);
-    avatarBtn.innerHTML = `
-      <span class="hex-avatar-circle">
-        ${
-          avatarUrl
-            ? `<img src="${esc(avatarUrl)}" alt="${esc(state.userName)}" class="hex-avatar-img">`
-            : `<i data-lucide="user-circle" aria-hidden="true" style="width:26px; height:26px; color:var(--accent-primary);"></i>`
-        }
-      </span>
-      <span>
-        ${esc(state.userName)}
-        <span class="hex-avatar-hint" style="display:block;">${esc(t('avatar_upload_hint'))}</span>
-      </span>
-    `;
-    avatarBtn.addEventListener('click', () => {
-      if (typeof onOpenAvatarUpload === 'function') onOpenAvatarUpload();
-    });
-    avatarBar.appendChild(avatarBtn);
-    container.appendChild(avatarBar);
-  }
   const activeProofs = proofMap || state.userProofPaths;
   const activeDomains = [...new Set(skillsList.map((s) => DOMAIN_MAP[s.cat] || '💻 Software'))];
   const orderedDomains = DOMAIN_ORDER.filter((d) => activeDomains.includes(d));
@@ -125,6 +100,70 @@ export async function renderHexViewIntoContainer(
   });
 
   const langSkills = state.allSkills.filter((s) => (s.lang || 'da') === state.lang);
+
+  // Saml alle opnåede titler på tværs af grene til badges rundt om avataren
+  const allCatsInLang = sortCategoriesConsistently([...new Set(langSkills.filter((s) => s.isOfficial).map((s) => s.cat))]);
+  const unlockedTitleBadges = [];
+  allCatsInLang.forEach((c) => {
+    const titles = getUnlockedCategoryTitles(c, langSkills, progressMap);
+    titles.forEach((item) => {
+      unlockedTitleBadges.push({ cat: c, title: item.title });
+    });
+  });
+
+  if (!isReadOnly) {
+    const avatarBar = document.createElement('div');
+    avatarBar.className = 'hex-avatar-bar';
+
+    const leftBadges = unlockedTitleBadges.filter((_, idx) => idx % 2 === 0);
+    const rightBadges = unlockedTitleBadges.filter((_, idx) => idx % 2 === 1);
+
+    if (leftBadges.length > 0) {
+      const leftWrap = document.createElement('div');
+      leftWrap.className = 'avatar-title-badges avatar-title-badges-left';
+      leftWrap.innerHTML = leftBadges
+        .map((b) => `<span class="avatar-title-badge" title="${esc(b.cat)}">🎖️ ${esc(b.title)}</span>`)
+        .join('');
+      avatarBar.appendChild(leftWrap);
+    }
+
+    const avatarBtn = document.createElement('button');
+    avatarBtn.type = 'button';
+    avatarBtn.className = 'hex-avatar-hex-btn';
+    avatarBtn.setAttribute('aria-label', `${state.userName} – ${t('avatar_upload_hint')}`);
+    avatarBtn.title = t('avatar_upload_hint');
+    avatarBtn.innerHTML = `
+      <span class="hex-avatar-frame">
+        <svg class="hex-svg" viewBox="0 0 100 86.6" aria-hidden="true">
+          <polygon class="hex-avatar-outer" points="25,2 75,2 98,43.3 75,84.6 25,84.6 2,43.3" />
+        </svg>
+        <span class="hex-avatar-clip">
+          ${
+            avatarUrl
+              ? `<img src="${esc(avatarUrl)}" alt="${esc(state.userName)}" class="hex-avatar-img">`
+              : `<i data-lucide="user-circle" aria-hidden="true" style="width:34px; height:34px; color:var(--accent-primary);"></i>`
+          }
+        </span>
+      </span>
+      <span class="hex-avatar-name">${esc(state.userName)}</span>
+      <span class="hex-avatar-hint">${esc(t('avatar_upload_hint'))}</span>
+    `;
+    avatarBtn.addEventListener('click', () => {
+      if (typeof onOpenAvatarUpload === 'function') onOpenAvatarUpload();
+    });
+    avatarBar.appendChild(avatarBtn);
+
+    if (rightBadges.length > 0) {
+      const rightWrap = document.createElement('div');
+      rightWrap.className = 'avatar-title-badges avatar-title-badges-right';
+      rightWrap.innerHTML = rightBadges
+        .map((b) => `<span class="avatar-title-badge" title="${esc(b.cat)}">🎖️ ${esc(b.title)}</span>`)
+        .join('');
+      avatarBar.appendChild(rightWrap);
+    }
+
+    container.appendChild(avatarBar);
+  }
 
   const gridWrap = document.createElement('div');
   gridWrap.className = 'hex-grid-wrapper';
@@ -169,7 +208,6 @@ export async function renderHexViewIntoContainer(
         <div class="hex-content">
           <i data-lucide="${esc(catIcon)}" class="cat-big-icon" aria-hidden="true"></i>
           <div class="hex-cat-name">${esc(catName)}</div>
-          ${activeBadge ? `<div class="hex-cat-badge">🎖️ ${esc(activeBadge)}</div>` : ''}
         </div>
       `;
       catHex.addEventListener('click', () => {
@@ -177,18 +215,28 @@ export async function renderHexViewIntoContainer(
       });
       col.appendChild(catHex);
 
+      const earnedCat = catSkills.reduce(
+        (sum, s) => sum + (isSkillAchieved(progressMap, s.id) ? (s.points ?? DEFAULT_POINTS) : 0),
+        0
+      );
+      const maxCat = catSkills.reduce((sum, s) => sum + (s.points ?? DEFAULT_POINTS), 0);
+
       const pill = document.createElement('div');
       pill.className = 'hex-branch-pill';
       if (progState.nextLockedInfo) {
         pill.innerHTML = `T${progState.nextLockedInfo.level}: <strong>${progState.nextLockedInfo.earned}/${progState.nextLockedInfo.required} pt</strong>`;
       } else {
-        const earnedCat = catSkills.reduce(
-          (sum, s) => sum + (isSkillAchieved(progressMap, s.id) ? (s.points ?? DEFAULT_POINTS) : 0),
-          0
-        );
-        pill.innerHTML = `${catDone}/${catSkills.length} • <strong>${earnedCat} pt</strong>`;
+        pill.innerHTML = `<strong>${earnedCat}/${maxCat} pt</strong>`;
       }
       col.appendChild(pill);
+
+      if (activeBadge) {
+        const titleUnderPill = document.createElement('div');
+        titleUnderPill.className = 'hex-branch-title-badge';
+        titleUnderPill.title = activeBadge;
+        titleUnderPill.textContent = `🎖️ ${activeBadge}`;
+        col.appendChild(titleUnderPill);
+      }
 
       progState.levelsData.forEach((lvlObj) => {
         if (lvlObj.visibleSkills.length === 0) return;
@@ -211,7 +259,7 @@ export async function renderHexViewIntoContainer(
           collapsedBtn.innerHTML = `
             ${STACKED_HEX_SVG}
             <div class="hex-content stacked-hex-content">
-              <div class="stacked-title">${esc(groupLabel)} • ${esc(countLabel)}</div>
+              <div class="stacked-title">${esc(groupLabel)}</div>
               <div class="subcat-fold-label">${esc(getFoldText(isExpanded))}</div>
             </div>
           `;
@@ -373,7 +421,7 @@ export function renderClassHexViewIntoContainer(
           collapsedBtn.innerHTML = `
             ${STACKED_HEX_SVG}
             <div class="hex-content stacked-hex-content">
-              <div class="stacked-title">${esc(t('level'))} ${lvl} • ${lvlSkills.length}/${lvlSkills.length}</div>
+              <div class="stacked-title">${esc(t('level'))} ${lvl}</div>
               <div class="subcat-fold-label">${esc(getFoldText(isExpanded))}</div>
             </div>
           `;

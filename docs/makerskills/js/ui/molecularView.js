@@ -6,6 +6,7 @@ import { resolveAvatarDisplayUrl } from '../api.js';
 import {
   computeBranchProgression,
   getLatestCategoryTitle,
+  getUnlockedCategoryTitles,
   isSkillAchieved,
   isSkillInProgress,
   isSkillPending
@@ -458,6 +459,26 @@ export async function renderMolecularIntoContainer(
         if (!isReadOnly && typeof onOpenAvatarUpload === 'function') onOpenAvatarUpload();
       });
       canvasEl.appendChild(btn);
+
+      // Vis opnåede titler som badges rundt om avataren (under og ved siderne af stam-boblen)
+      if (!isReadOnly) {
+        const allCatsInLang = sortCategoriesConsistently([...new Set(langSkills.filter((s) => s.isOfficial).map((s) => s.cat))]);
+        const unlockedTitles = [];
+        allCatsInLang.forEach((c) => {
+          getUnlockedCategoryTitles(c, langSkills, progressMap).forEach((item) => {
+            unlockedTitles.push({ cat: c, title: item.title });
+          });
+        });
+        if (unlockedTitles.length > 0) {
+          const badgesWrap = document.createElement('div');
+          badgesWrap.className = 'mol-avatar-badges';
+          badgesWrap.style.cssText = `left:${cx}px; top:${cy + n.ry + 10}px;`;
+          badgesWrap.innerHTML = unlockedTitles
+            .map((b) => `<span class="avatar-title-badge" title="${esc(b.cat)}">🎖️ ${esc(b.title)}</span>`)
+            .join('');
+          canvasEl.appendChild(badgesWrap);
+        }
+      }
       return;
     }
 
