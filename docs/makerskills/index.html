@@ -105,81 +105,87 @@
     </div>
   </footer>
 
-  <!-- FORSTØRRET UDFORDRINGS-MODAL -->
+  <!-- FORSTØRRET UDFORDRINGS-MODAL (Centreret 3-kolonne layout) -->
   <div class="enlarged-hex-modal" id="enlargedHexModal" role="dialog" aria-modal="true" aria-labelledby="enlargedTitle">
     <div class="enlarged-popup-layout" id="enlargedPopupLayout">
+      <!-- VENSTRE KOLONNE: Brug for hjælp + forbindelser -->
+      <aside class="enlarged-side-col enlarged-left-col" aria-label="Hjælp og forbindelser">
+        <div class="helpers-box" id="helpersBox" style="display:none;">
+          <strong data-i18n="helpers_heading">🤝 Brug for hjælp? Opnået af disse på dit hold:</strong>
+          <div class="helpers-chips" id="helpersChips"></div>
+        </div>
+        <div class="enlarged-connections-box" id="enlargedConnectionsBox"></div>
+      </aside>
+
+      <!-- MIDTERKOLONNE (ALTID CENTRERET PÅ SKÆRMEN) -->
       <div class="enlarged-popup-wrapper">
+        <!-- 7. Titel rykket op over de 5 cirkel-funktioner -->
         <div class="enlarged-outer-header">
           <span id="enlargedMeta">Gren • Trin 1</span>
           <button type="button" id="enlargedAdminEditBtn" class="btn btn-sm btn-warning" style="display:none;">✏️ Rediger</button>
           <button type="button" id="enlargedOwnerDeleteBtn" class="btn btn-sm btn-danger" style="display:none;">🗑️ Slet egen</button>
         </div>
 
-        <div class="enlarged-circle-svg-wrap" id="enlargedHexWrap">
-          <svg class="circle-svg enlarged-circle-svg" viewBox="0 0 100 100" aria-hidden="true">
-            <circle class="circle-outer-ring" cx="50" cy="50" r="46" />
-            <circle class="circle-inner-ring" cx="50" cy="50" r="40" />
-          </svg>
-          <svg class="hex-svg enlarged-hex-svg" viewBox="0 0 100 86.6" aria-hidden="true">
-            <polygon class="hex-outer-frame" points="25,2 75,2 98,43.3 75,84.6 25,84.6 2,43.3" />
-            <polygon class="hex-inner-frame" points="28,9 72,9 90,43.3 72,77.6 28,77.6 10,43.3" />
-          </svg>
+        <!-- 6. De 5 funktioner i hver deres cirkel, centreret ovenover udfordringen -->
+        <div class="skill-tabs skill-circle-tabs" role="tablist">
+          <button type="button" role="tab" class="skill-tab-btn active" id="tabBtnDesc" data-tab="desc" aria-selected="true" title="Mål">
+            <i data-lucide="target" aria-hidden="true"></i>
+            <span data-i18n="tab_desc">Mål</span>
+          </button>
+          <button type="button" role="tab" class="skill-tab-btn" id="tabBtnGuide" data-tab="guide" aria-selected="false" title="Vejledning">
+            <i data-lucide="book-open" aria-hidden="true"></i>
+            <span data-i18n="tab_guide">Vejledning</span>
+          </button>
+          <button type="button" role="tab" class="skill-tab-btn" id="tabBtnInfo" data-tab="info" aria-selected="false" title="Info">
+            <i data-lucide="info" aria-hidden="true"></i>
+            <span data-i18n="tab_info">Info</span>
+          </button>
+          <button type="button" role="tab" class="skill-tab-btn" id="tabBtnProof" data-tab="proof" aria-selected="false" title="Foto">
+            <i data-lucide="camera" aria-hidden="true"></i>
+            <span data-i18n="tab_proof">Foto</span>
+          </button>
+          <button type="button" role="tab" class="skill-tab-btn" id="tabBtnFeedback" data-tab="feedback" aria-selected="false" title="Feedback">
+            <i data-lucide="message-square" aria-hidden="true"></i>
+            <span data-i18n="tab_feedback">Feedback</span>
+          </button>
+        </div>
 
-          <div class="enlarged-circle-inner-content">
-            <div class="enlarged-icon-wrap" id="enlargedIconWrap" aria-hidden="true">
-              <i data-lucide="box" id="enlargedIcon" style="width:22px; height:22px;"></i>
-            </div>
-            <h2 class="enlarged-title" id="enlargedTitle">Udfordring</h2>
+        <!-- Skjult fil-input aktiveret direkte af kameraikonet (Foto) -->
+        <input type="file" id="proofFileInput" accept="image/*" class="sr-only">
 
-            <div class="skill-tabs" role="tablist">
-              <button type="button" role="tab" class="skill-tab-btn active" id="tabBtnDesc" data-tab="desc" aria-selected="true" data-i18n="tab_desc">Mål</button>
-              <button type="button" role="tab" class="skill-tab-btn" id="tabBtnGuide" data-tab="guide" aria-selected="false" data-i18n="tab_guide">Vejledning</button>
-              <button type="button" role="tab" class="skill-tab-btn" id="tabBtnInfo" data-tab="info" aria-selected="false" data-i18n="tab_info">Info</button>
-              <button type="button" role="tab" class="skill-tab-btn" id="tabBtnProof" data-tab="proof" aria-selected="false">📷 <span data-i18n="tab_proof">Foto</span></button>
-              <button type="button" role="tab" class="skill-tab-btn" id="tabBtnFeedback" data-tab="feedback" aria-selected="false">💬 <span data-i18n="tab_feedback">Feedback</span></button>
-            </div>
+        <!-- Selve udfordringen (Cirkel eller 6-kant) + Luk-ikon (cirkel med kryds) i øverste højre hjørne -->
+        <div class="enlarged-stage-wrap">
+          <button type="button" class="enlarged-close-icon-btn" id="btnCloseEnlarged" aria-label="Luk" title="Luk">
+            <i data-lucide="x-circle" aria-hidden="true"></i>
+          </button>
 
-            <div class="enlarged-tab-panel" id="enlargedTabContent" role="tabpanel"></div>
+          <div class="enlarged-circle-svg-wrap" id="enlargedHexWrap">
+            <svg class="circle-svg enlarged-circle-svg" viewBox="0 0 100 100" aria-hidden="true">
+              <circle class="circle-outer-ring" cx="50" cy="50" r="46" />
+              <circle class="circle-inner-ring" cx="50" cy="50" r="40" />
+            </svg>
+            <svg class="hex-svg enlarged-hex-svg" viewBox="0 0 100 86.6" aria-hidden="true">
+              <polygon class="hex-outer-frame" points="25,2 75,2 98,43.3 75,84.6 25,84.6 2,43.3" />
+              <polygon class="hex-inner-frame" points="28,9 72,9 90,43.3 72,77.6 28,77.6 10,43.3" />
+            </svg>
 
-            <div class="enlarged-reward" id="enlargedReward" style="display:none;">
-              <span aria-hidden="true">🎖️</span> <span id="enlargedRewardText"></span>
+            <div class="enlarged-circle-inner-content">
+              <div class="enlarged-icon-wrap" id="enlargedIconWrap" aria-hidden="true">
+                <i data-lucide="box" id="enlargedIcon" style="width:20px; height:20px;"></i>
+              </div>
+              <h2 class="enlarged-title" id="enlargedTitle">Udfordring</h2>
+
+              <div class="enlarged-tab-panel" id="enlargedTabContent" role="tabpanel"></div>
+
+              <div class="enlarged-reward" id="enlargedReward" style="display:none;">
+                <span aria-hidden="true">🎖️</span> <span id="enlargedRewardText"></span>
+              </div>
             </div>
           </div>
         </div>
 
+        <!-- 2 & 5. Under udfordringen: kun "Kan næsten" & "Kan" + Giv-det-videre liste (top 3 synlige, scrollbar) -->
         <div class="enlarged-actions" id="enlargedActionsWrap">
-          <div class="enlarged-connections-box" id="enlargedConnectionsBox"></div>
-
-          <!-- Hold-hjælpere (hvem på holdet har opnået udfordringen) -->
-          <div class="helpers-box" id="helpersBox" style="display:none;">
-            <strong data-i18n="helpers_heading">🤝 Brug for hjælp? Opnået af disse på dit hold:</strong>
-            <div class="helpers-chips" id="helpersChips"></div>
-          </div>
-
-          <!-- Pay-it-forward (2-sekunders mentor-valg) -->
-          <div class="mentor-box" id="mentorBox" style="display:none;">
-            <label for="mentorSelect" data-i18n="mentor_prompt">🤝 Lærte du dette med hjælp fra en anden? (Valgfri)</label>
-            <div style="display:flex; gap:8px;">
-              <select id="mentorSelect"></select>
-              <button type="button" class="btn btn-sm" id="btnSaveMentor" data-i18n="save">Gem</button>
-            </div>
-            <div id="mentorStatusMsg" style="font-size:0.78rem; color:var(--active-achieved);"></div>
-          </div>
-
-          <div class="proof-upload-box" id="proofUploadBox">
-            <div id="proofPreviewContainer" style="display:none; width:100%; text-align:center;">
-              <img id="proofPreviewImg" class="proof-preview-img" src="" alt="Uploadet dokumentationsbillede">
-              <div style="margin-top:6px; display:flex; justify-content:center; gap:8px;">
-                <button type="button" class="btn btn-sm btn-danger" id="btnRemoveProof">🗑️ <span data-i18n="remove_photo">Fjern billede</span></button>
-              </div>
-            </div>
-            <label id="proofUploadLabel" for="proofFileInput" class="btn btn-sm btn-secondary" style="cursor:pointer;">
-              <i data-lucide="camera" aria-hidden="true" style="width:16px; height:16px;"></i>
-              <span id="proofUploadText" data-i18n="upload_proof">Upload dokumentationsbillede</span>
-              <input type="file" id="proofFileInput" accept="image/*" class="sr-only">
-            </label>
-          </div>
-
           <div class="require-proof-notice" id="requireProofNotice" data-i18n="require_proof_notice">
             📷 Denne udfordring kræver et dokumentationsbillede, før du kan markere den som opnået.
           </div>
@@ -205,23 +211,31 @@
             <button type="button" class="btn btn-danger" id="btnTeacherClear" aria-label="Fjern status">🗑️</button>
           </div>
 
-          <button type="button" class="btn btn-secondary" id="btnCloseEnlarged" style="width:100%;" data-i18n="btn_close">Luk</button>
+          <!-- Giv-det-videre liste (top 3 synlige efter flest point, kan rulles) -->
+          <div class="mentor-box" id="mentorBox" style="display:none;">
+            <strong data-i18n="mentor_list_title">🤝 Giv det videre (+2 bonuspoint)</strong>
+            <div class="mentor-list-scroll" id="mentorListScroll"></div>
+            <div id="mentorStatusMsg" style="font-size:0.78rem; color:var(--active-achieved);"></div>
+          </div>
         </div>
       </div>
 
-      <aside class="next-skill-panel" id="nextSkillPanel" style="display:none;" aria-label="Foreslået næste udfordring">
-        <div class="next-skill-label" id="nextSkillHeaderLabel" data-i18n="next_relevant_skill">Næste relevante udfordring</div>
-        <button type="button" class="next-skill-circle" id="nextSkillCircle">
-          <svg class="circle-svg" viewBox="0 0 100 100" aria-hidden="true">
-            <circle class="circle-outer-ring" cx="50" cy="50" r="46" />
-            <circle class="circle-inner-ring" cx="50" cy="50" r="40" />
-          </svg>
-          <div class="circle-content">
-            <i data-lucide="arrow-right-circle" id="nextSkillIcon" class="circle-icon" aria-hidden="true"></i>
-            <div class="circle-text" id="nextSkillShortTitle"></div>
-            <div class="circle-level" id="nextSkillMetaLvl"></div>
-          </div>
-        </button>
+      <!-- HØJRE KOLONNE: Næste relevante udfordring -->
+      <aside class="enlarged-side-col enlarged-right-col" aria-label="Foreslået næste udfordring">
+        <div class="next-skill-panel" id="nextSkillPanel" style="display:none;">
+          <div class="next-skill-label" id="nextSkillHeaderLabel" data-i18n="next_relevant_skill">Næste relevante udfordring</div>
+          <button type="button" class="next-skill-circle" id="nextSkillCircle">
+            <svg class="circle-svg" viewBox="0 0 100 100" aria-hidden="true">
+              <circle class="circle-outer-ring" cx="50" cy="50" r="46" />
+              <circle class="circle-inner-ring" cx="50" cy="50" r="40" />
+            </svg>
+            <div class="circle-content">
+              <i data-lucide="arrow-right-circle" id="nextSkillIcon" class="circle-icon" aria-hidden="true"></i>
+              <div class="circle-text" id="nextSkillShortTitle"></div>
+              <div class="circle-level" id="nextSkillMetaLvl"></div>
+            </div>
+          </button>
+        </div>
       </aside>
     </div>
   </div>

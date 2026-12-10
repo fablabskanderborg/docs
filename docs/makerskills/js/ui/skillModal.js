@@ -4,8 +4,8 @@ import { t } from '../i18n.js';
 import {
   compressImageToBlob,
   esc,
-  refreshIcons,
-  spawnFloatingEmojis
+  fireSideConfetti,
+  refreshIcons
 } from '../utils.js';
 import {
   deleteProofImage,
@@ -33,12 +33,37 @@ import {
   isSkillPending
 } from '../engine/progression.js';
 
+
+function parseProofPaths(raw) {
+  if (!raw) return [];
+  if (Array.isArray(raw)) return raw.filter(Boolean);
+  const str = String(raw).trim();
+  if (!str) return [];
+  if (str.startsWith('[')) {
+    try {
+      const arr = JSON.parse(str);
+      if (Array.isArray(arr)) return arr.filter(Boolean);
+    } catch {
+      return [str];
+    }
+  }
+  return [str];
+}
+
+function serializeProofPaths(paths) {
+  const clean = (paths || []).filter(Boolean);
+  if (clean.length === 0) return '';
+  if (clean.length === 1) return clean[0];
+  return JSON.stringify(clean);
+}
+
 let callbacks = {};
 let feedbackDraft = {};
 
-function fireFeedbackConfetti() {
-  if (typeof window.confetti === 'function' && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    window.confetti({ particleCount: 95, spread: 70, origin: { y: 0.65 } });
+function updateFooterBonusDisplayNow() {
+  const el = document.getElementById('footerMentorPoints');
+  if (el) {
+    el.textContent = `💬 ${state.feedbackPointsEarned} + 🤝 ${state.mentorPointsOnly} = ${state.mentorPointsEarned} pt`;
   }
 }
 
@@ -50,7 +75,7 @@ function createEmptyFeedbackDraft(existing = null) {
   };
 }
 
-function buildFiveDotScale(labelText, fieldKey, draftObj) {
+function buildFiveDotScale(labelText, fieldKey, draftObj, onChange = null) {
   const wrap = document.createElement('div');
   const lbl = document.createElement('strong');
   lbl.textContent = labelText;
@@ -89,6 +114,7 @@ function buildFiveDotScale(labelText, fieldKey, draftObj) {
     btn.addEventListener('click', () => {
       draftObj[fieldKey] = draftObj[fieldKey] === i ? null : i;
       syncVisuals();
+      if (typeof onChange === 'function') onChange();
     });
     buttons.push(btn);
     dotRow.appendChild(btn);
@@ -100,7 +126,7 @@ function buildFiveDotScale(labelText, fieldKey, draftObj) {
   return wrap;
 }
 
-function buildPillRow(labelText, fieldKey, options, draftObj) {
+function buildPillRow(labelText, fieldKey, options, draftObj, onChange = null) {
   const wrap = document.createElement('div');
   const lbl = document.createElement('strong');
   lbl.textContent = labelText;
@@ -119,6 +145,7 @@ function buildPillRow(labelText, fieldKey, options, draftObj) {
       draftObj[fieldKey] = draftObj[fieldKey] === val ? null : val;
       row.querySelectorAll('.fb-pill-btn').forEach((x) => x.setAttribute('aria-pressed', 'false'));
       if (draftObj[fieldKey] === val) b.setAttribute('aria-pressed', 'true');
+      if (typeof onChange === 'function') onChange();
     });
     row.appendChild(b);
   });
@@ -136,7 +163,20 @@ export function initSkillModal(cbs) {
   document.getElementById('btnCloseEnlarged').addEventListener('click', closeEnlargedHexModal);
 
   document.querySelectorAll('.skill-tab-btn').forEach((btn) => {
-    btn.addEventListener('click', () => switchSkillTab(btn.dataset.tab));
+    btn.addEventListener('click', () => {
+      const tab = btn.dataset.tab;
+      if (tab === 'proof' && state.activeSkill && !state.activeSkillReadOnly) {
+        const prog = state.activeSkillProgressMap || state.userProgress;
+        const locked = isSkillLockedByTeacherValidation(state.activeSkill, isSkillAchieved(prog, state.activeSkill.id));
+        const existingPhotos = parseProofPaths((state.activeSkillProofMap || state.userProofPaths)[state.activeSkill.id]);
+        if (!locked && existingPhotos.length === 0) {
+          switchSkillTab('proof');
+          document.getElementById('proofFileInput')?.click();
+          return;
+        }
+      }
+      switchSkillTab(tab);
+    });
   });
 
   document.getElementById('btnStateInProgress').addEventListener('click', (e) => setSkillState('in_progress', e));
@@ -146,11 +186,7 @@ export function initSkillModal(cbs) {
   document.getElementById('btnTeacherReject').addEventListener('click', () => teacherVerifySkill('in_progress'));
   document.getElementById('btnTeacherClear').addEventListener('click', () => teacherVerifySkill(null));
 
-  document.getElementById('proofFileInput').addEventListener('change', handleProofImageSelect);
-  document.getElementById('btnRemoveProof').addEventListener('click', removeSkillProofImage);
-  document.getElementById('proofPreviewImg').addEventListener('click', (e) => {
-    if (e.target.src) window.open(e.target.src, '_blank', 'noopener');
-  });
+  document.getElementById('proofFileInput')?.addEventListener('change', handleProofImageSelect);
 
   document.getElementById('nextSkillCircle').addEventListener('click', (e) => {
     if (state.activeNextSkill) {
@@ -173,7 +209,6 @@ export function initSkillModal(cbs) {
   });
 
   document.getElementById('enlargedOwnerDeleteBtn').addEventListener('click', handleDeleteOwnCustomSkill);
-  document.getElementById('btnSaveMentor').addEventListener('click', handleSaveMentor);
 }
 
 export function closeEnlargedHexModal() {
@@ -213,7 +248,6 @@ export async function openSkillEnlargedModal(
 
   renderConnectionsBox(skill, isReadOnly, prog, proofs);
   await switchSkillTab(initialTab);
-  await updateProofUIInModal(skill.id, isReadOnly || locked, proofs);
 
   const rewardWrap = document.getElementById('enlargedReward');
   if (skill.catTitle && skill.catTitle !== '#' && skill.catTitle !== '-') {
@@ -249,7 +283,7 @@ export async function openSkillEnlargedModal(
     btnAchievedText.textContent = t('state_achieved');
   }
 
-  const hasProofPhoto = !!(proofs && proofs[skill.id]);
+  const hasProofPhoto = parseProofPaths(proofs && proofs[skill.id]).length > 0;
   const missingRequiredProof = !isReadOnly && !!skill.requireProof && !hasProofPhoto && !achieved && !pending && !roles.isStaff();
   const reqProofNotice = document.getElementById('requireProofNotice');
   if (reqProofNotice) {
@@ -390,19 +424,62 @@ async function switchSkillTab(tabName) {
       : `<span style="color:var(--text-muted); font-style:italic;">${esc(t('info_coming'))}</span>`;
   } else if (tabName === 'proof') {
     const proofMap = state.activeSkillProofMap || state.userProofPaths;
-    const rawPath = proofMap[skill.id];
-    if (!rawPath) {
-      panel.innerHTML = `<span style="color:var(--text-muted); font-style:italic;">${esc(t('proof_empty'))}</span>`;
+    const paths = parseProofPaths(proofMap[skill.id]);
+    const prog = state.activeSkillProgressMap || state.userProgress;
+    const locked = !state.activeSkillReadOnly && isSkillLockedByTeacherValidation(skill, isSkillAchieved(prog, skill.id));
+    const canEdit = !state.activeSkillReadOnly && !locked;
+
+    if (paths.length === 0) {
+      panel.innerHTML = `<p style="color:var(--text-muted); font-style:italic; margin:4px 0 8px 0;">${esc(t('proof_empty'))}</p>`;
+      if (canEdit) {
+        const upBtn = document.createElement('button');
+        upBtn.type = 'button';
+        upBtn.className = 'btn btn-sm btn-secondary';
+        upBtn.textContent = `📷 ${t('upload_proof')}`;
+        upBtn.addEventListener('click', () => document.getElementById('proofFileInput')?.click());
+        panel.appendChild(upBtn);
+      }
       return;
     }
+
     panel.textContent = '...';
-    const url = await resolveProofDisplayUrl(rawPath);
-    if (!url) {
-      panel.innerHTML = `<span style="color:var(--text-muted); font-style:italic;">${esc(t('proof_empty'))}</span>`;
-      return;
+    const urls = await Promise.all(paths.map((p) => resolveProofDisplayUrl(p)));
+    panel.innerHTML = '';
+
+    const gallery = document.createElement('div');
+    gallery.className = 'enlarged-proof-gallery';
+
+    urls.forEach((url, idx) => {
+      if (!url) return;
+      const item = document.createElement('div');
+      item.className = 'enlarged-proof-item';
+      const img = document.createElement('img');
+      img.src = url;
+      img.alt = `Dokumentation ${idx + 1}`;
+      img.addEventListener('click', () => window.open(url, '_blank', 'noopener'));
+      item.appendChild(img);
+
+      if (canEdit) {
+        const rmBtn = document.createElement('button');
+        rmBtn.type = 'button';
+        rmBtn.className = 'btn btn-sm btn-danger';
+        rmBtn.textContent = `🗑️ ${t('remove_photo')}`;
+        rmBtn.addEventListener('click', () => removeSkillProofImageAt(idx));
+        item.appendChild(rmBtn);
+      }
+      gallery.appendChild(item);
+    });
+
+    if (canEdit) {
+      const addBtn = document.createElement('button');
+      addBtn.type = 'button';
+      addBtn.className = 'btn btn-sm btn-secondary';
+      addBtn.textContent = t('upload_more_photo');
+      addBtn.addEventListener('click', () => document.getElementById('proofFileInput')?.click());
+      gallery.appendChild(addBtn);
     }
-    panel.innerHTML = `<img src="${esc(url)}" alt="Dokumentation" style="max-height:110px; cursor:pointer;">`;
-    panel.querySelector('img')?.addEventListener('click', () => window.open(url, '_blank', 'noopener'));
+
+    panel.appendChild(gallery);
   } else if (tabName === 'feedback') {
     await renderFeedbackTab(panel, skill);
   }
@@ -413,6 +490,29 @@ function buildFeedbackFormElement(skill, existing, onDone) {
   const form = document.createElement('form');
   form.className = 'feedback-form';
 
+  const skillBanner = document.createElement('div');
+  skillBanner.style.cssText = 'background:var(--inner-bg); border:1px solid var(--inactive-border); border-radius:6px; padding:7px 10px; font-size:0.82rem;';
+  skillBanner.innerHTML = `<span style="color:var(--text-muted);">${esc(t('fb_for_skill'))}</span> <strong style="color:var(--accent-primary);">${esc(skill.shortDesc)}</strong> <span style="color:var(--text-muted);">(${esc(skill.cat)} • ${esc(t('level'))} ${skill.level})</span>`;
+  form.appendChild(skillBanner);
+
+  const statusMsg = document.createElement('div');
+  statusMsg.style.cssText = 'font-weight:700; color:var(--active-achieved); font-size:0.82rem;';
+
+  const reqHint = document.createElement('div');
+  reqHint.style.cssText = 'font-size:0.76rem; color:var(--text-muted);';
+  reqHint.textContent = t('fb_required_hint');
+
+  const submitBtn = document.createElement('button');
+  submitBtn.type = 'submit';
+  submitBtn.className = 'btn btn-sm';
+  submitBtn.textContent = t('fb_submit');
+
+  const syncSubmitState = () => {
+    const valid = !!draft.scope_fit && Number(draft.guide_rating) >= 1 && Number(draft.guide_rating) <= 5;
+    submitBtn.disabled = !valid;
+    reqHint.style.display = valid ? 'none' : 'block';
+  };
+
   form.appendChild(
     buildPillRow(
       t('fb_difficulty_simple_label'),
@@ -422,11 +522,12 @@ function buildFeedbackFormElement(skill, existing, onDone) {
         ['just_right', t('fb_diff_ok')],
         ['too_big', t('fb_diff_hard')]
       ],
-      draft
+      draft,
+      syncSubmitState
     )
   );
 
-  form.appendChild(buildFiveDotScale(t('fb_guide_rating_label'), 'guide_rating', draft));
+  form.appendChild(buildFiveDotScale(t('fb_guide_rating_label'), 'guide_rating', draft, syncSubmitState));
 
   const commentWrap = document.createElement('div');
   const commentLbl = document.createElement('strong');
@@ -440,18 +541,17 @@ function buildFeedbackFormElement(skill, existing, onDone) {
   commentWrap.append(commentLbl, commentInput);
   form.appendChild(commentWrap);
 
-  const statusMsg = document.createElement('div');
-  statusMsg.style.cssText = 'font-weight:700; color:var(--active-achieved);';
-
-  const submitBtn = document.createElement('button');
-  submitBtn.type = 'submit';
-  submitBtn.className = 'btn btn-sm';
-  submitBtn.textContent = t('fb_submit');
-
-  form.append(submitBtn, statusMsg);
+  form.append(reqHint, submitBtn, statusMsg);
+  syncSubmitState();
 
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
+    if (!draft.scope_fit || !(Number(draft.guide_rating) >= 1 && Number(draft.guide_rating) <= 5)) {
+      statusMsg.style.color = 'var(--in-progress-color)';
+      statusMsg.textContent = t('fb_required_hint');
+      return;
+    }
+
     submitBtn.disabled = true;
     try {
       await saveSkillFeedback({
@@ -460,21 +560,24 @@ function buildFeedbackFormElement(skill, existing, onDone) {
         lang: skill.lang || state.lang,
         skill_version: skill.version || 1,
         scope_fit: draft.scope_fit,
-        guide_rating: draft.guide_rating ? Number(draft.guide_rating) : null,
+        guide_rating: Number(draft.guide_rating),
         comment: (draft.comment || '').trim(),
         updated_at: new Date().toISOString()
       });
-      fireFeedbackConfetti();
+      fireSideConfetti();
       const bonus = await fetchMyBonusBreakdown(state.user.id);
       state.feedbackPointsEarned = bonus.feedbackPts;
       state.mentorPointsOnly = bonus.mentorPts;
       state.mentorPointsEarned = bonus.total;
-      callbacks.onStateChanged();
+      updateFooterBonusDisplayNow();
+      await callbacks.onStateChanged();
+      statusMsg.style.color = 'var(--active-achieved)';
       if (typeof onDone === 'function') onDone(statusMsg);
     } catch (err) {
+      statusMsg.style.color = 'var(--exception-red)';
       statusMsg.textContent = `Fejl: ${err.message}`;
     } finally {
-      submitBtn.disabled = false;
+      syncSubmitState();
     }
   });
 
@@ -564,154 +667,153 @@ async function updateHelpersAndMentorBox(skill, isReadOnly, showMentorBox) {
   const helpersBox = document.getElementById('helpersBox');
   const helpersChips = document.getElementById('helpersChips');
   const box = document.getElementById('mentorBox');
-  const select = document.getElementById('mentorSelect');
+  const listEl = document.getElementById('mentorListScroll');
   const msg = document.getElementById('mentorStatusMsg');
-  msg.textContent = '';
+  if (msg) msg.textContent = '';
 
-  if (isReadOnly || !state.user || !supabaseClient || state.enrolledClasses.length === 0) {
+  if (isReadOnly || !state.user || !supabaseClient) {
     if (helpersBox) helpersBox.style.display = 'none';
-    box.style.display = 'none';
+    if (box) box.style.display = 'none';
     return;
   }
 
   const activeClass = state.enrolledClasses.find((c) => c.id === state.selectedViewFilter);
-  const [mentors, existingMentorId] = await Promise.all([
-    fetchEligibleMentors(skill.id, activeClass?.id || null),
-    showMentorBox ? fetchExistingMentorForSkill(state.user.id, skill.id) : Promise.resolve('')
+  const targetClassId = activeClass?.id || (state.enrolledClasses.length === 1 ? state.enrolledClasses[0].id : null);
+
+  const [mentorsRaw, existingMentorId] = await Promise.all([
+    fetchEligibleMentors(skill.id, targetClassId),
+    fetchExistingMentorForSkill(state.user.id, skill.id)
   ]);
 
+  const mentors = [...mentorsRaw].sort(
+    (a, b) => (Number(b.mentor_points) || 0) - (Number(a.mentor_points) || 0) || (a.full_name || '').localeCompare(b.full_name || '', 'da')
+  );
+
   if (helpersBox && helpersChips) {
-    helpersBox.style.display = 'flex';
-    if (mentors.length === 0) {
-      helpersChips.innerHTML = `<span style="color:var(--text-muted); font-style:italic;">${esc(t('helpers_none'))}</span>`;
+    if (state.enrolledClasses.length > 0 || mentors.length > 0) {
+      helpersBox.style.display = 'flex';
+      if (mentors.length === 0) {
+        helpersChips.innerHTML = `<span style="color:var(--text-muted); font-style:italic;">${esc(t('helpers_none'))}</span>`;
+      } else {
+        helpersChips.innerHTML = mentors
+          .map((m) => `<span class="helper-chip">✓ ${esc(m.full_name)}</span>`)
+          .join('');
+      }
     } else {
-      helpersChips.innerHTML = mentors
-        .map((m) => `<span class="helper-chip">✓ ${esc(m.full_name)}</span>`)
-        .join('');
+      helpersBox.style.display = 'none';
     }
   }
 
-  if (!showMentorBox) {
+  if (!box || !listEl) return;
+  if (mentors.length === 0 && !showMentorBox) {
     box.style.display = 'none';
     return;
   }
 
   box.style.display = 'flex';
-  select.innerHTML = '';
-  const noneOpt = document.createElement('option');
-  noneOpt.value = '';
-  noneOpt.textContent = mentors.length === 0 ? t('mentor_no_candidates') : t('mentor_none');
-  select.appendChild(noneOpt);
+  listEl.innerHTML = '';
 
+  if (mentors.length === 0) {
+    listEl.innerHTML = `<span style="font-size:0.8rem; color:var(--text-muted); font-style:italic;">${esc(t('mentor_no_candidates'))}</span>`;
+    return;
+  }
+
+  let currentMentor = existingMentorId;
   mentors.forEach((m) => {
-    const opt = document.createElement('option');
-    opt.value = m.user_id;
-    opt.textContent = m.full_name;
-    if (m.user_id === existingMentorId) opt.selected = true;
-    select.appendChild(opt);
+    const itemBtn = document.createElement('button');
+    itemBtn.type = 'button';
+    itemBtn.className = `mentor-list-item ${m.user_id === currentMentor ? 'selected' : ''}`;
+    const pts = Number(m.mentor_points) || 0;
+    itemBtn.innerHTML = `
+      <span>${m.user_id === currentMentor ? '✓ ' : ''}${esc(m.full_name)}</span>
+      <span class="mentor-pts-pill">🤝 ${pts} pt</span>
+    `;
+    itemBtn.addEventListener('click', async () => {
+      const nextMentorId = currentMentor === m.user_id ? '' : m.user_id;
+      try {
+        await saveSkillMentorship(state.user.id, skill.id, nextMentorId, targetClassId);
+        currentMentor = nextMentorId;
+        if (msg) {
+          msg.style.color = 'var(--active-achieved)';
+          msg.textContent = nextMentorId ? t('mentor_saved') : 'Valg fjernet.';
+        }
+        const bonus = await fetchMyBonusBreakdown(state.user.id);
+        state.feedbackPointsEarned = bonus.feedbackPts;
+        state.mentorPointsOnly = bonus.mentorPts;
+        state.mentorPointsEarned = bonus.total;
+        updateFooterBonusDisplayNow();
+        await updateHelpersAndMentorBox(skill, isReadOnly, showMentorBox);
+        await callbacks.onStateChanged();
+      } catch (err) {
+        if (msg) {
+          msg.style.color = 'var(--exception-red)';
+          msg.textContent = `Fejl: ${err.message}`;
+        }
+      }
+    });
+    listEl.appendChild(itemBtn);
   });
-}
-
-async function handleSaveMentor() {
-  if (!state.activeSkill || !state.user) return;
-  const mentorId = document.getElementById('mentorSelect').value;
-  const activeClass = state.enrolledClasses.find((c) => c.id === state.selectedViewFilter);
-  const msg = document.getElementById('mentorStatusMsg');
-
-  try {
-    await saveSkillMentorship(state.user.id, state.activeSkill.id, mentorId, activeClass?.id || null);
-    msg.textContent = mentorId ? t('mentor_saved') : '';
-    const bonus = await fetchMyBonusBreakdown(state.user.id);
-    state.feedbackPointsEarned = bonus.feedbackPts;
-    state.mentorPointsOnly = bonus.mentorPts;
-    state.mentorPointsEarned = bonus.total;
-    callbacks.onStateChanged();
-  } catch (err) {
-    msg.textContent = `Fejl: ${err.message}`;
-  }
-}
-
-async function updateProofUIInModal(skillId, isReadOnly, proofMap) {
-  const rawPath = proofMap ? proofMap[skillId] : null;
-  const previewContainer = document.getElementById('proofPreviewContainer');
-  const previewImg = document.getElementById('proofPreviewImg');
-  const uploadLabel = document.getElementById('proofUploadLabel');
-  const removeBtn = document.getElementById('btnRemoveProof');
-  const uploadBox = document.getElementById('proofUploadBox');
-
-  if (rawPath) {
-    const url = await resolveProofDisplayUrl(rawPath);
-    if (url) {
-      previewImg.src = url;
-      previewContainer.style.display = 'block';
-      removeBtn.style.display = isReadOnly ? 'none' : 'inline-flex';
-    } else {
-      previewContainer.style.display = 'none';
-    }
-  } else {
-    previewContainer.style.display = 'none';
-  }
-
-  uploadLabel.style.display = isReadOnly ? 'none' : 'inline-flex';
-  uploadBox.style.display = isReadOnly && !rawPath ? 'none' : 'flex';
 }
 
 async function handleProofImageSelect(event) {
   const file = event.target.files?.[0];
   if (!file || !state.activeSkill) return;
 
-  const txtEl = document.getElementById('proofUploadText');
-  txtEl.textContent = t('uploading_proof');
+  const panel = document.getElementById('enlargedTabContent');
+  if (state.activeSkillTab === 'proof' && panel) panel.textContent = t('uploading_proof');
 
   try {
     const skillId = state.activeSkill.id;
     const jpegBlob = await compressImageToBlob(file, 1000, 0.8);
+    const existing = parseProofPaths(state.userProofPaths[skillId]);
 
     if (state.user && supabaseClient) {
-      const storagePath = await uploadProofImage(state.user.id, skillId, jpegBlob);
-      state.userProofPaths[skillId] = storagePath;
+      const suffix = existing.length > 0 ? String(Date.now()) : '';
+      const storagePath = await uploadProofImage(state.user.id, skillId, jpegBlob, suffix);
+      const serialized = serializeProofPaths([...existing, storagePath]);
+      state.userProofPaths[skillId] = serialized;
       if (!state.userProgress[skillId]) state.userProgress[skillId] = 'in_progress';
-      await saveUserSkillState(state.user.id, skillId, state.userProgress[skillId], storagePath);
+      await saveUserSkillState(state.user.id, skillId, state.userProgress[skillId], serialized);
     } else {
       const dataUrl = await new Promise((res) => {
         const r = new FileReader();
         r.onload = () => res(r.result);
         r.readAsDataURL(jpegBlob);
       });
-      state.userProofPaths[skillId] = dataUrl;
+      const serialized = serializeProofPaths([...existing, dataUrl]);
+      state.userProofPaths[skillId] = serialized;
       if (!state.userProgress[skillId]) state.userProgress[skillId] = 'in_progress';
       localStorage.setItem('ms_local_progress', JSON.stringify(state.userProgress));
       localStorage.setItem('ms_local_proofs', JSON.stringify(state.userProofPaths));
     }
 
-    await updateProofUIInModal(skillId, false, state.userProofPaths);
-    if (state.activeSkillTab === 'proof') switchSkillTab('proof');
-    await openSkillEnlargedModal(state.activeSkill, null, false, state.userProgress, state.userProofPaths, state.activeSkillTab);
+    await openSkillEnlargedModal(state.activeSkill, null, false, state.userProgress, state.userProofPaths, 'proof');
     callbacks.onStateChanged();
   } catch (err) {
     alert(`Kunne ikke uploade billede: ${err.message}`);
   } finally {
-    txtEl.textContent = t('upload_proof');
     event.target.value = '';
   }
 }
 
-async function removeSkillProofImage() {
+async function removeSkillProofImageAt(index) {
   if (!state.activeSkill || state.activeSkillReadOnly) return;
   const skillId = state.activeSkill.id;
-  const oldPath = state.userProofPaths[skillId];
-  delete state.userProofPaths[skillId];
+  const paths = parseProofPaths(state.userProofPaths[skillId]);
+  const [removed] = paths.splice(index, 1);
+  const serialized = serializeProofPaths(paths);
+
+  if (serialized) state.userProofPaths[skillId] = serialized;
+  else delete state.userProofPaths[skillId];
 
   try {
     if (state.user && supabaseClient) {
-      await deleteProofImage(oldPath);
-      await saveUserSkillState(state.user.id, skillId, state.userProgress[skillId] || null, '');
+      if (removed) await deleteProofImage(removed);
+      await saveUserSkillState(state.user.id, skillId, state.userProgress[skillId] || null, serialized);
     } else {
       localStorage.setItem('ms_local_proofs', JSON.stringify(state.userProofPaths));
     }
-    await updateProofUIInModal(skillId, false, state.userProofPaths);
-    if (state.activeSkillTab === 'proof') switchSkillTab('proof');
-    await openSkillEnlargedModal(state.activeSkill, null, false, state.userProgress, state.userProofPaths, state.activeSkillTab);
+    await openSkillEnlargedModal(state.activeSkill, null, false, state.userProgress, state.userProofPaths, 'proof');
     callbacks.onStateChanged();
   } catch (err) {
     alert(`Kunne ikke fjerne billede: ${err.message}`);
@@ -722,7 +824,7 @@ async function handlePrimaryCompleteClick(event) {
   if (!state.activeSkill) return;
   const s = state.activeSkill;
   if (isSkillLockedByTeacherValidation(s, isSkillAchieved(state.userProgress, s.id))) return;
-  const hasPhoto = !!(state.userProofPaths && state.userProofPaths[s.id]);
+  const hasPhoto = parseProofPaths(state.userProofPaths && state.userProofPaths[s.id]).length > 0;
   if (s.requireProof && !hasPhoto && !roles.isStaff() && !isSkillAchieved(state.userProgress, s.id) && !isSkillPending(state.userProgress, s.id)) {
     alert(t('require_proof_notice'));
     return;
@@ -744,7 +846,7 @@ async function setSkillState(targetStatus, event) {
   if (newStatus) {
     state.userProgress[s.id] = newStatus;
     if (newStatus === 'achieved') {
-      spawnFloatingEmojis(event?.clientX || window.innerWidth / 2, event?.clientY || window.innerHeight / 2);
+      fireSideConfetti();
     }
   } else {
     delete state.userProgress[s.id];

@@ -208,5 +208,7 @@
   "branch_info_no_equipment": "No specific machine or software has been added for this branch at this location yet.",
   "branch_info_workshop_photos": "Workshop photos",
   "branch_click_hint": "Click for equipment & location",
-  "lbl_location": "Location:"
+  "lbl_location": "Location:",
+  "upload_more_photo": "📷 Upload another photo",
+  "mentor_list_title": "🤝 Pay it forward (+2 bonus points)"
 }

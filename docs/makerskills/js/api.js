@@ -211,9 +211,9 @@ export async function teacherSetStudentSkill(studentId, skillId, newStatus, veri
   if (error) throw error;
 }
 
-export async function uploadProofImage(userId, skillId, jpegBlob) {
+export async function uploadProofImage(userId, skillId, jpegBlob, suffix = '') {
   const safeId = skillId.replace(/[^a-zA-Z0-9_-]/g, '_');
-  const filePath = `${userId}/${safeId}.jpg`;
+  const filePath = suffix ? `${userId}/${safeId}_${suffix}.jpg` : `${userId}/${safeId}.jpg`;
   const { error } = await supabaseClient.storage
     .from(PROOF_BUCKET)
     .upload(filePath, jpegBlob, { contentType: 'image/jpeg', upsert: true });

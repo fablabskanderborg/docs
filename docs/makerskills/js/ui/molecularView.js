@@ -11,6 +11,154 @@ import {
   isSkillPending
 } from '../engine/progression.js';
 
+
+function getNodeRadius(n) {
+  return n.r || Math.max(n.rx || 50, n.ry || 50);
+}
+
+function resolveMolecularOverlap(nodes, bonds, iterations = 110) {
+  const minNodeGap = 20;
+
+  for (let iter = 0; iter < iterations; iter++) {
+    // 1. Skub overlappende cirkler væk fra hinanden
+    for (let i = 0; i < nodes.length; i++) {
+      for (let j = i + 1; j < nodes.length; j++) {
+        const a = nodes[i];
+        const b = nodes[j];
+        const ra = getNodeRadius(a);
+        const rb = getNodeRadius(b);
+        let dx = b.x - a.x;
+        let dy = b.y - a.y;
+        let dist = Math.hypot(dx, dy);
+        const minDist = ra + rb + minNodeGap;
+
+        if (dist < minDist) {
+          if (dist < 0.1) {
+            dx = i % 2 === 0 ? 1 : -1;
+            dy = -0.5;
+            dist = Math.hypot(dx, dy);
+          }
+          const overlap = minDist - dist;
+          const nx = dx / dist;
+          const ny = dy / dist;
+          const aFixed = a.type === 'trunk';
+          const bFixed = b.type === 'trunk';
+          if (!aFixed && !bFixed) {
+            a.x -= nx * overlap * 0.5;
+            a.y -= ny * overlap * 0.5;
+            b.x += nx * overlap * 0.5;
+            b.y += ny * overlap * 0.5;
+          } else if (!aFixed) {
+            a.x -= nx * overlap;
+            a.y -= ny * overlap;
+          } else if (!bFixed) {
+            b.x += nx * overlap;
+            b.y += ny * overlap;
+          }
+        }
+      }
+    }
+
+    // 2. Skub cirkler væk fra forbindelseslinjer, så streger ikke skærer igennem dem
+    for (const bond of bonds) {
+      const A = bond.source;
+      const B = bond.target;
+      const abx = B.x - A.x;
+      const aby = B.y - A.y;
+      const abLenSq = abx * abx + aby * aby;
+      if (abLenSq < 1) continue;
+
+      for (const C of nodes) {
+        if (C === A || C === B) continue;
+        const tProj = ((C.x - A.x) * abx + (C.y - A.y) * aby) / abLenSq;
+        if (tProj <= 0.06 || tProj >= 0.94) continue;
+
+        let dx = C.x - (A.x + tProj * abx);
+        let dy = C.y - (A.y + tProj * aby);
+        let dist = Math.hypot(dx, dy);
+        const minClear = getNodeRadius(C) + 18;
+
+        if (dist < minClear) {
+          if (dist < 0.1) {
+            dx = -aby;
+            dy = abx;
+            dist = Math.hypot(dx, dy) || 1;
+          }
+          const push = (minClear - dist) * 0.72;
+          const nx = dx / dist;
+          const ny = dy / dist;
+          if (C.type !== 'trunk') {
+            C.x += nx * push;
+            C.y += ny * push;
+          }
+          if (B.type !== 'trunk') {
+            B.x -= nx * push * 0.28;
+            B.y -= ny * push * 0.28;
+          }
+        }
+      }
+    }
+  }
+}
+
+function buildAvoidanceBondPath(A, B, nodes, offsetX, offsetY, laneIdx) {
+  const ax = A.x + offsetX;
+  const ay = A.y + offsetY;
+  const bx = B.x + offsetX;
+  const by = B.y + offsetY;
+  const dx = bx - ax;
+  const dy = by - ay;
+  const dist = Math.hypot(dx, dy) || 1;
+  const ux = dx / dist;
+  const uy = dy / dist;
+  const px = -uy;
+  const py = ux;
+
+  const rA = getNodeRadius(A);
+  const rB = getNodeRadius(B);
+  const p0 = { x: ax + ux * Math.min(rA, dist * 0.35), y: ay + uy * Math.min(rA, dist * 0.35) };
+  const p1 = { x: bx - ux * Math.min(rB, dist * 0.35), y: by - uy * Math.min(rB, dist * 0.35) };
+  const midX = (p0.x + p1.x) / 2;
+  const midY = (p0.y + p1.y) / 2;
+
+  const shift = (laneIdx % 3) * 14;
+  const bends = [0, 38 + shift, -(38 + shift), 82 + shift, -(82 + shift), 135 + shift, -(135 + shift), 195 + shift, -(195 + shift)];
+  let bestBend = 0;
+  let bestHits = Infinity;
+
+  for (const bend of bends) {
+    const ctrlX = midX + px * bend;
+    const ctrlY = midY + py * bend;
+    let hits = 0;
+    for (let s = 1; s < 18; s++) {
+      const t = s / 18;
+      const mt = 1 - t;
+      const qx = mt * mt * p0.x + 2 * mt * t * ctrlX + t * t * p1.x;
+      const qy = mt * mt * p0.y + 2 * mt * t * ctrlY + t * t * p1.y;
+      for (const n of nodes) {
+        if (n === A || n === B) continue;
+        const nr = getNodeRadius(n);
+        if (Math.hypot(qx - (n.x + offsetX), qy - (n.y + offsetY)) < nr + 10) {
+          hits++;
+          break;
+        }
+      }
+    }
+    if (hits < bestHits) {
+      bestHits = hits;
+      bestBend = bend;
+      if (hits === 0) break;
+    }
+  }
+
+  if (bestBend === 0) {
+    return `M ${Math.round(p0.x)} ${Math.round(p0.y)} L ${Math.round(p1.x)} ${Math.round(p1.y)}`;
+  }
+  const cx = Math.round(midX + px * bestBend);
+  const cy = Math.round(midY + py * bestBend);
+  return `M ${Math.round(p0.x)} ${Math.round(p0.y)} Q ${cx} ${cy} ${Math.round(p1.x)} ${Math.round(p1.y)}`;
+}
+
 let molecularRenderToken = 0;
 
 export async function renderMolecularIntoContainer(
@@ -236,6 +384,10 @@ export async function renderMolecularIntoContainer(
     }
   });
 
+  resolveMolecularOverlap(nodes, bonds, 110);
+
+  resolveMolecularOverlap(nodes, bonds, 110);
+
   let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
   nodes.forEach((n) => {
     const padX = (n.rx || n.r) + 60;
@@ -266,14 +418,11 @@ export async function renderMolecularIntoContainer(
   bondsSvg.setAttribute('aria-hidden', 'true');
   bondsSvg.setAttribute('viewBox', `0 0 ${canvasW} ${canvasH}`);
 
-  bonds.forEach((b) => {
-    const line = document.createElementNS(svgNS, 'line');
-    line.setAttribute('x1', Math.round(b.source.x + offsetX));
-    line.setAttribute('y1', Math.round(b.source.y + offsetY));
-    line.setAttribute('x2', Math.round(b.target.x + offsetX));
-    line.setAttribute('y2', Math.round(b.target.y + offsetY));
-    line.setAttribute('class', `mol-bond-line ${b.isAchieved ? 'achieved-bond' : b.isActive ? 'active-bond' : ''}`);
-    bondsSvg.appendChild(line);
+  bonds.forEach((b, idx) => {
+    const path = document.createElementNS(svgNS, 'path');
+    path.setAttribute('d', buildAvoidanceBondPath(b.source, b.target, nodes, offsetX, offsetY, idx));
+    path.setAttribute('class', `mol-bond-line ${b.isAchieved ? 'achieved-bond' : b.isActive ? 'active-bond' : ''}`);
+    bondsSvg.appendChild(path);
   });
   canvasEl.appendChild(bondsSvg);
 
@@ -652,14 +801,11 @@ export function renderClassMolecularIntoContainer(
   bondsSvg.setAttribute('aria-hidden', 'true');
   bondsSvg.setAttribute('viewBox', `0 0 ${canvasW} ${canvasH}`);
 
-  bonds.forEach((b) => {
-    const line = document.createElementNS(svgNS, 'line');
-    line.setAttribute('x1', Math.round(b.source.x + offsetX));
-    line.setAttribute('y1', Math.round(b.source.y + offsetY));
-    line.setAttribute('x2', Math.round(b.target.x + offsetX));
-    line.setAttribute('y2', Math.round(b.target.y + offsetY));
-    line.setAttribute('class', `mol-bond-line ${b.isAchieved ? 'achieved-bond' : b.isActive ? 'active-bond' : ''}`);
-    bondsSvg.appendChild(line);
+  bonds.forEach((b, idx) => {
+    const path = document.createElementNS(svgNS, 'path');
+    path.setAttribute('d', buildAvoidanceBondPath(b.source, b.target, nodes, offsetX, offsetY, idx));
+    path.setAttribute('class', `mol-bond-line ${b.isAchieved ? 'achieved-bond' : b.isActive ? 'active-bond' : ''}`);
+    bondsSvg.appendChild(path);
   });
   canvasEl.appendChild(bondsSvg);
 

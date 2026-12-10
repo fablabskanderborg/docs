@@ -208,5 +208,7 @@
   "branch_info_no_equipment": "Der er ikke angivet specifikt udstyr eller software for denne gren på denne lokation endnu.",
   "branch_info_workshop_photos": "Værkstedsbilleder",
   "branch_click_hint": "Klik for udstyr & lokation",
-  "lbl_location": "Lokation:"
+  "lbl_location": "Lokation:",
+  "upload_more_photo": "📷 Upload et billede mere",
+  "mentor_list_title": "🤝 Giv det videre (+2 bonuspoint)"
 }
