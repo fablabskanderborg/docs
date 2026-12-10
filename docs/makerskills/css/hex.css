@@ -616,3 +616,40 @@
 [data-theme="branch-colors"] .hex-column[style*="--branch-stroke"] .stacked-hex .subcat-fold-label {
   color: var(--branch-text, var(--branch-stroke));
 }
+
+/* === MOBIL & TABLET OPTIMERING (6-KANT BIKUBE) === */
+@media (max-width: 540px) {
+  .hex-avatar-btn {
+    font-size: 0.8rem;
+    padding: 4px 12px 4px 5px;
+    gap: 8px;
+  }
+  .hex-avatar-circle {
+    width: 34px;
+    height: 34px;
+  }
+  .hex-domain-header {
+    font-size: 0.8rem;
+    padding: 5px 14px;
+  }
+  .hex-column {
+    width: 98px;
+    gap: 5px;
+  }
+  .hex-container {
+    width: 98px;
+    height: 85px;
+  }
+  .hex-text,
+  .hex-cat-name {
+    font-size: 0.58rem;
+    max-width: 72px;
+  }
+  .stacked-title {
+    font-size: 0.58rem;
+  }
+  .hex-branch-pill {
+    font-size: 0.64rem;
+    padding: 2px 6px;
+  }
+}

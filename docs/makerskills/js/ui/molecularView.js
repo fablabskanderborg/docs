@@ -386,8 +386,6 @@ export async function renderMolecularIntoContainer(
 
   resolveMolecularOverlap(nodes, bonds, 110);
 
-  resolveMolecularOverlap(nodes, bonds, 110);
-
   let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
   nodes.forEach((n) => {
     const padX = (n.rx || n.r) + 60;
@@ -580,32 +578,6 @@ export async function renderMolecularIntoContainer(
       `;
       btn.addEventListener('click', (e) => onOpenSkill(s, e, isReadOnly, progressMap, activeProofs, 'desc'));
       canvasEl.appendChild(btn);
-
-      const satOffset = n.r - 10;
-      const satellites = [
-        { tab: 'guide', icon: 'book-open', angleDeg: -145, hasContent: !!(s.guideText || s.guideUrl), title: t('tab_guide') },
-        { tab: 'info', icon: 'info', angleDeg: -35, hasContent: !!s.infoText, title: t('tab_info') },
-        { tab: 'proof', icon: 'camera', angleDeg: 145, hasContent: !!(activeProofs && activeProofs[s.id]), title: t('tab_proof') }
-      ];
-
-      satellites.forEach((sat) => {
-        const rad = (sat.angleDeg * Math.PI) / 180;
-        const sx = Math.round(cx + Math.cos(rad) * satOffset);
-        const sy = Math.round(cy + Math.sin(rad) * satOffset);
-
-        const satBtn = document.createElement('button');
-        satBtn.type = 'button';
-        satBtn.className = `skill-satellite-orbit ${sat.hasContent ? '' : 'is-empty'}`;
-        satBtn.style.cssText = `left:${sx}px; top:${sy}px;`;
-        satBtn.title = sat.title;
-        satBtn.setAttribute('aria-label', `${s.shortDesc}: ${sat.title}`);
-        satBtn.innerHTML = `<i data-lucide="${sat.icon}" aria-hidden="true" style="width:14px; height:14px; color:var(--accent-primary);"></i>`;
-        satBtn.addEventListener('click', (e) => {
-          e.stopPropagation();
-          onOpenSkill(s, e, isReadOnly, progressMap, activeProofs, sat.tab);
-        });
-        canvasEl.appendChild(satBtn);
-      });
     }
   });
 
