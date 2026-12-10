@@ -221,6 +221,9 @@ export async function renderHexViewIntoContainer(
       );
       const maxCat = catSkills.reduce((sum, s) => sum + (s.points ?? DEFAULT_POINTS), 0);
 
+      const footerWrap = document.createElement('div');
+      footerWrap.className = 'hex-branch-footer';
+
       const pill = document.createElement('div');
       pill.className = 'hex-branch-pill';
       if (progState.nextLockedInfo) {
@@ -228,15 +231,16 @@ export async function renderHexViewIntoContainer(
       } else {
         pill.innerHTML = `<strong>${earnedCat}/${maxCat} pt</strong>`;
       }
-      col.appendChild(pill);
+      footerWrap.appendChild(pill);
 
       if (activeBadge) {
         const titleUnderPill = document.createElement('div');
         titleUnderPill.className = 'hex-branch-title-badge';
         titleUnderPill.title = activeBadge;
         titleUnderPill.textContent = `🎖️ ${activeBadge}`;
-        col.appendChild(titleUnderPill);
+        footerWrap.appendChild(titleUnderPill);
       }
+      col.appendChild(footerWrap);
 
       progState.levelsData.forEach((lvlObj) => {
         if (lvlObj.visibleSkills.length === 0) return;
@@ -393,10 +397,13 @@ export function renderClassHexViewIntoContainer(
       const fullyAchievedSkillsCount = catSkills.filter(
         (s) => totalStudents > 0 && (classStats.bySkill[s.id]?.achieved.length || 0) === totalStudents
       ).length;
+      const footerWrap = document.createElement('div');
+      footerWrap.className = 'hex-branch-footer';
       const pill = document.createElement('div');
       pill.className = 'hex-branch-pill';
       pill.innerHTML = `${esc(t('all_label'))}: <strong>${fullyAchievedSkillsCount}/${catSkills.length}</strong>`;
-      col.appendChild(pill);
+      footerWrap.appendChild(pill);
+      col.appendChild(footerWrap);
 
       const uniqueLevels = [...new Set(catSkills.map((s) => parseInt(s.level, 10) || 1))].sort((a, b) => a - b);
 

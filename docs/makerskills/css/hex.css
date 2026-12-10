@@ -776,3 +776,51 @@
     height: 55px;
   }
 }
+
+/* === ETAPE 8: PRÆCIS HALV BIKUBE-FORSKYDNING UANSET POINT & TITLER === */
+.hex-domain-columns {
+  padding-top: 58px;
+  padding-bottom: 72px;
+}
+
+/* Præcis halv sekskant-højde: (97px + 6px gap) / 2 = 51.5px */
+.hex-domain-columns .hex-column:nth-child(even) {
+  transform: translateY(-51.5px);
+}
+
+/* Point og titler tages ud af søjlens flow, så de aldrig skubber 6-kanterne op */
+.hex-branch-footer {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  z-index: 12;
+  pointer-events: none;
+}
+
+.hex-branch-footer .hex-branch-pill {
+  order: 0;
+  margin-top: 0;
+}
+
+.hex-branch-footer .hex-branch-title-badge {
+  order: 1;
+  margin-top: 0;
+}
+
+/* På smalle skærme hvor søjlerne bryder om på flere linjer, lægges footeren i normalt flow */
+@media (max-width: 768px) {
+  .hex-domain-columns {
+    padding-bottom: 16px;
+  }
+  .hex-branch-footer {
+    position: static;
+    transform: none;
+    order: -2;
+    margin-top: 6px;
+  }
+}
