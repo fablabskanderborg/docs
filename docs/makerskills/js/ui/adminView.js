@@ -1,7 +1,9 @@
 import {
   DEFAULT_POINTS,
+  DEFAULT_WORKSHOP_ID,
   DOMAIN_MAP,
   getCanonicalCategory,
+  getLanguageMeta,
   getPairedCategory,
   matchesCategoryList,
   normalizeLang
@@ -22,6 +24,7 @@ import {
   adminListStaffUsers,
   adminSearchUsersByEmail,
   adminUpdateUserRoleAndProfile,
+  createWorkshop,
   deleteLocationProfile,
   deleteSkill,
   fetchCatalog,
@@ -30,19 +33,26 @@ import {
   fetchFeedbackSummary,
   fetchLocations,
   fetchMentorshipHistory,
+  fetchWorkshopsAndBranches,
+  forkBranchToWorkshop,
   promoteSkillToOfficial,
   removeStudentFromClass,
   saveLocationBranchItem,
   saveLocationProfile,
+  setWorkshopBranchActive,
+  subscribeWorkshopToBranch,
   supabaseClient,
   teacherSetStudentSkill,
+  unsubscribeWorkshopFromBranch,
   uploadLocationImage
 } from '../api.js';
 import {
   calculateGlobalTitle,
+  getBranchLocalizedTitle,
   isSkillAchieved,
   isSkillInProgress,
-  isSkillPending
+  isSkillPending,
+  resolveWorkshopSkills
 } from '../engine/progression.js';
 import { renderClassMolecularIntoContainer, renderMolecularIntoContainer } from './molecularView.js';
 import { renderClassHexViewIntoContainer, renderHexViewIntoContainer } from './hexView.js';
@@ -106,7 +116,7 @@ function getSkillMetaMap(skillsList) {
 function getLangSkillMetaMap() {
   const map = new Map();
   state.allSkills.forEach((s) => map.set(s.id, s));
-  state.allSkills.filter((s) => (s.lang || 'da') === state.lang).forEach((s) => map.set(s.id, s));
+  resolveWorkshopSkills(state.activeWorkshopId, state.lang, state.userProgress).forEach((s) => map.set(s.id, s));
   return map;
 }
 
@@ -246,6 +256,25 @@ export function initAdminView(callbacks) {
   document.getElementById('btnDeselectAllClassCats').addEventListener('click', () => toggleAllClassCats(false));
   document.getElementById('btnSaveClassCats').addEventListener('click', saveClassCategories);
 
+  // Værksteder & Gren-bibliotek
+  document.getElementById('adminWorkshopSelect')?.addEventListener('change', async (e) => {
+    if (typeof cbs.onWorkshopChanged === 'function') {
+      await cbs.onWorkshopChanged(e.target.value);
+    }
+    await renderAdminContent();
+  });
+  document.getElementById('btnToggleNewWorkshop')?.addEventListener('click', () => {
+    const form = document.getElementById('adminNewWorkshopForm');
+    if (form) form.style.display = form.style.display === 'none' ? 'block' : 'none';
+  });
+  document.getElementById('btnCancelNewWorkshop')?.addEventListener('click', () => {
+    const form = document.getElementById('adminNewWorkshopForm');
+    if (form) form.style.display = 'none';
+  });
+  document.getElementById('adminNewWorkshopForm')?.addEventListener('submit', handleCreateWorkshop);
+  document.getElementById('libFilterSelect')?.addEventListener('change', renderBranchLibraryList);
+  document.getElementById('libSearchInput')?.addEventListener('input', renderBranchLibraryList);
+
   document.getElementById('btnOpenVisualEditorFromAdmin').addEventListener('click', () => {
     closeAdminModal();
     cbs.onOpenEditor();
@@ -365,8 +394,19 @@ export function closeClassSkillMissingModal() {
   document.getElementById('classSkillMissingModal').style.display = 'none';
 }
 
+async function refreshWorkshopsState() {
+  const wsData = await fetchWorkshopsAndBranches(state.user?.id || null);
+  state.workshops = wsData.workshops;
+  state.myWorkshopIds = wsData.myWorkshopIds;
+  state.branches = wsData.branches;
+  state.subscriptions = wsData.subscriptions;
+  document.getElementById('adminOnlyEditorCard').style.display = roles.canEditOfficialTree() ? 'block' : 'none';
+}
+
 async function renderAdminContent() {
-  state.locations = await fetchLocations();
+  const [locations] = await Promise.all([fetchLocations(), refreshWorkshopsState()]);
+  state.locations = locations;
+  renderWorkshopAndLibraryPanel();
   renderGlobalCategoryToggles();
   renderCustomSkillsForStaff();
   renderLocationAdminPanel();
@@ -376,16 +416,244 @@ async function renderAdminContent() {
   }
 }
 
+/* ============================================================================
+   VÆRKSTEDER & GREN-BIBLIOTEK (ABONNÉR / KOPIÉR / OPRET)
+   ============================================================================ */
+function renderWorkshopAndLibraryPanel() {
+  const sel = document.getElementById('adminWorkshopSelect');
+  if (sel) {
+    sel.innerHTML = state.workshops
+      .map((w) => {
+        const isMine = roles.isAdmin() || state.myWorkshopIds.has(w.id);
+        return `<option value="${esc(w.id)}">🏛️ ${esc(w.name)} (${esc(w.code)})${isMine ? '' : ' [Read-only]'}</option>`;
+      })
+      .join('');
+    sel.value = state.activeWorkshopId;
+  }
+  renderBranchLibraryList();
+}
+
+async function handleCreateWorkshop(e) {
+  e.preventDefault();
+  const name = document.getElementById('newWorkshopNameInput').value.trim();
+  const code = document.getElementById('newWorkshopCodeInput').value.trim().toUpperCase();
+  const description = document.getElementById('newWorkshopDescInput').value.trim();
+  if (!name || !code) return;
+
+  try {
+    const newWsId = await createWorkshop({ name, code, description, defaultLang: state.lang });
+    document.getElementById('newWorkshopNameInput').value = '';
+    document.getElementById('newWorkshopCodeInput').value = '';
+    document.getElementById('newWorkshopDescInput').value = '';
+    document.getElementById('adminNewWorkshopForm').style.display = 'none';
+
+    await refreshWorkshopsState();
+    if (typeof cbs.onWorkshopChanged === 'function') {
+      await cbs.onWorkshopChanged(newWsId);
+    }
+    await renderAdminContent();
+    alert(tf('admin_ws_created_alert', { name }));
+  } catch (err) {
+    alert(`${t('admin_err_create_ws')} ${err.message}`);
+  }
+}
+
+function renderBranchLibraryList() {
+  const container = document.getElementById('adminBranchLibraryList');
+  if (!container) return;
+
+  const filterMode = document.getElementById('libFilterSelect')?.value || 'all';
+  const query = (document.getElementById('libSearchInput')?.value || '').trim().toLowerCase();
+
+  const subsByBranch = new Map();
+  state.subscriptions
+    .filter((s) => s.workshopId === state.activeWorkshopId)
+    .forEach((s) => subsByBranch.set(s.branchId, s));
+
+  const skillsByBranch = new Map();
+  state.allSkills.forEach((s) => {
+    if (!s.branchId || s.archivedAt || !s.isOfficial) return;
+    if (!skillsByBranch.has(s.branchId)) skillsByBranch.set(s.branchId, []);
+    skillsByBranch.get(s.branchId).push(s);
+  });
+
+  const canEditWs = roles.canEditActiveWorkshop();
+
+  const filtered = state.branches.filter((br) => {
+    const sub = subsByBranch.get(br.id);
+    const isOwned = br.workshopId === state.activeWorkshopId;
+    if (filterMode === 'active' && !sub?.isActive) return false;
+    if (filterMode === 'owned' && !isOwned) return false;
+
+    if (query) {
+      const allTitles = Object.values(br.translations || {}).map((tr) => tr.title.toLowerCase()).join(' ');
+      const wsName = (br.workshopName || '').toLowerCase();
+      if (!allTitles.includes(query) && !wsName.includes(query) && !(br.domain || '').toLowerCase().includes(query)) {
+        return false;
+      }
+    }
+    return true;
+  });
+
+  if (filtered.length === 0) {
+    container.innerHTML = `<span style="font-size:0.82rem; color:var(--text-muted);">${esc(t('lib_empty'))}</span>`;
+    return;
+  }
+
+  const branchNameById = new Map(state.branches.map((b) => [b.id, getBranchLocalizedTitle(b, state.lang)]));
+  container.innerHTML = '';
+
+  filtered.forEach((br) => {
+    const sub = subsByBranch.get(br.id);
+    const isOwned = br.workshopId === state.activeWorkshopId;
+    const isSubscribed = !!sub && sub.subscriptionType === 'subscribed';
+    const title = getBranchLocalizedTitle(br, state.lang);
+
+    const brSkills = skillsByBranch.get(br.id) || [];
+    const uniqueSkillIds = new Set(brSkills.map((s) => s.id));
+    const totalUnique = uniqueSkillIds.size;
+
+    const langsInBr = [...new Set([...Object.keys(br.translations || {}), ...brSkills.map((s) => s.lang)])];
+    const langBadges = langsInBr
+      .map((l) => {
+        const meta = getLanguageMeta(l);
+        const doneCount = new Set(brSkills.filter((s) => s.lang === l && s.shortDesc).map((s) => s.id)).size;
+        const pct = totalUnique > 0 ? Math.round((doneCount / totalUnique) * 100) : 100;
+        return `<span style="font-size:0.7rem; padding:1px 6px; border-radius:999px; background:var(--inner-bg); border:1px solid var(--inactive-border);">${meta.flag} ${pct}%</span>`;
+      })
+      .join(' ');
+
+    const row = document.createElement('div');
+    row.className = 'student-row';
+    row.style.alignItems = 'flex-start';
+
+    const statusBadge = isOwned
+      ? `<span style="font-size:0.72rem; padding:1px 7px; border-radius:999px; background:var(--achieved-fill); color:var(--active-achieved); border:1px solid var(--active-achieved); font-weight:800;">${esc(t('ws_badge_owned'))}</span>`
+      : isSubscribed
+        ? `<span style="font-size:0.72rem; padding:1px 7px; border-radius:999px; background:var(--in-progress-fill); color:var(--in-progress-color); border:1px solid var(--in-progress-color); font-weight:800;">${esc(t('ws_badge_subscribed'))}</span>`
+        : '';
+
+    const forkedLine = br.forkedFromId && branchNameById.has(br.forkedFromId)
+      ? ` • ${esc(tf('lib_forked_from', { ws: branchNameById.get(br.forkedFromId) }))}`
+      : '';
+
+    row.innerHTML = `
+      <div style="flex:1; min-width:180px;">
+        <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+          <strong>${esc(title)}</strong>
+          ${statusBadge}
+        </div>
+        <div style="font-size:0.76rem; color:var(--text-muted); margin-top:2px;">
+          ${esc(getDomainLabel(br.domain))} • ${esc(tf('lib_skills_count', { count: totalUnique }))} • ${esc(tf('lib_from_ws', { ws: br.workshopName }))}${forkedLine}
+        </div>
+        <div style="display:flex; gap:4px; flex-wrap:wrap; margin-top:4px;">${langBadges}</div>
+      </div>
+    `;
+
+    const actions = document.createElement('div');
+    actions.style.cssText = 'display:flex; gap:6px; flex-wrap:wrap; align-items:center;';
+
+    if (sub && canEditWs) {
+      const visLbl = document.createElement('label');
+      visLbl.style.cssText = 'display:inline-flex; align-items:center; gap:4px; font-size:0.76rem; cursor:pointer; margin-right:4px;';
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.style.width = 'auto';
+      cb.checked = sub.isActive;
+      cb.addEventListener('change', async () => {
+        try {
+          await setWorkshopBranchActive(state.activeWorkshopId, br.id, cb.checked);
+          await refreshWorkshopsState();
+          cbs.onAppChanged();
+        } catch (err) {
+          alert(`${t('lib_err_sub')} ${err.message}`);
+        }
+      });
+      visLbl.append(cb, document.createTextNode(t('lib_toggle_visible')));
+      actions.appendChild(visLbl);
+    }
+
+    if (isOwned && canEditWs) {
+      const editBtn = document.createElement('button');
+      editBtn.type = 'button';
+      editBtn.className = 'btn btn-sm btn-warning';
+      editBtn.textContent = t('btn_edit');
+      editBtn.addEventListener('click', () => {
+        closeAdminModal();
+        cbs.onOpenEditor(br.id);
+      });
+      actions.appendChild(editBtn);
+    } else if (canEditWs) {
+      const subBtn = document.createElement('button');
+      subBtn.type = 'button';
+      subBtn.className = `btn btn-sm ${isSubscribed ? 'btn-success' : 'btn-secondary'}`;
+      subBtn.textContent = isSubscribed ? t('lib_btn_subscribed') : t('lib_btn_subscribe');
+      subBtn.addEventListener('click', async () => {
+        try {
+          if (isSubscribed) {
+            await unsubscribeWorkshopFromBranch(state.activeWorkshopId, br.id);
+          } else {
+            await subscribeWorkshopToBranch(state.activeWorkshopId, br.id, true);
+          }
+          await refreshWorkshopsState();
+          renderBranchLibraryList();
+          renderGlobalCategoryToggles();
+          cbs.onAppChanged();
+        } catch (err) {
+          alert(`${t('lib_err_sub')} ${err.message}`);
+        }
+      });
+      actions.appendChild(subBtn);
+
+      const forkBtn = document.createElement('button');
+      forkBtn.type = 'button';
+      forkBtn.className = 'btn btn-sm';
+      forkBtn.textContent = t('lib_btn_fork');
+      forkBtn.addEventListener('click', async () => {
+        forkBtn.disabled = true;
+        forkBtn.textContent = t('lib_btn_forking');
+        try {
+          const newBranchId = await forkBranchToWorkshop(br.id, state.activeWorkshopId);
+          const catalog = await fetchCatalog();
+          state.allSkills = catalog.skills;
+          state.levelThresholds = catalog.thresholds;
+          state.skillConnections = catalog.connections;
+          await refreshWorkshopsState();
+          renderBranchLibraryList();
+          renderGlobalCategoryToggles();
+          cbs.onAppChanged();
+          alert(tf('lib_forked_alert', { title }));
+          closeAdminModal();
+          cbs.onOpenEditor(newBranchId);
+        } catch (err) {
+          alert(`${t('lib_err_fork')} ${err.message}`);
+        } finally {
+          forkBtn.disabled = false;
+          forkBtn.textContent = t('lib_btn_fork');
+        }
+      });
+      actions.appendChild(forkBtn);
+    }
+
+    row.appendChild(actions);
+    container.appendChild(row);
+  });
+}
+
+function getActiveWorkshopSkills() {
+  return resolveWorkshopSkills(state.activeWorkshopId, state.lang, state.userProgress);
+}
+
 function renderGlobalCategoryToggles() {
   const container = document.getElementById('adminCategoryList');
   container.innerHTML = '';
-  const cats = sortCategoriesConsistently([
-    ...new Set(state.allSkills.filter((s) => (s.lang || 'da') === state.lang).map((s) => s.cat))
-  ]);
+  const wsSkills = getActiveWorkshopSkills();
+  const cats = sortCategoriesConsistently([...new Set(wsSkills.map((s) => s.cat))]);
 
   const byDom = {};
   cats.forEach((c) => {
-    const dom = DOMAIN_MAP[c] || '💻 Software';
+    const sample = wsSkills.find((s) => s.cat === c);
+    const dom = sample?.domain || DOMAIN_MAP[c] || '💻 Software';
     if (!byDom[dom]) byDom[dom] = [];
     byDom[dom].push(c);
   });
@@ -398,19 +666,24 @@ function renderGlobalCategoryToggles() {
     list.className = 'domain-group-items';
 
     domCats.forEach((cat) => {
+      const sample = wsSkills.find((s) => s.cat === cat);
+      const branchId = sample?.branchId || null;
       const canonical = getCanonicalCategory(cat);
       const label = document.createElement('label');
       label.style.cssText = 'display:flex; gap:8px; align-items:center; font-size:0.86rem; cursor:pointer;';
       const cb = document.createElement('input');
       cb.type = 'checkbox';
-      cb.checked = !matchesCategoryList(state.hiddenCats, cat);
+      cb.checked = !matchesCategoryList(state.hiddenCats, cat) && !(branchId && state.hiddenBranchIds.includes(branchId));
       cb.addEventListener('change', () => {
         if (cb.checked) {
           state.hiddenCats = state.hiddenCats.filter((x) => getCanonicalCategory(x) !== canonical);
-        } else if (!matchesCategoryList(state.hiddenCats, cat)) {
-          state.hiddenCats.push(canonical);
+          if (branchId) state.hiddenBranchIds = state.hiddenBranchIds.filter((id) => id !== branchId);
+        } else {
+          if (!matchesCategoryList(state.hiddenCats, cat)) state.hiddenCats.push(canonical);
+          if (branchId && !state.hiddenBranchIds.includes(branchId)) state.hiddenBranchIds.push(branchId);
         }
         localStorage.setItem('ms_hiddenCats', JSON.stringify(state.hiddenCats));
+        localStorage.setItem('ms_hiddenBranchIds', JSON.stringify(state.hiddenBranchIds));
         cbs.onAppChanged();
       });
       label.appendChild(cb);
@@ -424,16 +697,20 @@ function renderGlobalCategoryToggles() {
 }
 
 function setAllGlobalCats(showAll) {
-  const cats = [...new Set(state.allSkills.filter((s) => (s.lang || 'da') === state.lang).map((s) => getCanonicalCategory(s.cat)))];
+  const wsSkills = getActiveWorkshopSkills();
+  const cats = [...new Set(wsSkills.map((s) => getCanonicalCategory(s.cat)))];
+  const branchIds = [...new Set(wsSkills.map((s) => s.branchId).filter(Boolean))];
   state.hiddenCats = showAll ? [] : cats;
+  state.hiddenBranchIds = showAll ? [] : branchIds;
   localStorage.setItem('ms_hiddenCats', JSON.stringify(state.hiddenCats));
+  localStorage.setItem('ms_hiddenBranchIds', JSON.stringify(state.hiddenBranchIds));
   renderGlobalCategoryToggles();
   cbs.onAppChanged();
 }
 
 function renderCustomSkillsForStaff() {
   const container = document.getElementById('adminCustomSkillsList');
-  const customSkills = state.allSkills.filter((s) => !s.isOfficial && (s.lang || 'da') === state.lang);
+  const customSkills = state.allSkills.filter((s) => !s.isOfficial && !s.archivedAt && (s.lang || 'da') === state.lang);
 
   if (customSkills.length === 0) {
     container.innerHTML = `<span style="font-size:0.84rem; color:var(--text-muted);">${esc(t('admin_no_custom_skills'))}</span>`;
@@ -597,6 +874,7 @@ async function handleCreateClass() {
     name,
     invite_code: generate5LetterCode(),
     created_by: state.user.id,
+    workshop_id: state.activeWorkshopId || DEFAULT_WORKSHOP_ID,
     require_validation: reqVal,
     location_id: locId
   });
@@ -614,19 +892,28 @@ function openClassCategoriesPanel(cls) {
   const container = document.getElementById('classCategoriesCheckboxes');
   container.innerHTML = '';
 
-  const cats = sortCategoriesConsistently([
-    ...new Set(state.allSkills.filter((s) => (s.lang || 'da') === state.lang).map((s) => s.cat))
-  ]);
-  const allSelected = !cls.active_categories || cls.active_categories.length === 0;
+  const wsId = cls.workshop_id || state.activeWorkshopId || DEFAULT_WORKSHOP_ID;
+  const wsSkills = resolveWorkshopSkills(wsId, state.lang, state.userProgress);
+  const cats = sortCategoriesConsistently([...new Set(wsSkills.map((s) => s.cat))]);
+
+  const hasBranchIds = Array.isArray(cls.active_branch_ids) && cls.active_branch_ids.length > 0;
+  const hasCats = Array.isArray(cls.active_categories) && cls.active_categories.length > 0;
+  const allSelected = !hasBranchIds && !hasCats;
 
   cats.forEach((cat) => {
+    const sample = wsSkills.find((s) => s.cat === cat);
+    const branchId = sample?.branchId || '';
     const lbl = document.createElement('label');
     lbl.style.cssText = 'display:flex; gap:8px; padding:4px 0; align-items:center; cursor:pointer;';
     const cb = document.createElement('input');
     cb.type = 'checkbox';
     cb.className = 'class-cat-checkbox';
     cb.value = getCanonicalCategory(cat);
-    cb.checked = allSelected || matchesCategoryList(cls.active_categories, cat);
+    cb.dataset.branchId = branchId;
+    cb.checked =
+      allSelected ||
+      (hasBranchIds && branchId && cls.active_branch_ids.includes(branchId)) ||
+      (hasCats && matchesCategoryList(cls.active_categories, cat));
     lbl.append(cb, document.createTextNode(cat));
     container.appendChild(lbl);
   });
@@ -640,13 +927,19 @@ function toggleAllClassCats(checked) {
 
 async function saveClassCategories() {
   if (!state.editingClassId) return;
-  const checked = Array.from(document.querySelectorAll('.class-cat-checkbox:checked')).map((cb) => cb.value);
-  const allCats = [...new Set(state.allSkills.filter((s) => (s.lang || 'da') === state.lang).map((s) => getCanonicalCategory(s.cat)))];
-  const toSave = checked.length === allCats.length ? null : checked;
+  const allBoxes = Array.from(document.querySelectorAll('.class-cat-checkbox'));
+  const checkedBoxes = allBoxes.filter((cb) => cb.checked);
+  const isAll = checkedBoxes.length === allBoxes.length;
+
+  const toSaveCats = isAll ? null : checkedBoxes.map((cb) => cb.value);
+  const toSaveBranchIds = isAll ? null : checkedBoxes.map((cb) => cb.dataset.branchId).filter(Boolean);
 
   const { error } = await supabaseClient
     .from('classes')
-    .update({ active_categories: toSave })
+    .update({
+      active_categories: toSaveCats,
+      active_branch_ids: toSaveBranchIds && toSaveBranchIds.length ? toSaveBranchIds : null
+    })
     .eq('id', state.editingClassId);
   if (error) return alert(`${t('err_prefix')} ${error.message}`);
 
@@ -655,6 +948,21 @@ async function saveClassCategories() {
   state.enrolledClasses = await fetchEnrolledClasses(state.user.id);
   await renderManagedClasses();
   cbs.onAppChanged();
+}
+
+function getSkillsForClass(cls) {
+  const wsId = cls.workshop_id || state.activeWorkshopId || DEFAULT_WORKSHOP_ID;
+  let classSkills = resolveWorkshopSkills(wsId, state.lang, state.userProgress);
+  if (Array.isArray(cls.active_branch_ids) && cls.active_branch_ids.length > 0) {
+    const allowed = new Set(cls.active_branch_ids);
+    classSkills = classSkills.filter((s) => s.branchId && allowed.has(s.branchId));
+  } else if (Array.isArray(cls.active_categories) && cls.active_categories.length > 0) {
+    const allowedIds = new Set(
+      state.allSkills.filter((s) => matchesCategoryList(cls.active_categories, s.cat)).map((s) => s.id)
+    );
+    classSkills = classSkills.filter((s) => allowedIds.has(s.id));
+  }
+  return classSkills;
 }
 
 async function viewClassProgress(cls) {
@@ -671,23 +979,15 @@ async function viewClassProgress(cls) {
       return;
     }
 
-    let classSkills = state.allSkills.filter((s) => (s.lang || 'da') === state.lang);
-    if (classSkills.length === 0) classSkills = state.allSkills.filter((s) => (s.lang || 'da') === 'da');
-    if (cls.active_categories?.length) {
-      const allowedIds = new Set(
-        state.allSkills.filter((s) => matchesCategoryList(cls.active_categories, s.cat)).map((s) => s.id)
-      );
-      classSkills = classSkills.filter((s) => allowedIds.has(s.id));
-    }
-
-    const langSkills = state.allSkills.filter((s) => (s.lang || 'da') === state.lang);
+    const classSkills = getSkillsForClass(cls);
+    const wsSkills = resolveWorkshopSkills(cls.workshop_id || state.activeWorkshopId, state.lang, state.userProgress);
 
     list.innerHTML = '';
     students.forEach((stu) => {
       const done = classSkills.filter((s) => isSkillAchieved(stu.progress, s.id)).length;
       const pending = classSkills.filter((s) => isSkillPending(stu.progress, s.id)).length;
       const todayCount = countTodayForStudent(stu, classSkills);
-      const title = calculateGlobalTitle(langSkills, stu.progress);
+      const title = calculateGlobalTitle(wsSkills, stu.progress);
 
       const row = document.createElement('div');
       row.className = 'student-row';
@@ -799,16 +1099,7 @@ async function openClassOverviewModal(cls, initialTab = 'tree') {
 
   try {
     const { students } = await fetchClassOverviewData(cls.id);
-    let classSkills = state.allSkills.filter((s) => (s.lang || 'da') === state.lang);
-    if (classSkills.length === 0) {
-      classSkills = state.allSkills.filter((s) => (s.lang || 'da') === 'da');
-    }
-    if (cls.active_categories?.length) {
-      const allowedIds = new Set(
-        state.allSkills.filter((s) => matchesCategoryList(cls.active_categories, s.cat)).map((s) => s.id)
-      );
-      classSkills = classSkills.filter((s) => allowedIds.has(s.id));
-    }
+    const classSkills = getSkillsForClass(cls);
 
     const stats = buildClassStats(classSkills, students);
     activeClassOverview = {
@@ -1130,17 +1421,13 @@ export async function renderStudentTreeOverlay() {
   const stu = state.inspectedStudent;
   if (!stu) return;
 
-  const langSkills = state.allSkills.filter((s) => (s.lang || 'da') === state.lang);
-  let inspectSkills = langSkills.length ? langSkills : state.allSkills.filter((s) => (s.lang || 'da') === 'da');
-  if (stu.cls?.active_categories?.length) {
-    const allowedIds = new Set(
-      state.allSkills.filter((s) => matchesCategoryList(stu.cls.active_categories, s.cat)).map((s) => s.id)
-    );
-    inspectSkills = inspectSkills.filter((s) => allowedIds.has(s.id));
-  }
+  const inspectSkills = stu.cls
+    ? getSkillsForClass(stu.cls)
+    : resolveWorkshopSkills(state.activeWorkshopId, state.lang, stu.progress);
+  const wsSkills = resolveWorkshopSkills(stu.cls?.workshop_id || state.activeWorkshopId, state.lang, stu.progress);
 
   document.getElementById('studentTreeName').textContent = stu.name;
-  document.getElementById('studentTreeTitle').textContent = calculateGlobalTitle(langSkills, stu.progress);
+  document.getElementById('studentTreeTitle').textContent = calculateGlobalTitle(wsSkills, stu.progress);
   const done = inspectSkills.filter((s) => isSkillAchieved(stu.progress, s.id)).length;
   const pending = inspectSkills.filter((s) => isSkillPending(stu.progress, s.id));
   document.getElementById('studentTreeScore').textContent = `${done} / ${inspectSkills.length}`;
@@ -1311,17 +1598,27 @@ async function handleCsvUpload() {
   const h = parsed[0].map((x) => x.toLowerCase().trim());
   const idx = (names) => h.findIndex((col) => names.includes(col));
 
+  const branchByTitle = new Map();
+  state.branches.forEach((b) => {
+    Object.values(b.translations || {}).forEach((tr) => {
+      if (tr.title) branchByTitle.set(tr.title.toLowerCase().trim(), b);
+    });
+  });
+
   const rows = [];
   for (let i = 1; i < parsed.length; i++) {
     const v = parsed[i];
     const id = v[idx(['id'])]?.trim();
     const cat = v[idx(['kategori', 'category'])]?.trim();
     const rawLang = (v[idx(['sprog', 'lang', 'language'])] || 'da').toLowerCase().trim();
-    if (!id || !cat || (rawLang !== 'da' && rawLang !== 'en')) continue;
+    if (!id || !cat || !rawLang) continue;
+
+    const matchedBr = branchByTitle.get(cat.toLowerCase().trim()) || null;
 
     rows.push({
       lang: normalizeLang(rawLang),
-      domain: DOMAIN_MAP[cat] || '💻 Software',
+      branch_id: matchedBr?.id || null,
+      domain: matchedBr?.domain || DOMAIN_MAP[cat] || '💻 Software',
       category: cat,
       category_title: (v[idx(['kategori_titel'])] || '#').trim() || '#',
       subcategory: (v[idx(['underkategori'])] || '').trim(),
@@ -1344,6 +1641,7 @@ async function handleCsvUpload() {
 
   const catalog = await fetchCatalog();
   state.allSkills = catalog.skills;
+  state.availableCatalogLangs = catalog.availableCatalogLangs;
   document.getElementById('csvFileInput').value = '';
   const csvLblAfter = document.getElementById('csvFileNameDisplay');
   if (csvLblAfter) csvLblAfter.textContent = t('admin_no_file_chosen');
@@ -1356,7 +1654,7 @@ function handleExportSkillsCsv() {
     ['Sprog', 'Kategori', 'Kategori_Titel', 'Underkategori', 'ID', 'Niveau', 'SVG_Ikon', 'Kort_Beskrivelse', 'Kompetence', 'Vejledning_URL', 'Vejledning_Tekst', 'Info_Tekst', 'Point', 'Officiel']
   ];
   [...state.allSkills]
-    .filter((s) => s.lang === 'da' || s.lang === 'en')
+    .filter((s) => !s.archivedAt)
     .sort((a, b) => a.lang.localeCompare(b.lang) || a.cat.localeCompare(b.cat) || a.level - b.level)
     .forEach((s) => {
       rows.push([
@@ -1651,10 +1949,14 @@ function renderLocationAdminPanel() {
 
   const branchSel = document.getElementById('locBranchSelect');
   if (branchSel) {
-    const cats = sortCategoriesConsistently([
-      ...new Set(state.allSkills.filter((s) => (s.lang || 'da') === state.lang).map((s) => s.cat))
-    ]);
-    branchSel.innerHTML = cats.map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join('');
+    const wsSkills = getActiveWorkshopSkills();
+    const cats = sortCategoriesConsistently([...new Set(wsSkills.map((s) => s.cat))]);
+    branchSel.innerHTML = cats
+      .map((c) => {
+        const brId = wsSkills.find((s) => s.cat === c)?.branchId || '';
+        return `<option value="${esc(c)}" data-branch-id="${esc(brId)}">${esc(c)}</option>`;
+      })
+      .join('');
   }
 
   renderSelectedLocationEditor();
@@ -1707,9 +2009,12 @@ function renderWorkshopThumbs() {
 
 function syncLocationBranchFields() {
   const locId = document.getElementById('adminLocationSelect')?.value;
-  const cat = document.getElementById('locBranchSelect')?.value;
+  const branchSel = document.getElementById('locBranchSelect');
+  const cat = branchSel?.value;
+  const branchId = branchSel?.selectedOptions?.[0]?.dataset?.branchId || null;
   const loc = state.locations.find((l) => l.id === locId);
   const item =
+    (branchId && loc?.branchItemsById?.[branchId]) ||
     loc?.branchItems?.[cat] ||
     loc?.branchItems?.[getCanonicalCategory(cat)] ||
     loc?.branchItems?.[getPairedCategory(cat)] ||
@@ -1724,7 +2029,12 @@ async function handleNewLocation() {
   const name = prompt(t('admin_prompt_new_loc'));
   if (!name?.trim()) return;
   try {
-    const created = await saveLocationProfile({ name: name.trim(), description: '', workshopImages: [] });
+    const created = await saveLocationProfile({
+      workshopId: state.activeWorkshopId || DEFAULT_WORKSHOP_ID,
+      name: name.trim(),
+      description: '',
+      workshopImages: []
+    });
     state.locations = await fetchLocations();
     renderLocationAdminPanel();
     document.getElementById('adminLocationSelect').value = created.id;
@@ -1742,7 +2052,13 @@ async function handleSaveLocation() {
   const description = document.getElementById('locDescInput').value.trim();
   if (!name) return alert(t('admin_alert_fill_loc_name'));
   try {
-    await saveLocationProfile({ id: locId, name, description, workshopImages: draftWorkshopImages });
+    await saveLocationProfile({
+      id: locId,
+      workshopId: state.activeWorkshopId || DEFAULT_WORKSHOP_ID,
+      name,
+      description,
+      workshopImages: draftWorkshopImages
+    });
     state.locations = await fetchLocations();
     renderLocationAdminPanel();
     await renderManagedClasses();
@@ -1802,7 +2118,9 @@ async function handleUploadBranchImg(e) {
 
 async function handleSaveLocationBranch() {
   const locId = document.getElementById('adminLocationSelect')?.value;
-  const cat = document.getElementById('locBranchSelect')?.value;
+  const branchSel = document.getElementById('locBranchSelect');
+  const cat = branchSel?.value;
+  const branchId = branchSel?.selectedOptions?.[0]?.dataset?.branchId || null;
   if (!locId || !cat) return;
   const title = document.getElementById('locBranchEquipName').value.trim();
   const description = document.getElementById('locBranchEquipDesc').value.trim();
@@ -1811,6 +2129,7 @@ async function handleSaveLocationBranch() {
   try {
     await saveLocationBranchItem({
       locationId: locId,
+      branchId,
       category: getCanonicalCategory(cat),
       title,
       description,
