@@ -1,6 +1,6 @@
 import { DEFAULT_POINTS, DOMAIN_ICONS, DOMAIN_MAP, DOMAIN_ORDER, getBranchColorStyle } from '../config.js';
 import { state } from '../state.js';
-import { t } from '../i18n.js';
+import { getDomainLabel, t, tf } from '../i18n.js';
 import { esc, sortCategoriesConsistently } from '../utils.js';
 import { resolveAvatarDisplayUrl } from '../api.js';
 import {
@@ -12,6 +12,9 @@ import {
   isSkillPending
 } from '../engine/progression.js';
 
+function stripLeadingEmoji(label) {
+  return String(label || '').replace(/^[^\w\sÆØÅæøå]+\s*/, '');
+}
 
 function getNodeRadius(n) {
   return n.r || Math.max(n.rx || 50, n.ry || 50);
@@ -21,7 +24,6 @@ function resolveMolecularOverlap(nodes, bonds, iterations = 110) {
   const minNodeGap = 20;
 
   for (let iter = 0; iter < iterations; iter++) {
-    // 1. Skub overlappende cirkler væk fra hinanden
     for (let i = 0; i < nodes.length; i++) {
       for (let j = i + 1; j < nodes.length; j++) {
         const a = nodes[i];
@@ -60,7 +62,6 @@ function resolveMolecularOverlap(nodes, bonds, iterations = 110) {
       }
     }
 
-    // 2. Skub cirkler væk fra forbindelseslinjer, så streger ikke skærer igennem dem
     for (const bond of bonds) {
       const A = bond.source;
       const B = bond.target;
@@ -132,10 +133,10 @@ function buildAvoidanceBondPath(A, B, nodes, offsetX, offsetY, laneIdx) {
     const ctrlY = midY + py * bend;
     let hits = 0;
     for (let s = 1; s < 18; s++) {
-      const t = s / 18;
-      const mt = 1 - t;
-      const qx = mt * mt * p0.x + 2 * mt * t * ctrlX + t * t * p1.x;
-      const qy = mt * mt * p0.y + 2 * mt * t * ctrlY + t * t * p1.y;
+      const tVal = s / 18;
+      const mt = 1 - tVal;
+      const qx = mt * mt * p0.x + 2 * mt * tVal * ctrlX + tVal * tVal * p1.x;
+      const qy = mt * mt * p0.y + 2 * mt * tVal * ctrlY + tVal * tVal * p1.y;
       for (const n of nodes) {
         if (n === A || n === B) continue;
         const nr = getNodeRadius(n);
@@ -205,7 +206,6 @@ export async function renderMolecularIntoContainer(
   const nodes = [];
   const bonds = [];
 
-  // 1. AVATAR-STAMME nederst i midten
   const trunkNode = {
     id: 'TRUNK_AVATAR',
     type: 'trunk',
@@ -216,7 +216,6 @@ export async function renderMolecularIntoContainer(
   };
   nodes.push(trunkNode);
 
-  // 2. DE 4 GRUNDGRENE i en blød bue over avataren
   const domCount = orderedDomains.length;
   const domArcStart = -148;
   const domArcEnd = -32;
@@ -248,7 +247,6 @@ export async function renderMolecularIntoContainer(
     bonds.push({ source: trunkNode, target: dNode, isActive: dNode.isExpanded });
   });
 
-  // 3. GRENENE spredt opad fra hver aktiv grundgren
   const openDomainNodes = domainNodes.filter((d) => d.isExpanded);
   const skillRadius = 43;
   const skillColGap = 104;
@@ -438,7 +436,7 @@ export async function renderMolecularIntoContainer(
       btn.type = 'button';
       btn.className = 'mol-node trunk-node';
       btn.style.cssText = `width:${w}px; height:${h}px; left:${cx}px; top:${cy}px; border-radius:999px;`;
-      btn.setAttribute('aria-label', `${state.userName} – klik for at uploade avatarbillede`);
+      btn.setAttribute('aria-label', tf('hex_avatar_aria', { name: state.userName }));
       btn.innerHTML = `
         <svg class="circle-svg" viewBox="0 0 160 100" aria-hidden="true">
           <ellipse class="circle-outer-ring" cx="80" cy="50" rx="76" ry="46" />
@@ -460,7 +458,6 @@ export async function renderMolecularIntoContainer(
       });
       canvasEl.appendChild(btn);
 
-      // Vis opnåede titler som badges rundt om avataren (under og ved siderne af stam-boblen)
       if (!isReadOnly) {
         const allCatsInLang = sortCategoriesConsistently([...new Set(langSkills.filter((s) => s.isOfficial).map((s) => s.cat))]);
         const unlockedTitles = [];
@@ -486,7 +483,7 @@ export async function renderMolecularIntoContainer(
 
     if (n.type === 'domain') {
       const domDone = n.skills.filter((s) => isSkillAchieved(progressMap, s.id)).length;
-      const cleanTitle = n.domainName.replace(/^[^\w\sА-Яа-яÆØÅæøå]+\s*/, '');
+      const cleanTitle = stripLeadingEmoji(getDomainLabel(n.domainName));
       const domIcon = DOMAIN_ICONS[n.domainName] || 'circle-dot';
 
       const btn = document.createElement('button');
@@ -605,9 +602,6 @@ export async function renderMolecularIntoContainer(
   container.appendChild(canvasEl);
 }
 
-/* ============================================================================
-   HOLD-OVERBLIK (MOLEKYLÆR VISNING)
-   ============================================================================ */
 export function renderClassMolecularIntoContainer(
   container,
   skillsList,
@@ -819,7 +813,7 @@ export function renderClassMolecularIntoContainer(
         </svg>
         <div class="circle-content">
           <div style="font-size:0.86rem; font-weight:800; color:var(--accent-primary);">👥 ${esc(className)}</div>
-          <div class="circle-level">${totalStudents} elever</div>
+          <div class="circle-level">${totalStudents} ${esc(t('students_unit'))}</div>
         </div>
       `;
       canvasEl.appendChild(el);
@@ -832,7 +826,7 @@ export function renderClassMolecularIntoContainer(
       const allDomDone =
         totalStudents > 0 &&
         n.skills.every((s) => (classStats.bySkill[s.id]?.achieved.length || 0) === totalStudents);
-      const cleanTitle = n.domainName.replace(/^[^\w\sА-Яа-яÆØÅæøå]+\s*/, '');
+      const cleanTitle = stripLeadingEmoji(getDomainLabel(n.domainName));
       const domIcon = DOMAIN_ICONS[n.domainName] || 'circle-dot';
 
       const btn = document.createElement('button');
@@ -870,7 +864,7 @@ export function renderClassMolecularIntoContainer(
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = `mol-node category-node ${n.isExpanded ? 'active-cat' : ''} ${doneSkills === n.skills.length && n.skills.length > 0 ? 'achieved' : ''}`;
-      btn.style.cssText = `width:${diameter}px; height:${diameter}px; left:${cx}px; top:${cy}px;`;
+      btn.style.cssText = `width:${diameter}px; height:${diameter}px; left:${cx}px; top:${cy}px; ${getBranchColorStyle(n.catName)}`;
       btn.innerHTML = `
         <svg class="circle-svg" viewBox="0 0 100 100" aria-hidden="true">
           <circle class="circle-outer-ring" cx="50" cy="50" r="46" />
@@ -907,7 +901,7 @@ export function renderClassMolecularIntoContainer(
       btn.style.cssText = `width:${diameter}px; height:${diameter}px; left:${cx}px; top:${cy}px;`;
       btn.setAttribute(
         'aria-label',
-        `${s.shortDesc}: ${achievedCount} af ${totalStudents} elever har opnået udfordringen.`
+        tf('class_skill_aria', { title: s.shortDesc, done: achievedCount, total: totalStudents })
       );
       btn.innerHTML = `
         <svg class="circle-svg" viewBox="0 0 100 100" aria-hidden="true">

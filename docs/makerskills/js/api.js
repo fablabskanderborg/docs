@@ -1,5 +1,6 @@
-import { SUPABASE_URL, SUPABASE_ANON_KEY, PROOF_BUCKET, DEFAULT_POINTS, DOMAIN_MAP } from './config.js';
+import { SUPABASE_URL, SUPABASE_ANON_KEY, PROOF_BUCKET, DEFAULT_POINTS, DOMAIN_MAP, normalizeLang } from './config.js';
 import { state } from './state.js';
+import { getDateLocale, t, tf } from './i18n.js';
 import { sanitizeIcon } from './utils.js';
 
 export const supabaseClient = window.supabase
@@ -8,7 +9,7 @@ export const supabaseClient = window.supabase
 
 export function skillRowFromDb(s) {
   return {
-    lang: s.lang || 'da',
+    lang: normalizeLang(s.lang),
     cat: s.category,
     catTitle: s.category_title || '#',
     subCat: s.subcategory || '',
@@ -32,7 +33,7 @@ export function skillRowFromDb(s) {
 export function skillRowToDb(s) {
   return {
     id: s.id,
-    lang: s.lang || 'da',
+    lang: normalizeLang(s.lang),
     domain: DOMAIN_MAP[s.cat] || '💻 Software',
     category: s.cat,
     category_title: s.catTitle || '#',
@@ -53,7 +54,6 @@ export function skillRowToDb(s) {
   };
 }
 
-// === AUTH & PROFIL ===
 export async function getSession() {
   if (!supabaseClient) return null;
   const { data } = await supabaseClient.auth.getSession();
@@ -75,11 +75,10 @@ export async function updateProfilePreferences(userId, patch) {
   await supabaseClient.from('profiles').update(patch).eq('id', userId);
 }
 
-// === KATALOG (SKILLS, TÆRSKLER & FORBINDELSER) ===
 export async function fetchCatalog() {
   const [skillsRes, thRes, connRes] = await Promise.all([
-    supabaseClient.from('skills').select('*').order('level', { ascending: true }),
-    supabaseClient.from('skill_level_thresholds').select('*'),
+    supabaseClient.from('skills').select('*').in('lang', ['da', 'en']).order('level', { ascending: true }),
+    supabaseClient.from('skill_level_thresholds').select('*').in('lang', ['da', 'en']),
     supabaseClient.from('skill_connections').select('*')
   ]);
 
@@ -88,7 +87,7 @@ export async function fetchCatalog() {
   const skills = (skillsRes.data || []).map(skillRowFromDb);
   const thresholds = {};
   (thRes.data || []).forEach((r) => {
-    thresholds[`${r.lang || 'da'}::${r.category}::${r.level}`] = parseInt(r.threshold, 10);
+    thresholds[`${normalizeLang(r.lang)}::${r.category}::${r.level}`] = parseInt(r.threshold, 10);
   });
   const connections = (connRes.data || []).map((c) => ({
     from_skill_id: c.from_skill_id,
@@ -114,7 +113,7 @@ export async function deleteSkill(id, lang) {
   const { error } = await supabaseClient
     .from('skills')
     .delete()
-    .match({ id, lang: lang || 'da' });
+    .match({ id, lang: normalizeLang(lang) });
   if (error) throw error;
 }
 
@@ -122,11 +121,10 @@ export async function promoteSkillToOfficial(id, lang) {
   const { error } = await supabaseClient
     .from('skills')
     .update({ is_official: true, visibility: 'public' })
-    .match({ id, lang: lang || 'da' });
+    .match({ id, lang: normalizeLang(lang) });
   if (error) throw error;
 }
 
-// === BRUGERPROGRESSION & PRIVAT STORAGE ===
 export async function fetchUserProgress(userId) {
   const { data, error } = await supabaseClient
     .from('user_skills')
@@ -244,7 +242,6 @@ export async function resolveProofDisplayUrl(pathOrDataUrl) {
   return data.signedUrl;
 }
 
-// === HOLD & MEDLEMMER ===
 export async function fetchEnrolledClasses(userId) {
   const { data, error } = await supabaseClient
     .from('class_members')
@@ -270,7 +267,7 @@ export async function joinClassByCode(userId, code) {
   });
   if (error) throw new Error(error.message);
   const cls = Array.isArray(data) ? data[0] : data;
-  if (!cls) throw new Error(`Fandt intet hold med koden: ${code}`);
+  if (!cls) throw new Error(tf('err_class_not_found', { code }));
   return cls;
 }
 
@@ -302,7 +299,7 @@ export async function fetchClassOverviewData(classId) {
   const students = members
     .map((m) => {
       const prof = profRes.data?.find((p) => p.id === m.user_id);
-      const name = prof?.full_name || prof?.username || `Elev (${m.user_id.slice(0, 5)})`;
+      const name = prof?.full_name || prof?.username || `${t('student_fallback')} (${m.user_id.slice(0, 5)})`;
       const progress = {};
       const proofs = {};
       const completedAt = {};
@@ -317,12 +314,11 @@ export async function fetchClassOverviewData(classId) {
         });
       return { id: m.user_id, name, progress, proofs, completedAt, verifiedBy };
     })
-    .sort((a, b) => a.name.localeCompare(b.name, 'da'));
+    .sort((a, b) => a.name.localeCompare(b.name, getDateLocale()));
 
   return { students };
 }
 
-// === AVATAR (SEPARAT 'avatars'-BUCKET) ===
 export async function uploadUserAvatar(userId, jpegBlob) {
   const filePath = `${userId}/avatar.jpg`;
   const { error } = await supabaseClient.storage
@@ -355,7 +351,6 @@ export async function resolveAvatarDisplayUrl(avatarPath) {
   return data.signedUrl;
 }
 
-// === BONUSPOINT (FEEDBACK = 1 PT + GIV-DET-VIDERE = 2 PT) ===
 export async function fetchMyBonusBreakdown(userId) {
   const [mentorRes, fbRes] = await Promise.all([
     supabaseClient.from('skill_mentorships').select('points_awarded').eq('mentor_id', userId),
@@ -430,12 +425,11 @@ export async function saveSkillMentorship(learnerId, skillId, mentorId, classId 
   if (error) throw error;
 }
 
-// === BRUGERFEEDBACK ===
 export async function fetchUserFeedbackForSkill(userId, skillId, lang, version = 1) {
   const { data } = await supabaseClient
     .from('skill_feedback')
     .select('*')
-    .match({ user_id: userId, skill_id: skillId, lang, skill_version: version })
+    .match({ user_id: userId, skill_id: skillId, lang: normalizeLang(lang), skill_version: version })
     .maybeSingle();
   return data || null;
 }
@@ -456,21 +450,19 @@ export async function fetchFeedbackSummary() {
   return data || [];
 }
 
-// === ADGANGSKODE-NULSTILLING ===
 export async function sendPasswordResetEmail(email) {
-  if (!supabaseClient) throw new Error('Ingen forbindelse til Supabase.');
+  if (!supabaseClient) throw new Error(t('err_no_supabase'));
   const redirectTo = `${window.location.origin}${window.location.pathname}`;
   const { error } = await supabaseClient.auth.resetPasswordForEmail(email, { redirectTo });
   if (error) throw error;
 }
 
 export async function updateUserPassword(newPassword) {
-  if (!supabaseClient) throw new Error('Ingen forbindelse til Supabase.');
+  if (!supabaseClient) throw new Error(t('err_no_supabase'));
   const { error } = await supabaseClient.auth.updateUser({ password: newPassword });
   if (error) throw error;
 }
 
-// === ADMIN: BRUGER- & ROLLETILDELING ===
 export async function adminSearchUsersByEmail(query) {
   const { data, error } = await supabaseClient.rpc('admin_search_users_by_email', {
     p_query: query
@@ -495,7 +487,6 @@ export async function adminUpdateUserRoleAndProfile({ userId, fullName, institut
   if (error) throw error;
 }
 
-// === LOKATIONSPROFILER (VÆRKSTED, MASKINER & SOFTWARE) ===
 export async function fetchLocations() {
   if (!supabaseClient) return [];
   const [locRes, itemRes] = await Promise.all([

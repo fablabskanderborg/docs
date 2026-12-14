@@ -1,6 +1,14 @@
-import { DEFAULT_POINTS, DOMAIN_MAP, MAKER_DEFAULT_DOMAINS } from './config.js';
+import {
+  DEFAULT_POINTS,
+  DOMAIN_MAP,
+  MAKER_DEFAULT_DOMAINS,
+  getCanonicalCategory,
+  getPairedCategory,
+  matchesCategoryList,
+  normalizeLang
+} from './config.js';
 import { state, roles } from './state.js';
-import { applyTranslations, loadTranslations, t } from './i18n.js';
+import { applyTranslations, getDateLocale, getDomainLabel, loadTranslations, t, tf } from './i18n.js';
 import { compressImageToBlob, esc, fireSideConfetti, refreshIcons, triggerScreenShake } from './utils.js';
 import {
   fetchAndClearUnseenMentorships,
@@ -60,7 +68,6 @@ function safeParseJson(key, fallback) {
   }
 }
 
-// === TEMA, TRÆ-DESIGN & SPROG ===
 function applyTheme(themeName) {
   state.theme = themeName || 'green-dark';
   document.documentElement.setAttribute('data-theme', state.theme);
@@ -88,16 +95,16 @@ async function handleThemeChange(newTheme) {
 }
 
 async function handleLanguageChange(newLang) {
-  await loadTranslations(newLang);
-  if (state.user) await updateProfilePreferences(state.user.id, { preferred_language: newLang });
+  const norm = normalizeLang(newLang);
+  await loadTranslations(norm);
+  if (state.user) await updateProfilePreferences(state.user.id, { preferred_language: norm });
   updateViewFilterOptions();
   renderApp();
 }
 
-// === AVATAR-UPLOAD FRA STAM-BOBLEN (MOLEKYLÆR VISNING) ===
 function triggerAvatarUpload() {
   if (!state.user || !supabaseClient) {
-    alert('Log ind for at uploade dit eget avatarbillede.');
+    alert(t('alert_login_avatar'));
     return;
   }
   const input = document.createElement('input');
@@ -113,13 +120,12 @@ function triggerAvatarUpload() {
       state.avatarPath = path;
       renderApp();
     } catch (err) {
-      alert(`Kunne ikke uploade avatar: ${err.message}`);
+      alert(`${t('err_upload_avatar')} ${err.message}`);
     }
   };
   input.click();
 }
 
-// === VISNINGSTILSTAND (TRÆ vs. WCAG-LISTE & A4-PRINT) ===
 function setViewMode(mode) {
   state.viewMode = mode === 'list' ? 'list' : 'tree';
   localStorage.setItem('ms_viewMode', state.viewMode);
@@ -132,7 +138,7 @@ function getFilteredSkills() {
   let langSkills = state.allSkills.filter((s) => (s.lang || 'da') === state.lang);
   if (langSkills.length === 0) langSkills = state.allSkills.filter((s) => (s.lang || 'da') === 'da');
 
-  let available = langSkills.filter((s) => !state.hiddenCats.includes(s.cat));
+  let available = langSkills.filter((s) => !matchesCategoryList(state.hiddenCats, s.cat));
   if (state.selectedViewFilter === 'MAKER_DEFAULT') {
     available = available.filter((s) => MAKER_DEFAULT_DOMAINS.includes(DOMAIN_MAP[s.cat] || '💻 Software'));
   } else if (state.selectedViewFilter.startsWith('DOMAIN:')) {
@@ -141,7 +147,9 @@ function getFilteredSkills() {
   } else if (state.selectedViewFilter !== 'ALL') {
     const cls = state.enrolledClasses.find((c) => c.id === state.selectedViewFilter);
     if (cls?.categories?.length) {
-      const allowedIds = new Set(state.allSkills.filter((s) => cls.categories.includes(s.cat)).map((s) => s.id));
+      const allowedIds = new Set(
+        state.allSkills.filter((s) => matchesCategoryList(cls.categories, s.cat)).map((s) => s.id)
+      );
       available = available.filter((s) => allowedIds.has(s.id));
     }
   }
@@ -176,11 +184,11 @@ function updateViewFilterOptions() {
   ];
   if (doms.length > 1) {
     const grp = document.createElement('optgroup');
-    grp.label = '— Områder —';
+    grp.label = t('opt_domains_group');
     doms.forEach((d) => {
       const opt = document.createElement('option');
       opt.value = `DOMAIN:${d}`;
-      opt.textContent = `📂 ${d}`;
+      opt.textContent = `📂 ${getDomainLabel(d)}`;
       grp.appendChild(opt);
     });
     select.appendChild(grp);
@@ -255,7 +263,6 @@ async function renderApp() {
   refreshIcons();
 }
 
-// === AUTH & INITIALISERING ===
 function updateRoleButtons() {
   document.getElementById('adminBtn').style.display = roles.canManageClasses() ? 'inline-flex' : 'none';
   document.getElementById('adminLiveEditBtn').style.display = roles.canEditOfficialTree() ? 'inline-flex' : 'none';
@@ -270,11 +277,14 @@ async function hydrateLoggedInUser(user) {
   const prof = await fetchProfile(user.id);
 
   state.role = prof?.role || 'student';
-  state.userName = prof?.full_name || user.user_metadata?.full_name || user.email?.split('@')[0] || 'Bruger';
+  state.userName = prof?.full_name || user.user_metadata?.full_name || user.email?.split('@')[0] || t('participant');
   state.avatarPath = prof?.avatar_url || '';
   if (prof?.theme) applyTheme(prof.theme);
-  if (prof?.preferred_language && prof.preferred_language !== state.lang) {
-    await loadTranslations(prof.preferred_language);
+  if (prof?.preferred_language) {
+    const normPref = normalizeLang(prof.preferred_language);
+    if (normPref !== state.lang) {
+      await loadTranslations(normPref);
+    }
   }
 
   const [progRes, classes, bonusRes, unseenMentorships] = await Promise.all([
@@ -348,7 +358,7 @@ async function initData() {
     state.locations = locations;
     localStorage.setItem('ms_allSkills', JSON.stringify(state.allSkills));
   } catch (err) {
-    console.error('Init fejl:', err);
+    console.error('Init error:', err);
     state.allSkills = safeParseJson('ms_allSkills', []);
     if (state.allSkills.length === 0) {
       const emptyTitle = document.getElementById('emptyTitle');
@@ -367,13 +377,13 @@ async function handleAuthSubmit(e) {
   const email = document.getElementById('authEmail').value.trim();
   const password = document.getElementById('authPassword').value.trim();
   const fullName = document.getElementById('authName').value.trim();
-  const prefLang = document.getElementById('authPrefLang').value;
+  const prefLang = normalizeLang(document.getElementById('authPrefLang').value);
   const prefTheme = document.getElementById('authPrefTheme').value;
 
   try {
     let user;
     if (state.isSignUpMode) {
-      if (!fullName) return alert('Udfyld dit fulde navn.');
+      if (!fullName) return alert(t('alert_fill_fullname'));
       const { data, error } = await supabaseClient.auth.signUp({
         email,
         password,
@@ -381,7 +391,7 @@ async function handleAuthSubmit(e) {
       });
       if (error) throw error;
       user = data.user;
-      alert('Bruger oprettet!');
+      alert(t('alert_user_created'));
     } else {
       const { data, error } = await supabaseClient.auth.signInWithPassword({ email, password });
       if (error) throw error;
@@ -396,12 +406,12 @@ async function handleAuthSubmit(e) {
     }
     await renderApp();
   } catch (err) {
-    alert(`Login fejl: ${err.message}`);
+    alert(`${t('err_login')} ${err.message}`);
   }
 }
 
 async function handleSignOut() {
-  if (hasUnsavedEditorChanges() && !confirm('Du har ugemte ændringer i editoren. Log ud alligevel?')) return;
+  if (hasUnsavedEditorChanges() && !confirm(t('confirm_logout_unsaved'))) return;
   await supabaseClient.auth.signOut();
   state.user = null;
   state.role = 'student';
@@ -422,7 +432,6 @@ async function handleSignOut() {
   await renderApp();
 }
 
-// === HOLD-MODAL ===
 function renderTeamModal() {
   const container = document.getElementById('userClassList');
   if (!state.user || state.enrolledClasses.length === 0) {
@@ -432,7 +441,7 @@ function renderTeamModal() {
   container.innerHTML = state.enrolledClasses
     .map((c) => `
       <div class="class-tag">
-        <span><strong>${esc(c.name)}</strong> (Kode: <code style="color:var(--accent-primary);">${esc(c.code || '-')}</code>)</span>
+        <span><strong>${esc(c.name)}</strong> (${esc(t('lbl_code'))} <code style="color:var(--accent-primary);">${esc(c.code || '-')}</code>)</span>
         <span style="font-size:0.78rem;">${esc(c.requireValidation ? t('validation_required_badge') : t('validation_free_badge'))}</span>
       </div>
     `)
@@ -440,7 +449,7 @@ function renderTeamModal() {
 }
 
 async function handleJoinCode(inputId, closeModalId) {
-  if (!state.user) return alert('Log ind for at tilmelde dig et hold.');
+  if (!state.user) return alert(t('alert_login_join'));
   const input = document.getElementById(inputId);
   const code = input.value.trim().toUpperCase();
   if (code.length !== 5) return alert(t('join_code_desc'));
@@ -455,13 +464,12 @@ async function handleJoinCode(inputId, closeModalId) {
     updateViewFilterOptions();
     renderTeamModal();
     await renderApp();
-    alert(`Du er nu tilmeldt: ${cls.name}!`);
+    alert(tf('alert_joined_class', { name: cls.name }));
   } catch (err) {
     alert(err.message);
   }
 }
 
-// === SPLASH & TUTORIAL ===
 function showSpecialSplash(icon, header, sub, title) {
   document.getElementById('splashIcon').textContent = icon;
   document.getElementById('splashHeader').textContent = header;
@@ -515,7 +523,6 @@ function closeTutorial() {
   localStorage.setItem('ms_hasSeenTutorial', 'true');
 }
 
-// === EVENT LISTENERS & OPSTART ===
 function wireEvents() {
   document.getElementById('userLangSelect').addEventListener('change', (e) => handleLanguageChange(e.target.value));
   document.getElementById('settingsLangSelect').addEventListener('change', (e) => handleLanguageChange(e.target.value));
@@ -591,14 +598,14 @@ function wireEvents() {
   document.getElementById('btnForgotPassword')?.addEventListener('click', async () => {
     let email = document.getElementById('authEmail').value.trim();
     if (!email) {
-      email = (prompt('Indtast den e-mailadresse, du vil nulstille adgangskoden for:') || '').trim();
+      email = (prompt(t('prompt_reset_email')) || '').trim();
     }
     if (!email) return;
     try {
       await sendPasswordResetEmail(email);
       alert(t('forgot_password_sent'));
     } catch (err) {
-      alert(`Kunne ikke sende nulstillingslink: ${err.message}`);
+      alert(`${t('err_send_reset')} ${err.message}`);
     }
   });
 
@@ -609,14 +616,14 @@ function wireEvents() {
   document.getElementById('resetPasswordForm')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const pwd = document.getElementById('newPasswordInput').value.trim();
-    if (pwd.length < 6) return alert('Adgangskoden skal være på mindst 6 tegn.');
+    if (pwd.length < 6) return alert(t('alert_pwd_min'));
     try {
       await updateUserPassword(pwd);
       document.getElementById('newPasswordInput').value = '';
       document.getElementById('resetPasswordModal').style.display = 'none';
-      alert('✅ Din adgangskode er nu opdateret!');
+      alert(t('alert_pwd_updated'));
     } catch (err) {
-      alert(`Kunne ikke opdatere adgangskode: ${err.message}`);
+      alert(`${t('err_update_pwd')} ${err.message}`);
     }
   });
 
@@ -625,7 +632,6 @@ function wireEvents() {
   document.getElementById('adminLiveEditBtn').addEventListener('click', () => openVisualEditor());
   document.getElementById('btnCloseSplash').addEventListener('click', () => { document.getElementById('titleSplash').style.display = 'none'; });
 
-  // Bonus / Giv-det-videre historik fra footeren
   document.getElementById('footerBonusBtn')?.addEventListener('click', openMyBonusHistoryModal);
   document.getElementById('btnCloseBonusHistory')?.addEventListener('click', () => {
     document.getElementById('bonusHistoryModal').style.display = 'none';
@@ -640,7 +646,6 @@ function wireEvents() {
     document.getElementById('branchInfoModal').style.display = 'none';
   });
 
-  // (D) Luk alle modaler ved klik udenfor (på baggrunden)
   const backdropCloseMap = [
     ['adminModal', closeAdminModal],
     ['customSkillModal', closeCustomSkillModal],
@@ -724,14 +729,18 @@ async function openMyBonusHistoryModal() {
   const listEl = document.getElementById('bonusHistoryList');
   if (!modal) return;
 
-  summaryEl.textContent = `Feedback: ${state.feedbackPointsEarned} pt  +  Giv det videre: ${state.mentorPointsOnly} pt  =  ${state.mentorPointsEarned} pt`;
+  summaryEl.textContent = tf('bonus_summary_line', {
+    fb: state.feedbackPointsEarned,
+    mentor: state.mentorPointsOnly,
+    total: state.mentorPointsEarned
+  });
   if (!state.user || !supabaseClient) {
     listEl.innerHTML = `<div class="history-empty">${esc(t('fb_login_required'))}</div>`;
     modal.style.display = 'flex';
     return;
   }
 
-  listEl.innerHTML = '<div class="history-empty">Indlæser...</div>';
+  listEl.innerHTML = `<div class="history-empty">${esc(t('loading_short'))}</div>`;
   modal.style.display = 'flex';
 
   const rows = await fetchMentorshipHistory(state.user.id);
@@ -740,11 +749,16 @@ async function openMyBonusHistoryModal() {
     return;
   }
 
+  const langSkills = state.allSkills.filter((s) => (s.lang || 'da') === state.lang);
   const skillMap = new Map(state.allSkills.map((s) => [s.id, s]));
+  langSkills.forEach((s) => skillMap.set(s.id, s));
+
   listEl.innerHTML = rows
     .map((r) => {
       const sk = skillMap.get(r.skill_id);
-      const dt = r.created_at ? new Date(r.created_at).toLocaleDateString('da-DK', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+      const dt = r.created_at
+        ? new Date(r.created_at).toLocaleDateString(getDateLocale(), { day: 'numeric', month: 'short', year: 'numeric' })
+        : '';
       return `
         <div class="history-entry-row" style="margin-bottom:8px;">
           <div>
@@ -785,7 +799,11 @@ function openBranchInfoModal(catName) {
     return;
   }
 
-  const item = loc.branchItems?.[catName] || null;
+  const item =
+    loc.branchItems?.[catName] ||
+    loc.branchItems?.[getCanonicalCategory(catName)] ||
+    loc.branchItems?.[getPairedCategory(catName)] ||
+    null;
   let html = '';
 
   if (item && (item.title || item.description || item.imageUrl)) {

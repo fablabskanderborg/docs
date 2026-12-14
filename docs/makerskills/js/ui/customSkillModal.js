@@ -99,8 +99,8 @@ async function handleSubmitCustomSkill(e) {
     state.allSkills.push(created);
     closeCustomSkillModal();
     onCatalogChanged();
-    alert('Din egen udfordring er nu oprettet!');
+    alert(t('custom_created_alert'));
   } catch (err) {
-    alert(`Kunne ikke oprette udfordring: ${err.message}`);
+    alert(`${t('err_create_custom')} ${err.message}`);
   }
 }

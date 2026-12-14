@@ -1,6 +1,13 @@
-import { DEFAULT_POINTS, DOMAIN_MAP } from '../config.js';
+import {
+  DEFAULT_POINTS,
+  DOMAIN_MAP,
+  getCanonicalCategory,
+  getPairedCategory,
+  matchesCategoryList,
+  normalizeLang
+} from '../config.js';
 import { state, roles } from '../state.js';
-import { t } from '../i18n.js';
+import { getDateLocale, getDomainLabel, t, tf } from '../i18n.js';
 import {
   compressImageToBlob,
   downloadCSV,
@@ -41,11 +48,10 @@ import { renderClassMolecularIntoContainer, renderMolecularIntoContainer } from 
 import { renderClassHexViewIntoContainer, renderHexViewIntoContainer } from './hexView.js';
 
 let cbs = {};
-let activeClassOverview = null; // { cls, skills, stats, expandedDomains, expandedCategories, tab, range, specificDate, branchFilter, studentFilter }
-let studentOverlayTab = 'tree'; // 'tree' | 'history'
-let studentHistoryRange = 'all'; // 'today' | '7d' | '30d' | 'all'
+let activeClassOverview = null;
+let studentOverlayTab = 'tree';
+let studentHistoryRange = 'all';
 
-// === DATO-HJÆLPERE (LOKAL DANSK TIDSZONE) ===
 function toLocalDateKey(dateObj) {
   if (!(dateObj instanceof Date) || Number.isNaN(dateObj.getTime())) return null;
   const y = dateObj.getFullYear();
@@ -65,13 +71,13 @@ function getOffsetDateKey(daysBack) {
 }
 
 function formatDateHeading(dateKey) {
-  if (!dateKey || dateKey === 'UNKNOWN') return 'Tidligere (uden tidsstempel)';
+  if (!dateKey || dateKey === 'UNKNOWN') return t('admin_date_unknown');
   const todayKey = getTodayDateKey();
   const yesterdayKey = getOffsetDateKey(1);
 
   const [y, m, d] = dateKey.split('-').map(Number);
   const dateObj = new Date(y, m - 1, d);
-  const formatted = dateObj.toLocaleDateString('da-DK', {
+  const formatted = dateObj.toLocaleDateString(getDateLocale(), {
     weekday: 'long',
     day: 'numeric',
     month: 'short',
@@ -79,8 +85,8 @@ function formatDateHeading(dateKey) {
   });
   const cap = formatted.charAt(0).toUpperCase() + formatted.slice(1);
 
-  if (dateKey === todayKey) return `I dag – ${cap}`;
-  if (dateKey === yesterdayKey) return `I går – ${cap}`;
+  if (dateKey === todayKey) return tf('admin_date_today_prefix', { date: cap });
+  if (dateKey === yesterdayKey) return tf('admin_date_yesterday_prefix', { date: cap });
   return cap;
 }
 
@@ -88,7 +94,7 @@ function formatClockTime(isoString) {
   if (!isoString) return '--:--';
   const d = new Date(isoString);
   if (Number.isNaN(d.getTime())) return '--:--';
-  return d.toLocaleTimeString('da-DK', { hour: '2-digit', minute: '2-digit' });
+  return d.toLocaleTimeString(getDateLocale(), { hour: '2-digit', minute: '2-digit' });
 }
 
 function getSkillMetaMap(skillsList) {
@@ -97,9 +103,16 @@ function getSkillMetaMap(skillsList) {
   return map;
 }
 
+function getLangSkillMetaMap() {
+  const map = new Map();
+  state.allSkills.forEach((s) => map.set(s.id, s));
+  state.allSkills.filter((s) => (s.lang || 'da') === state.lang).forEach((s) => map.set(s.id, s));
+  return map;
+}
+
 function buildAchievedHistoryEntries(students, allowedSkills) {
   const skillMap = getSkillMetaMap(allowedSkills);
-  const fallbackMap = getSkillMetaMap(state.allSkills);
+  const fallbackMap = getLangSkillMetaMap();
   const entries = [];
 
   students.forEach((stu) => {
@@ -110,7 +123,7 @@ function buildAchievedHistoryEntries(students, allowedSkills) {
     Object.keys(prog).forEach((skillId) => {
       if (!isSkillAchieved(prog, skillId)) return;
       const skill = skillMap.get(skillId);
-      if (!skill) return; // Kun udfordringer der hører til holdets aktive grene
+      if (!skill) return;
 
       const rawTs = compMap[skillId] || null;
       const dateObj = rawTs ? new Date(rawTs) : null;
@@ -133,7 +146,7 @@ function buildAchievedHistoryEntries(students, allowedSkills) {
     });
   });
 
-  entries.sort((a, b) => b.timestampMs - a.timestampMs || a.studentName.localeCompare(b.studentName, 'da'));
+  entries.sort((a, b) => b.timestampMs - a.timestampMs || a.studentName.localeCompare(b.studentName, getDateLocale()));
   return entries;
 }
 
@@ -186,7 +199,7 @@ function renderGroupedHistoryMarkup(entries, { showStudentName = true }) {
       <section class="history-day-group">
         <div class="history-day-header">
           <span>📅 ${esc(formatDateHeading(dateKey))}</span>
-          <span>${dayItems.length} opnåede • ${dayPoints} pt</span>
+          <span>${esc(tf('admin_history_day_stats', { count: dayItems.length, pts: dayPoints }))}</span>
         </div>
         <div class="history-day-list">
           ${dayItems
@@ -246,10 +259,10 @@ export function initAdminView(callbacks) {
   document.getElementById('btnReloadSupabase').addEventListener('click', async () => {
     localStorage.removeItem('ms_allSkills');
     await cbs.onReloadAll();
-    alert('Friske data hentet fra Supabase.');
+    alert(t('admin_reloaded_alert'));
   });
   document.getElementById('btnClearCache').addEventListener('click', () => {
-    if (confirm('Ryd lokal browser-cache?')) {
+    if (confirm(t('admin_confirm_clear_cache'))) {
       Object.keys(localStorage)
         .filter((k) => k.startsWith('ms_'))
         .forEach((k) => localStorage.removeItem(k));
@@ -301,7 +314,6 @@ export function initAdminView(callbacks) {
   document.getElementById('btnCancelEditUser')?.addEventListener('click', hideAdminUserEditForm);
   document.getElementById('btnCancelEditUserBottom')?.addEventListener('click', hideAdminUserEditForm);
 
-  // Lokationsprofiler
   document.getElementById('adminLocationSelect')?.addEventListener('change', renderSelectedLocationEditor);
   document.getElementById('btnNewLocation')?.addEventListener('click', handleNewLocation);
   document.getElementById('btnSaveLocation')?.addEventListener('click', handleSaveLocation);
@@ -314,7 +326,7 @@ export function initAdminView(callbacks) {
 
 export async function openAdminModal() {
   if (!roles.canManageClasses()) return;
-  document.getElementById('adminRoleSubtitle').textContent = `Logget ind som: ${t(`role_${state.role}`)}`;
+  document.getElementById('adminRoleSubtitle').textContent = tf('admin_logged_in_as', { role: t(`role_${state.role}`) });
   document.getElementById('adminOnlyEditorCard').style.display = roles.canEditOfficialTree() ? 'block' : 'none';
   const usersCard = document.getElementById('adminOnlyUsersCard');
   if (usersCard) usersCard.style.display = roles.isAdmin() ? 'block' : 'none';
@@ -372,19 +384,23 @@ function renderGlobalCategoryToggles() {
   Object.entries(byDom).forEach(([dom, domCats]) => {
     const box = document.createElement('div');
     box.className = 'domain-group-box';
-    box.innerHTML = `<div class="domain-group-header"><span>${esc(dom)}</span></div>`;
+    box.innerHTML = `<div class="domain-group-header"><span>${esc(getDomainLabel(dom))}</span></div>`;
     const list = document.createElement('div');
     list.className = 'domain-group-items';
 
     domCats.forEach((cat) => {
+      const canonical = getCanonicalCategory(cat);
       const label = document.createElement('label');
       label.style.cssText = 'display:flex; gap:8px; align-items:center; font-size:0.86rem; cursor:pointer;';
       const cb = document.createElement('input');
       cb.type = 'checkbox';
-      cb.checked = !state.hiddenCats.includes(cat);
+      cb.checked = !matchesCategoryList(state.hiddenCats, cat);
       cb.addEventListener('change', () => {
-        if (cb.checked) state.hiddenCats = state.hiddenCats.filter((x) => x !== cat);
-        else if (!state.hiddenCats.includes(cat)) state.hiddenCats.push(cat);
+        if (cb.checked) {
+          state.hiddenCats = state.hiddenCats.filter((x) => getCanonicalCategory(x) !== canonical);
+        } else if (!matchesCategoryList(state.hiddenCats, cat)) {
+          state.hiddenCats.push(canonical);
+        }
         localStorage.setItem('ms_hiddenCats', JSON.stringify(state.hiddenCats));
         cbs.onAppChanged();
       });
@@ -399,7 +415,7 @@ function renderGlobalCategoryToggles() {
 }
 
 function setAllGlobalCats(showAll) {
-  const cats = [...new Set(state.allSkills.filter((s) => (s.lang || 'da') === state.lang).map((s) => s.cat))];
+  const cats = [...new Set(state.allSkills.filter((s) => (s.lang || 'da') === state.lang).map((s) => getCanonicalCategory(s.cat)))];
   state.hiddenCats = showAll ? [] : cats;
   localStorage.setItem('ms_hiddenCats', JSON.stringify(state.hiddenCats));
   renderGlobalCategoryToggles();
@@ -411,7 +427,7 @@ function renderCustomSkillsForStaff() {
   const customSkills = state.allSkills.filter((s) => !s.isOfficial && (s.lang || 'da') === state.lang);
 
   if (customSkills.length === 0) {
-    container.innerHTML = '<span style="font-size:0.84rem; color:var(--text-muted);">Ingen bruger- eller superbruger-udfordringer oprettet endnu.</span>';
+    container.innerHTML = `<span style="font-size:0.84rem; color:var(--text-muted);">${esc(t('admin_no_custom_skills'))}</span>`;
     return;
   }
 
@@ -422,7 +438,7 @@ function renderCustomSkillsForStaff() {
     row.innerHTML = `
       <div>
         <strong>★ ${esc(s.shortDesc)}</strong>
-        <span style="font-size:0.78rem; color:var(--text-muted);">(${esc(s.cat)} • T${s.level} • ${s.points} pt)</span><br>
+        <span style="font-size:0.78rem; color:var(--text-muted);">(${esc(s.cat)} • ${esc(t('lvl_prefix'))}${s.level} • ${s.points} pt)</span><br>
         <span style="font-size:0.8rem; color:var(--text-muted);">${esc(s.fullDesc)}</span>
       </div>
     `;
@@ -434,7 +450,7 @@ function renderCustomSkillsForStaff() {
       const promoteBtn = document.createElement('button');
       promoteBtn.type = 'button';
       promoteBtn.className = 'btn btn-sm btn-success';
-      promoteBtn.textContent = '⬆ Gør officiel';
+      promoteBtn.textContent = t('admin_btn_promote_official');
       promoteBtn.addEventListener('click', async () => {
         await promoteSkillToOfficial(s.id, s.lang);
         s.isOfficial = true;
@@ -449,9 +465,9 @@ function renderCustomSkillsForStaff() {
       const delBtn = document.createElement('button');
       delBtn.type = 'button';
       delBtn.className = 'btn btn-sm btn-danger';
-      delBtn.textContent = '🗑️ Slet';
+      delBtn.textContent = t('admin_btn_delete');
       delBtn.addEventListener('click', async () => {
-        if (!confirm(`Slet "${s.shortDesc}"?`)) return;
+        if (!confirm(tf('ve_confirm_delete', { title: s.shortDesc }))) return;
         await deleteSkill(s.id, s.lang);
         state.allSkills = state.allSkills.filter((x) => !(x.id === s.id && x.lang === s.lang));
         renderCustomSkillsForStaff();
@@ -474,7 +490,7 @@ async function renderManagedClasses() {
 
   const { data, error } = await query;
   if (error || !data?.length) {
-    container.innerHTML = '<span style="font-size:0.84rem; color:var(--text-muted);">Ingen hold oprettet endnu.</span>';
+    container.innerHTML = `<span style="font-size:0.84rem; color:var(--text-muted);">${esc(t('admin_no_classes'))}</span>`;
     return;
   }
 
@@ -489,7 +505,7 @@ async function renderManagedClasses() {
         <span style="margin-left:6px; font-size:0.75rem; color:${reqVal ? 'var(--pending-color)' : 'var(--text-muted)'};">
           ${esc(reqVal ? t('validation_required_badge') : t('validation_free_badge'))}
         </span><br>
-        <span style="font-size:0.78rem; color:var(--text-muted);">Kode: <strong style="color:var(--accent-primary);">${esc(cls.invite_code)}</strong> | Elever: ${cls.class_members?.[0]?.count || 0}</span>
+        <span style="font-size:0.78rem; color:var(--text-muted);">${esc(tf('admin_class_code_students', { code: cls.invite_code, count: cls.class_members?.[0]?.count || 0 }))}</span>
       </div>
     `;
 
@@ -499,19 +515,19 @@ async function renderManagedClasses() {
     const overviewBtn = document.createElement('button');
     overviewBtn.type = 'button';
     overviewBtn.className = 'btn btn-sm';
-    overviewBtn.textContent = '📊 Hold-overblik';
+    overviewBtn.textContent = t('admin_btn_class_overview');
     overviewBtn.addEventListener('click', () => openClassOverviewModal(cls, 'tree'));
 
     const todayBtn = document.createElement('button');
     todayBtn.type = 'button';
     todayBtn.className = 'btn btn-sm btn-success';
-    todayBtn.textContent = '📅 I dag & Historik';
+    todayBtn.textContent = t('admin_btn_today_history');
     todayBtn.addEventListener('click', () => openClassOverviewModal(cls, 'history'));
 
     const valBtn = document.createElement('button');
     valBtn.type = 'button';
     valBtn.className = `btn btn-sm ${reqVal ? 'btn-pending' : 'btn-secondary'}`;
-    valBtn.textContent = reqVal ? '🔒 Validering: TIL' : '🔓 Validering: FRA';
+    valBtn.textContent = reqVal ? t('admin_val_on') : t('admin_val_off');
     valBtn.addEventListener('click', async () => {
       await supabaseClient.from('classes').update({ require_validation: !reqVal }).eq('id', cls.id);
       state.enrolledClasses = await fetchEnrolledClasses(state.user.id);
@@ -521,8 +537,8 @@ async function renderManagedClasses() {
 
     const locSel = document.createElement('select');
     locSel.style.cssText = 'width:auto; min-height:36px; padding:4px 8px; font-size:0.78rem;';
-    locSel.title = 'Vælg lokationsprofil for dette hold';
-    locSel.innerHTML = `<option value="">📍 Ingen lokation</option>` +
+    locSel.title = t('admin_loc_select_title');
+    locSel.innerHTML = `<option value="">${esc(t('admin_loc_none_inline'))}</option>` +
       state.locations.map((l) => `<option value="${esc(l.id)}" ${cls.location_id === l.id ? 'selected' : ''}>📍 ${esc(l.name)}</option>`).join('');
     locSel.addEventListener('change', async (e) => {
       const val = e.target.value || null;
@@ -534,21 +550,21 @@ async function renderManagedClasses() {
     const catBtn = document.createElement('button');
     catBtn.type = 'button';
     catBtn.className = 'btn btn-sm btn-secondary';
-    catBtn.textContent = '⚙️ Grene';
+    catBtn.textContent = t('admin_btn_branches');
     catBtn.addEventListener('click', () => openClassCategoriesPanel(cls));
 
     const stuBtn = document.createElement('button');
     stuBtn.type = 'button';
     stuBtn.className = 'btn btn-sm btn-secondary';
-    stuBtn.textContent = '👥 Vis Elever';
+    stuBtn.textContent = t('admin_btn_show_students');
     stuBtn.addEventListener('click', () => viewClassProgress(cls));
 
     const delBtn = document.createElement('button');
     delBtn.type = 'button';
     delBtn.className = 'btn btn-sm btn-danger';
-    delBtn.textContent = 'Slet';
+    delBtn.textContent = t('admin_btn_delete_plain');
     delBtn.addEventListener('click', async () => {
-      if (!confirm(`Slet holdet "${cls.name}"?`)) return;
+      if (!confirm(tf('admin_confirm_delete_class', { name: cls.name }))) return;
       await supabaseClient.from('classes').delete().eq('id', cls.id);
       state.enrolledClasses = await fetchEnrolledClasses(state.user.id);
       renderManagedClasses();
@@ -575,7 +591,7 @@ async function handleCreateClass() {
     require_validation: reqVal,
     location_id: locId
   });
-  if (error) return alert(`Kunne ikke oprette hold: ${error.message}`);
+  if (error) return alert(`${t('admin_err_create_class')} ${error.message}`);
 
   nameInput.value = '';
   document.getElementById('newClassRequireValidation').checked = false;
@@ -585,7 +601,7 @@ async function handleCreateClass() {
 function openClassCategoriesPanel(cls) {
   state.editingClassId = cls.id;
   document.getElementById('adminStudentProgressView').style.display = 'none';
-  document.getElementById('classCategoriesTitle').textContent = `Grene for: ${cls.name}`;
+  document.getElementById('classCategoriesTitle').textContent = tf('admin_branches_for_class', { name: cls.name });
   const container = document.getElementById('classCategoriesCheckboxes');
   container.innerHTML = '';
 
@@ -600,8 +616,8 @@ function openClassCategoriesPanel(cls) {
     const cb = document.createElement('input');
     cb.type = 'checkbox';
     cb.className = 'class-cat-checkbox';
-    cb.value = cat;
-    cb.checked = allSelected || cls.active_categories.includes(cat);
+    cb.value = getCanonicalCategory(cat);
+    cb.checked = allSelected || matchesCategoryList(cls.active_categories, cat);
     lbl.append(cb, document.createTextNode(cat));
     container.appendChild(lbl);
   });
@@ -616,14 +632,14 @@ function toggleAllClassCats(checked) {
 async function saveClassCategories() {
   if (!state.editingClassId) return;
   const checked = Array.from(document.querySelectorAll('.class-cat-checkbox:checked')).map((cb) => cb.value);
-  const allCats = [...new Set(state.allSkills.filter((s) => (s.lang || 'da') === state.lang).map((s) => s.cat))];
+  const allCats = [...new Set(state.allSkills.filter((s) => (s.lang || 'da') === state.lang).map((s) => getCanonicalCategory(s.cat)))];
   const toSave = checked.length === allCats.length ? null : checked;
 
   const { error } = await supabaseClient
     .from('classes')
     .update({ active_categories: toSave })
     .eq('id', state.editingClassId);
-  if (error) return alert(`Fejl: ${error.message}`);
+  if (error) return alert(`${t('err_prefix')} ${error.message}`);
 
   document.getElementById('adminClassCategoriesView').style.display = 'none';
   state.editingClassId = null;
@@ -634,22 +650,24 @@ async function saveClassCategories() {
 
 async function viewClassProgress(cls) {
   document.getElementById('adminClassCategoriesView').style.display = 'none';
-  document.getElementById('progressClassTitle').textContent = `Elever på: ${cls.name}`;
+  document.getElementById('progressClassTitle').textContent = tf('admin_students_on_class_named', { name: cls.name });
   const list = document.getElementById('studentProgressList');
-  list.textContent = 'Henter elever...';
+  list.textContent = t('admin_fetching_students');
   document.getElementById('adminStudentProgressView').style.display = 'block';
 
   try {
     const { students } = await fetchClassOverviewData(cls.id);
     if (!students.length) {
-      list.innerHTML = '<span style="color:var(--text-muted);">Ingen elever tilmeldt endnu.</span>';
+      list.innerHTML = `<span style="color:var(--text-muted);">${esc(t('admin_no_students_yet'))}</span>`;
       return;
     }
 
     let classSkills = state.allSkills.filter((s) => (s.lang || 'da') === state.lang);
     if (classSkills.length === 0) classSkills = state.allSkills.filter((s) => (s.lang || 'da') === 'da');
     if (cls.active_categories?.length) {
-      const allowedIds = new Set(state.allSkills.filter((s) => cls.active_categories.includes(s.cat)).map((s) => s.id));
+      const allowedIds = new Set(
+        state.allSkills.filter((s) => matchesCategoryList(cls.active_categories, s.cat)).map((s) => s.id)
+      );
       classSkills = classSkills.filter((s) => allowedIds.has(s.id));
     }
 
@@ -667,8 +685,8 @@ async function viewClassProgress(cls) {
       row.innerHTML = `
         <div>
           <strong>${esc(stu.name)}</strong>
-          ${todayCount > 0 ? `<span class="today-pill-badge">✨ ${todayCount} i dag</span>` : ''}
-          ${pending > 0 ? `<span style="margin-left:6px; background:var(--pending-btn-bg); color:#fff; padding:2px 8px; border-radius:999px; font-size:0.74rem;">⏳ ${pending} afventer</span>` : ''}
+          ${todayCount > 0 ? `<span class="today-pill-badge">✨ ${todayCount} ${esc(t('today_short'))}</span>` : ''}
+          ${pending > 0 ? `<span style="margin-left:6px; background:var(--pending-btn-bg); color:#fff; padding:2px 8px; border-radius:999px; font-size:0.74rem;">${esc(tf('admin_pending_badge', { count: pending }))}</span>` : ''}
           <br><span style="font-size:0.78rem; color:var(--accent-primary);">${esc(title)}</span>
         </div>
       `;
@@ -701,16 +719,16 @@ async function viewClassProgress(cls) {
       const histBtn = document.createElement('button');
       histBtn.type = 'button';
       histBtn.className = 'btn btn-sm btn-secondary';
-      histBtn.textContent = '📅 Historik';
+      histBtn.textContent = t('admin_btn_history');
       histBtn.addEventListener('click', () => openStu('history'));
 
       const removeBtn = document.createElement('button');
       removeBtn.type = 'button';
       removeBtn.className = 'btn btn-sm btn-danger';
-      removeBtn.textContent = '🗑️ Fjern';
-      removeBtn.title = `Fjern ${stu.name} fra holdet`;
+      removeBtn.textContent = t('admin_btn_remove');
+      removeBtn.title = tf('admin_remove_student_title', { name: stu.name });
       removeBtn.addEventListener('click', async () => {
-        if (!confirm(`Er du sikker på, at du vil fjerne "${stu.name}" fra holdet "${cls.name}"?`)) return;
+        if (!confirm(tf('admin_confirm_remove_student', { student: stu.name, cls: cls.name }))) return;
         try {
           await removeStudentFromClass(cls.id, stu.id);
           if (state.user && stu.id === state.user.id) {
@@ -720,7 +738,7 @@ async function viewClassProgress(cls) {
           await viewClassProgress(cls);
           cbs.onAppChanged();
         } catch (err) {
-          alert(`Kunne ikke fjerne elev: ${err.message}`);
+          alert(`${t('admin_err_remove_student')} ${err.message}`);
         }
       });
 
@@ -729,13 +747,10 @@ async function viewClassProgress(cls) {
       list.appendChild(row);
     });
   } catch (err) {
-    list.innerHTML = `<span style="color:var(--exception-red);">Fejl ved hentning af elever: ${esc(err.message)}</span>`;
+    list.innerHTML = `<span style="color:var(--exception-red);">${esc(t('admin_err_fetch_students'))} ${esc(err.message)}</span>`;
   }
 }
 
-/* ============================================================================
-   HOLD-OVERBLIK & HOLD-HISTORIK (I DAG + FULD TIDSLINJE)
-   ============================================================================ */
 function buildClassStats(skillsList, students) {
   const bySkill = {};
   skillsList.forEach((s) => {
@@ -768,7 +783,7 @@ async function openClassOverviewModal(cls, initialTab = 'tree') {
   const grid = document.getElementById('classOverviewGrid');
   const hist = document.getElementById('classHistoryView');
   document.getElementById('classOverviewTitle').textContent = cls.name;
-  document.getElementById('classOverviewSubtitle').textContent = 'Henter holddata...';
+  document.getElementById('classOverviewSubtitle').textContent = t('admin_fetching_class_data');
   grid.innerHTML = '';
   hist.innerHTML = '';
   modal.style.display = 'flex';
@@ -780,7 +795,9 @@ async function openClassOverviewModal(cls, initialTab = 'tree') {
       classSkills = state.allSkills.filter((s) => (s.lang || 'da') === 'da');
     }
     if (cls.active_categories?.length) {
-      const allowedIds = new Set(state.allSkills.filter((s) => cls.active_categories.includes(s.cat)).map((s) => s.id));
+      const allowedIds = new Set(
+        state.allSkills.filter((s) => matchesCategoryList(cls.active_categories, s.cat)).map((s) => s.id)
+      );
       classSkills = classSkills.filter((s) => allowedIds.has(s.id));
     }
 
@@ -800,13 +817,13 @@ async function openClassOverviewModal(cls, initialTab = 'tree') {
 
     renderClassOverviewContent();
   } catch (err) {
-    document.getElementById('classOverviewSubtitle').textContent = `Fejl: ${err.message}`;
+    document.getElementById('classOverviewSubtitle').textContent = `${t('err_prefix')} ${err.message}`;
   }
 }
 
 function renderClassOverviewContent() {
   if (!activeClassOverview) return;
-  const { cls, skills, stats, tab } = activeClassOverview;
+  const { skills, stats, tab } = activeClassOverview;
   const grid = document.getElementById('classOverviewGrid');
   const hist = document.getElementById('classHistoryView');
   const legend = document.getElementById('classOverviewLegend');
@@ -824,8 +841,12 @@ function renderClassOverviewContent() {
     (s) => stats.totalStudents > 0 && (stats.bySkill[s.id]?.achieved.length || 0) === stats.totalStudents
   ).length;
 
-  document.getElementById('classOverviewSubtitle').textContent =
-    `${stats.totalStudents} elever • ${todayCount} opnået i dag • ${allCompletedSkills} / ${skills.length} udfordringer opnået af alle`;
+  document.getElementById('classOverviewSubtitle').textContent = tf('admin_class_overview_sub', {
+    students: stats.totalStudents,
+    today: todayCount,
+    done: allCompletedSkills,
+    total: skills.length
+  });
 
   if (tab === 'history') {
     grid.style.display = 'none';
@@ -886,7 +907,7 @@ function renderClassHistoryPanel(container, allEntries) {
   container.innerHTML = `
     <div class="history-toolbar">
       <div class="history-filter-row">
-        <div class="history-filter-pills" role="group" aria-label="Vælg tidsrum">
+        <div class="history-filter-pills" role="group" aria-label="${esc(t('admin_range_aria'))}">
           ${rangeButtons
             .map(
               ([val, lbl]) => `
@@ -906,7 +927,7 @@ function renderClassHistoryPanel(container, allEntries) {
           <input type="date" id="classHistDateInput" value="${esc(ov.specificDate)}">
         </label>
 
-        <select id="classHistStudentSelect" aria-label="Filtrér på elev">
+        <select id="classHistStudentSelect" aria-label="${esc(t('admin_filter_student_aria'))}">
           <option value="">${esc(t('all_students'))} (${ov.stats.totalStudents})</option>
           ${ov.stats.students
             .map(
@@ -915,7 +936,7 @@ function renderClassHistoryPanel(container, allEntries) {
             .join('')}
         </select>
 
-        <select id="classHistBranchSelect" aria-label="Filtrér på gren">
+        <select id="classHistBranchSelect" aria-label="${esc(t('admin_filter_branch_aria'))}">
           <option value="">${esc(t('all_branches'))}</option>
           ${branches
             .map((b) => `<option value="${esc(b)}" ${ov.branchFilter === b ? 'selected' : ''}>${esc(b)}</option>`)
@@ -980,8 +1001,11 @@ function renderClassHistoryPanel(container, allEntries) {
   });
 
   container.querySelector('#btnExportClassHistoryCsv')?.addEventListener('click', () => {
-    if (!filtered.length) return alert('Ingen historik at eksportere for det valgte filter.');
-    const rows = [['Dato', 'Klokkeslaet', 'Hold', 'Elev', 'Gren', 'Trin', 'Udfordring', 'Point', 'Godkendt']];
+    if (!filtered.length) return alert(t('admin_no_history_export'));
+    const headers = state.lang === 'en'
+      ? ['Date', 'Time', 'Class', 'Student', 'Branch', 'Level', 'Challenge', 'Points', 'Verified']
+      : ['Dato', 'Klokkeslaet', 'Hold', 'Elev', 'Gren', 'Trin', 'Udfordring', 'Point', 'Godkendt'];
+    const rows = [headers];
     filtered.forEach((item) => {
       rows.push([
         item.dateKey === 'UNKNOWN' ? '' : item.dateKey,
@@ -992,11 +1016,11 @@ function renderClassHistoryPanel(container, allEntries) {
         item.level,
         item.skillTitle,
         item.points,
-        item.verified ? 'Ja' : 'Nej'
+        item.verified ? t('csv_yes') : t('csv_no')
       ]);
     });
     const safeName = ov.cls.name.toLowerCase().replace(/[^a-z0-9æøå_-]+/gi, '-');
-    downloadCSV(`historik-${safeName}-${getTodayDateKey()}.csv`, rows);
+    downloadCSV(`history-${safeName}-${getTodayDateKey()}.csv`, rows);
   });
 }
 
@@ -1005,8 +1029,13 @@ function openClassSkillMissingModal(skill) {
   const { stats } = activeClassOverview;
   const stat = stats.bySkill[skill.id] || { achieved: [], pending: [], inProgress: [], notStarted: [], missing: [] };
 
-  document.getElementById('classSkillMissingMeta').textContent =
-    `${skill.cat} • ${t('level')} ${skill.level} • Opnået af ${stat.achieved.length} / ${stats.totalStudents} elever`;
+  document.getElementById('classSkillMissingMeta').textContent = tf('admin_skill_missing_meta', {
+    cat: skill.cat,
+    lvlLabel: t('level'),
+    lvl: skill.level,
+    done: stat.achieved.length,
+    total: stats.totalStudents
+  });
   document.getElementById('classSkillMissingTitle').textContent = skill.shortDesc;
   document.getElementById('classSkillMissingDesc').textContent = skill.fullDesc || '';
   document.getElementById('classSkillMissingHeading').textContent =
@@ -1043,7 +1072,7 @@ function openClassSkillMissingModal(skill) {
         const approveBtn = document.createElement('button');
         approveBtn.type = 'button';
         approveBtn.className = 'btn btn-sm btn-success';
-        approveBtn.textContent = '✓ Godkend';
+        approveBtn.textContent = t('admin_btn_approve_short');
         approveBtn.addEventListener('click', async () => {
           try {
             await teacherSetStudentSkill(stu.id, skill.id, 'achieved', state.user.id);
@@ -1056,7 +1085,7 @@ function openClassSkillMissingModal(skill) {
             renderClassOverviewContent();
             openClassSkillMissingModal(skill);
           } catch (err) {
-            alert(`Kunne ikke godkende: ${err.message}`);
+            alert(`${t('admin_err_approve')} ${err.message}`);
           }
         });
         right.appendChild(approveBtn);
@@ -1079,7 +1108,7 @@ function openClassSkillMissingModal(skill) {
     achievedList.innerHTML = stat.achieved
       .map((stu) => {
         const ts = stu.completedAt?.[skill.id];
-        const datePart = ts ? `${formatDateHeading(toLocalDateKey(new Date(ts)))} kl. ${formatClockTime(ts)}` : '';
+        const datePart = ts ? `${formatDateHeading(toLocalDateKey(new Date(ts)))} ${t('admin_time_at')} ${formatClockTime(ts)}` : '';
         return `<div class="student-row"><span>✓ ${esc(stu.name)}</span><span style="font-size:0.78rem; color:var(--text-muted);">${esc(datePart)}</span></div>`;
       })
       .join('');
@@ -1088,9 +1117,6 @@ function openClassSkillMissingModal(skill) {
   document.getElementById('classSkillMissingModal').style.display = 'flex';
 }
 
-/* ============================================================================
-   ELEV-OVERSIGT & ELEV-HISTORIK
-   ============================================================================ */
 export async function renderStudentTreeOverlay() {
   const stu = state.inspectedStudent;
   if (!stu) return;
@@ -1099,7 +1125,7 @@ export async function renderStudentTreeOverlay() {
   let inspectSkills = langSkills.length ? langSkills : state.allSkills.filter((s) => (s.lang || 'da') === 'da');
   if (stu.cls?.active_categories?.length) {
     const allowedIds = new Set(
-      state.allSkills.filter((s) => stu.cls.active_categories.includes(s.cat)).map((s) => s.id)
+      state.allSkills.filter((s) => matchesCategoryList(stu.cls.active_categories, s.cat)).map((s) => s.id)
     );
     inspectSkills = inspectSkills.filter((s) => allowedIds.has(s.id));
   }
@@ -1138,7 +1164,7 @@ export async function renderStudentTreeOverlay() {
     histContainer.style.display = 'none';
     treeContainer.style.display = 'flex';
     if (state.treeStyle === 'hex') {
-      renderHexViewIntoContainer(treeContainer, inspectSkills, stu.progress, {
+      await renderHexViewIntoContainer(treeContainer, inspectSkills, stu.progress, {
         isReadOnly: true,
         proofMap: stu.proofs,
         onOpenSkill: cbs.onOpenSkill,
@@ -1173,7 +1199,7 @@ function renderStudentHistoryPanel(container, stu, allEntries) {
   container.innerHTML = `
     <div class="history-toolbar">
       <div class="history-filter-row">
-        <div class="history-filter-pills" role="group" aria-label="Vælg tidsrum for elev">
+        <div class="history-filter-pills" role="group" aria-label="${esc(t('admin_range_aria'))}">
           ${rangeButtons
             .map(
               ([val, lbl]) => `
@@ -1214,8 +1240,11 @@ function renderStudentHistoryPanel(container, stu, allEntries) {
   });
 
   container.querySelector('#btnExportStudentHistoryCsv')?.addEventListener('click', () => {
-    if (!filtered.length) return alert('Ingen historik at eksportere for det valgte filter.');
-    const rows = [['Dato', 'Klokkeslaet', 'Elev', 'Gren', 'Trin', 'Udfordring', 'Point', 'Godkendt']];
+    if (!filtered.length) return alert(t('admin_no_history_export'));
+    const headers = state.lang === 'en'
+      ? ['Date', 'Time', 'Student', 'Branch', 'Level', 'Challenge', 'Points', 'Verified']
+      : ['Dato', 'Klokkeslaet', 'Elev', 'Gren', 'Trin', 'Udfordring', 'Point', 'Godkendt'];
+    const rows = [headers];
     filtered.forEach((item) => {
       rows.push([
         item.dateKey === 'UNKNOWN' ? '' : item.dateKey,
@@ -1225,11 +1254,11 @@ function renderStudentHistoryPanel(container, stu, allEntries) {
         item.level,
         item.skillTitle,
         item.points,
-        item.verified ? 'Ja' : 'Nej'
+        item.verified ? t('csv_yes') : t('csv_no')
       ]);
     });
     const safeName = stu.name.toLowerCase().replace(/[^a-z0-9æøå_-]+/gi, '-');
-    downloadCSV(`elev-historik-${safeName}-${getTodayDateKey()}.csv`, rows);
+    downloadCSV(`student-history-${safeName}-${getTodayDateKey()}.csv`, rows);
   });
 }
 
@@ -1264,7 +1293,7 @@ export function closeStudentTreeModal() {
 async function handleCsvUpload() {
   if (!roles.canEditOfficialTree()) return;
   const file = document.getElementById('csvFileInput').files?.[0];
-  if (!file) return alert('Vælg en CSV-fil først.');
+  if (!file) return alert(t('admin_select_csv_first'));
 
   const text = await file.text();
   const parsed = parseCSV(text);
@@ -1278,10 +1307,11 @@ async function handleCsvUpload() {
     const v = parsed[i];
     const id = v[idx(['id'])]?.trim();
     const cat = v[idx(['kategori', 'category'])]?.trim();
-    if (!id || !cat) continue;
+    const rawLang = (v[idx(['sprog', 'lang', 'language'])] || 'da').toLowerCase().trim();
+    if (!id || !cat || (rawLang !== 'da' && rawLang !== 'en')) continue;
 
     rows.push({
-      lang: (v[idx(['sprog', 'lang', 'language'])] || 'da').toLowerCase().trim(),
+      lang: normalizeLang(rawLang),
       domain: DOMAIN_MAP[cat] || '💻 Software',
       category: cat,
       category_title: (v[idx(['kategori_titel'])] || '#').trim() || '#',
@@ -1301,13 +1331,13 @@ async function handleCsvUpload() {
   }
 
   const { error } = await supabaseClient.from('skills').upsert(rows, { onConflict: 'id, lang' });
-  if (error) return alert(`CSV fejl: ${error.message}`);
+  if (error) return alert(`${t('admin_csv_err')} ${error.message}`);
 
   const catalog = await fetchCatalog();
   state.allSkills = catalog.skills;
   document.getElementById('csvFileInput').value = '';
   cbs.onAppChanged();
-  alert(`✅ ${rows.length} udfordringer synkroniseret!`);
+  alert(tf('admin_csv_synced', { count: rows.length }));
 }
 
 function handleExportSkillsCsv() {
@@ -1315,6 +1345,7 @@ function handleExportSkillsCsv() {
     ['Sprog', 'Kategori', 'Kategori_Titel', 'Underkategori', 'ID', 'Niveau', 'SVG_Ikon', 'Kort_Beskrivelse', 'Kompetence', 'Vejledning_URL', 'Vejledning_Tekst', 'Info_Tekst', 'Point', 'Officiel']
   ];
   [...state.allSkills]
+    .filter((s) => s.lang === 'da' || s.lang === 'en')
     .sort((a, b) => a.lang.localeCompare(b.lang) || a.cat.localeCompare(b.cat) || a.level - b.level)
     .forEach((s) => {
       rows.push([
@@ -1328,7 +1359,7 @@ function handleExportSkillsCsv() {
 async function handleExportFeedbackCsv() {
   try {
     const summary = await fetchFeedbackSummary();
-    if (!summary.length) return alert('Der er ikke indsamlet brugerfeedback endnu.');
+    if (!summary.length) return alert(t('admin_no_feedback_yet'));
 
     const rows = [
       ['skill_id', 'lang', 'skill_version', 'response_count', 'avg_difficulty', 'avg_understood_example', 'avg_understood_why', 'avg_knows_how_to_use', 'scope_too_small', 'scope_just_right', 'scope_too_big']
@@ -1342,13 +1373,10 @@ async function handleExportFeedbackCsv() {
     });
     downloadCSV(`makerskilltree-feedback-${new Date().toISOString().slice(0, 10)}.csv`, rows);
   } catch (err) {
-    alert(`Kunne ikke hente feedback: ${err.message}`);
+    alert(`${t('admin_err_fetch_feedback')} ${err.message}`);
   }
 }
 
-/* ============================================================================
-   BRUGER- & ROLLETILDELING (KUN ADMIN)
-   ============================================================================ */
 function splitFullName(fullName) {
   const clean = String(fullName || '').trim();
   if (!clean) return { first: '', last: '' };
@@ -1376,7 +1404,7 @@ function openAdminUserEditForm(userRow) {
 
   document.getElementById('adminEditUserId').value = userRow.id;
   document.getElementById('adminEditUserEmail').textContent =
-    `${userRow.email || '(ingen e-mail)'} • ${t(`role_${userRow.role || 'student'}`)}`;
+    `${userRow.email || t('admin_no_email')} • ${t(`role_${userRow.role || 'student'}`)}`;
   document.getElementById('adminUserFirstName').value = first;
   document.getElementById('adminUserLastName').value = last;
   document.getElementById('adminUserInstitution').value = userRow.institution || '';
@@ -1390,7 +1418,7 @@ function openAdminUserEditForm(userRow) {
   const statusEl = document.getElementById('adminEditUserStatus');
   if (isTargetAdmin) {
     statusEl.style.color = 'var(--in-progress-color)';
-    statusEl.textContent = 'Admin-rollen er beskyttet og kan kun ændres i Supabase. Navn og institution kan stadig opdateres.';
+    statusEl.textContent = t('admin_protected_role_msg');
   } else {
     statusEl.textContent = '';
   }
@@ -1407,15 +1435,15 @@ async function handleAdminSearchUsers() {
   const query = (input?.value || '').trim();
 
   if (query.length < 2) {
-    resultsEl.innerHTML = '<span style="font-size:0.82rem; color:var(--text-muted);">Indtast mindst 2 tegn fra brugerens e-mailadresse.</span>';
+    resultsEl.innerHTML = `<span style="font-size:0.82rem; color:var(--text-muted);">${esc(t('admin_search_min_chars'))}</span>`;
     return;
   }
 
-  resultsEl.innerHTML = '<span style="font-size:0.82rem; color:var(--text-muted);">Søger...</span>';
+  resultsEl.innerHTML = `<span style="font-size:0.82rem; color:var(--text-muted);">${esc(t('admin_searching'))}</span>`;
   try {
     const users = await adminSearchUsersByEmail(query);
     if (!users.length) {
-      resultsEl.innerHTML = '<span style="font-size:0.82rem; color:var(--text-muted);">Ingen oprettede brugere matchede den e-mailadresse. Brugeren skal oprette en konto først.</span>';
+      resultsEl.innerHTML = `<span style="font-size:0.82rem; color:var(--text-muted);">${esc(t('admin_no_users_found'))}</span>`;
       return;
     }
 
@@ -1429,14 +1457,14 @@ async function handleAdminSearchUsers() {
           <span style="margin-left:6px; font-size:0.75rem; color:var(--accent-primary); font-weight:700;">${esc(t(`role_${u.role || 'student'}`))}</span>
           <br>
           <span style="font-size:0.78rem; color:var(--text-muted);">
-            ${esc(u.full_name || 'Intet navn')}${u.institution ? ` • ${esc(u.institution)}` : ''}
+            ${esc(u.full_name || t('admin_no_name'))}${u.institution ? ` • ${esc(u.institution)}` : ''}
           </span>
         </div>
       `;
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'btn btn-sm';
-      btn.textContent = '✏️ Vælg';
+      btn.textContent = t('admin_btn_select');
       btn.addEventListener('click', () => openAdminUserEditForm(u));
       row.appendChild(btn);
       resultsEl.appendChild(row);
@@ -1446,7 +1474,7 @@ async function handleAdminSearchUsers() {
       openAdminUserEditForm(users[0]);
     }
   } catch (err) {
-    resultsEl.innerHTML = `<span style="font-size:0.82rem; color:var(--exception-red);">Søgning fejlede: ${esc(err.message)}</span>`;
+    resultsEl.innerHTML = `<span style="font-size:0.82rem; color:var(--exception-red);">${esc(t('admin_search_failed'))} ${esc(err.message)}</span>`;
   }
 }
 
@@ -1470,7 +1498,7 @@ async function handleAdminSaveUserRole(e) {
   const statusEl = document.getElementById('adminEditUserStatus');
   btn.disabled = true;
   statusEl.style.color = 'var(--text-muted)';
-  statusEl.textContent = 'Gemmer...';
+  statusEl.textContent = t('admin_saving');
 
   try {
     await adminUpdateUserRoleAndProfile({
@@ -1480,14 +1508,14 @@ async function handleAdminSaveUserRole(e) {
       role: targetRole
     });
     statusEl.style.color = 'var(--active-achieved)';
-    statusEl.textContent = `✅ Gemt (${fullName} – ${t(`role_${targetRole}`)})`;
+    statusEl.textContent = tf('admin_saved_user', { name: fullName, role: t(`role_${targetRole}`) });
     await renderAdminStaffList();
     if ((document.getElementById('adminUserSearchEmail')?.value || '').trim().length >= 2) {
       await handleAdminSearchUsers();
     }
   } catch (err) {
     statusEl.style.color = 'var(--exception-red)';
-    statusEl.textContent = `Fejl: ${err.message}`;
+    statusEl.textContent = `${t('err_prefix')} ${err.message}`;
   } finally {
     btn.disabled = false;
   }
@@ -1497,11 +1525,11 @@ async function renderAdminStaffList() {
   const container = document.getElementById('adminStaffList');
   if (!container || !roles.isAdmin()) return;
 
-  container.innerHTML = '<span style="font-size:0.82rem; color:var(--text-muted);">Henter...</span>';
+  container.innerHTML = `<span style="font-size:0.82rem; color:var(--text-muted);">${esc(t('loading_short'))}</span>`;
   try {
     const staff = await adminListStaffUsers();
     if (!staff.length) {
-      container.innerHTML = '<span style="font-size:0.82rem; color:var(--text-muted);">Ingen undervisere eller superbrugere tildelt endnu.</span>';
+      container.innerHTML = `<span style="font-size:0.82rem; color:var(--text-muted);">${esc(t('admin_no_staff_yet'))}</span>`;
       return;
     }
 
@@ -1524,18 +1552,18 @@ async function renderAdminStaffList() {
       const editBtn = document.createElement('button');
       editBtn.type = 'button';
       editBtn.className = 'btn btn-sm btn-secondary';
-      editBtn.textContent = '✏️ Redigér';
+      editBtn.textContent = t('admin_btn_edit_short');
       editBtn.addEventListener('click', () => openAdminUserEditForm(u));
       row.appendChild(editBtn);
       container.appendChild(row);
     });
   } catch (err) {
-    container.innerHTML = `<span style="font-size:0.82rem; color:var(--exception-red);">Kunne ikke hente brugerliste: ${esc(err.message)}</span>`;
+    container.innerHTML = `<span style="font-size:0.82rem; color:var(--exception-red);">${esc(t('admin_err_staff_list'))} ${esc(err.message)}</span>`;
   }
 }
 
 async function renderStudentMentorshipPanel(container, stu) {
-  container.innerHTML = '<div class="history-empty">Indlæser...</div>';
+  container.innerHTML = `<div class="history-empty">${esc(t('loading_short'))}</div>`;
   const rows = await fetchMentorshipHistory(stu.id);
   if (!rows.length) {
     container.innerHTML = `<div class="history-empty">${esc(t('bonus_history_student_empty'))}</div>`;
@@ -1543,12 +1571,12 @@ async function renderStudentMentorshipPanel(container, stu) {
   }
 
   const totalPts = rows.reduce((sum, r) => sum + (parseInt(r.points_awarded, 10) || 0), 0);
-  const skillMap = getSkillMetaMap(state.allSkills);
+  const skillMap = getLangSkillMetaMap();
 
   container.innerHTML = `
     <div class="history-summary-grid">
       <div class="history-stat-card">
-        <span class="history-stat-label">Antal giv-det-videre</span>
+        <span class="history-stat-label">${esc(t('admin_mentorships_count'))}</span>
         <span class="history-stat-value">${rows.length}</span>
       </div>
       <div class="history-stat-card">
@@ -1586,9 +1614,6 @@ async function renderStudentMentorshipPanel(container, stu) {
   `;
 }
 
-/* ============================================================================
-   LOKATIONSPROFILER (ADMIN / UNDERVISER)
-   ============================================================================ */
 let draftWorkshopImages = [];
 
 function renderLocationAdminPanel() {
@@ -1597,7 +1622,7 @@ function renderLocationAdminPanel() {
   if (newClassLocSel) {
     const prev = newClassLocSel.value;
     newClassLocSel.innerHTML =
-      '<option value="">— Ingen lokation —</option>' +
+      `<option value="">${esc(t('admin_no_location_opt'))}</option>` +
       state.locations.map((l) => `<option value="${esc(l.id)}">📍 ${esc(l.name)}</option>`).join('');
     if (prev) newClassLocSel.value = prev;
   }
@@ -1605,7 +1630,7 @@ function renderLocationAdminPanel() {
 
   const prevSel = sel.value;
   sel.innerHTML =
-    '<option value="">— Vælg lokation —</option>' +
+    `<option value="">${esc(t('admin_select_location_opt'))}</option>` +
     state.locations.map((l) => `<option value="${esc(l.id)}">📍 ${esc(l.name)}</option>`).join('');
   if (prevSel && state.locations.some((l) => l.id === prevSel)) {
     sel.value = prevSel;
@@ -1647,14 +1672,14 @@ function renderWorkshopThumbs() {
   const wrap = document.getElementById('locWorkshopThumbs');
   if (!wrap) return;
   if (!draftWorkshopImages.length) {
-    wrap.innerHTML = '<span style="font-size:0.78rem; color:var(--text-muted);">Ingen værkstedsbilleder endnu.</span>';
+    wrap.innerHTML = `<span style="font-size:0.78rem; color:var(--text-muted);">${esc(t('admin_no_workshop_photos'))}</span>`;
     return;
   }
   wrap.innerHTML = '';
   draftWorkshopImages.forEach((url, idx) => {
     const box = document.createElement('div');
     box.style.cssText = 'position:relative;';
-    box.innerHTML = `<img src="${esc(url)}" alt="Værkstedsbillede">`;
+    box.innerHTML = `<img src="${esc(url)}" alt="${esc(t('admin_workshop_photo_alt'))}">`;
     const del = document.createElement('button');
     del.type = 'button';
     del.className = 'btn btn-sm btn-danger';
@@ -1673,7 +1698,11 @@ function syncLocationBranchFields() {
   const locId = document.getElementById('adminLocationSelect')?.value;
   const cat = document.getElementById('locBranchSelect')?.value;
   const loc = state.locations.find((l) => l.id === locId);
-  const item = loc?.branchItems?.[cat] || { title: '', description: '', imageUrl: '' };
+  const item =
+    loc?.branchItems?.[cat] ||
+    loc?.branchItems?.[getCanonicalCategory(cat)] ||
+    loc?.branchItems?.[getPairedCategory(cat)] ||
+    { title: '', description: '', imageUrl: '' };
   document.getElementById('locBranchEquipName').value = item.title || '';
   document.getElementById('locBranchEquipDesc').value = item.description || '';
   document.getElementById('locBranchEquipImgUrl').value = item.imageUrl || '';
@@ -1681,7 +1710,7 @@ function syncLocationBranchFields() {
 }
 
 async function handleNewLocation() {
-  const name = prompt('Navn på ny lokation (f.eks. FabLab Skanderborg):');
+  const name = prompt(t('admin_prompt_new_loc'));
   if (!name?.trim()) return;
   try {
     const created = await saveLocationProfile({ name: name.trim(), description: '', workshopImages: [] });
@@ -1691,7 +1720,7 @@ async function handleNewLocation() {
     renderSelectedLocationEditor();
     await renderManagedClasses();
   } catch (err) {
-    alert(`Kunne ikke oprette lokation: ${err.message}`);
+    alert(`${t('admin_err_create_loc')} ${err.message}`);
   }
 }
 
@@ -1700,29 +1729,29 @@ async function handleSaveLocation() {
   if (!locId) return;
   const name = document.getElementById('locNameInput').value.trim();
   const description = document.getElementById('locDescInput').value.trim();
-  if (!name) return alert('Udfyld et lokationsnavn.');
+  if (!name) return alert(t('admin_alert_fill_loc_name'));
   try {
     await saveLocationProfile({ id: locId, name, description, workshopImages: draftWorkshopImages });
     state.locations = await fetchLocations();
     renderLocationAdminPanel();
     await renderManagedClasses();
-    alert('✅ Lokationsprofil gemt!');
+    alert(t('admin_loc_saved'));
   } catch (err) {
-    alert(`Kunne ikke gemme lokation: ${err.message}`);
+    alert(`${t('admin_err_save_loc')} ${err.message}`);
   }
 }
 
 async function handleDeleteLocation() {
   const locId = document.getElementById('adminLocationSelect')?.value;
   const loc = state.locations.find((l) => l.id === locId);
-  if (!loc || !confirm(`Slet lokationen "${loc.name}"?`)) return;
+  if (!loc || !confirm(tf('admin_confirm_delete_loc', { name: loc.name }))) return;
   try {
     await deleteLocationProfile(locId);
     state.locations = await fetchLocations();
     renderLocationAdminPanel();
     await renderManagedClasses();
   } catch (err) {
-    alert(`Kunne ikke slette lokation: ${err.message}`);
+    alert(`${t('admin_err_delete_loc')} ${err.message}`);
   }
 }
 
@@ -1738,7 +1767,7 @@ async function handleUploadWorkshopImg(e) {
       renderWorkshopThumbs();
     }
   } catch (err) {
-    alert(`Kunne ikke uploade billede: ${err.message}`);
+    alert(`${t('err_upload_img')} ${err.message}`);
   } finally {
     e.target.value = '';
   }
@@ -1751,10 +1780,10 @@ async function handleUploadBranchImg(e) {
   if (!file || !locId || !cat) return;
   try {
     const blob = await compressImageToBlob(file, 1000, 0.82);
-    const url = await uploadLocationImage(locId, cat, blob);
+    const url = await uploadLocationImage(locId, getCanonicalCategory(cat), blob);
     if (url) document.getElementById('locBranchEquipImgUrl').value = url;
   } catch (err) {
-    alert(`Kunne ikke uploade maskinbillede: ${err.message}`);
+    alert(`${t('admin_err_upload_equip_img')} ${err.message}`);
   } finally {
     e.target.value = '';
   }
@@ -1769,10 +1798,16 @@ async function handleSaveLocationBranch() {
   const imageUrl = document.getElementById('locBranchEquipImgUrl').value.trim();
   const statusEl = document.getElementById('locBranchStatus');
   try {
-    await saveLocationBranchItem({ locationId: locId, category: cat, title, description, imageUrl });
+    await saveLocationBranchItem({
+      locationId: locId,
+      category: getCanonicalCategory(cat),
+      title,
+      description,
+      imageUrl
+    });
     state.locations = await fetchLocations();
-    statusEl.textContent = `✅ Gemt for ${cat}`;
+    statusEl.textContent = tf('admin_saved_for_cat', { cat });
   } catch (err) {
-    statusEl.textContent = `Fejl: ${err.message}`;
+    statusEl.textContent = `${t('err_prefix')} ${err.message}`;
   }
 }

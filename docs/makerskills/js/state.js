@@ -1,3 +1,5 @@
+import { normalizeLang } from './config.js';
+
 function safeParseStorage(key, fallback) {
   try {
     const raw = localStorage.getItem(key);
@@ -8,14 +10,13 @@ function safeParseStorage(key, fallback) {
 }
 
 export const state = {
-  lang: localStorage.getItem('ms_language') || 'da',
+  lang: normalizeLang(localStorage.getItem('ms_language')),
   theme: localStorage.getItem('ms_theme') || 'green-dark',
-  viewMode: localStorage.getItem('ms_viewMode') || 'tree', // 'tree' | 'list'
-  treeStyle: localStorage.getItem('ms_treeStyle') || 'hex', // 'hex' | 'molecular'
+  viewMode: localStorage.getItem('ms_viewMode') || 'tree',
+  treeStyle: localStorage.getItem('ms_treeStyle') || 'hex',
   selectedViewFilter: localStorage.getItem('ms_selectedViewFilter') || 'MAKER_DEFAULT',
   hiddenCats: safeParseStorage('ms_hiddenCats', []),
 
-  // Bruger & roller ('student' | 'teacher' | 'superuser' | 'admin')
   user: null,
   role: 'student',
   userName: 'Gæst',
@@ -26,29 +27,24 @@ export const state = {
   mentorPointsOnly: 0,
   mentorPointsEarned: 0,
 
-  // Katalogdata & lokationsprofiler
   allSkills: [],
-  locations: [],         // [{ id, name, description, workshopImages: [], branchItems: { [cat]: { title, description, imageUrl } } }]
-  levelThresholds: {},   // `${lang}::${cat}::${level}` -> number
-  skillConnections: [],  // [{ from_skill_id, to_skill_id, connection_type }]
+  locations: [],
+  levelThresholds: {},
+  skillConnections: [],
 
-  // Progression & dokumentation
-  userProgress: {},      // skillId -> 'in_progress' | 'pending' | 'achieved'
-  userVerifiedBy: {},    // skillId -> uuid
-  userProofPaths: {},    // skillId -> storage path eller gammel base64
-  signedUrlCache: {},    // path -> signedUrl
+  userProgress: {},
+  userVerifiedBy: {},
+  userProofPaths: {},
+  signedUrlCache: {},
 
-  // UI-tilstand for trævisninger
   expandedDomains: new Set(),
   expandedCategories: new Set(),
   manuallyExpandedBatches: {},
 
-  // Elev-inspektion (lærer/superuser/admin)
   studentViewExpandedDomains: new Set(),
   studentViewExpandedCategories: new Set(),
   inspectedStudent: null,
 
-  // Aktiv modal-udfordring
   activeSkill: null,
   activeSkillReadOnly: false,
   activeSkillProgressMap: null,
@@ -56,7 +52,6 @@ export const state = {
   activeNextSkill: null,
   activeSkillTab: 'desc',
 
-  // Auth / hold-editor
   isSignUpMode: false,
   editingClassId: null
 };

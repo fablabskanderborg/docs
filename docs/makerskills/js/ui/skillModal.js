@@ -1,6 +1,6 @@
 import { DEFAULT_POINTS, DOMAIN_MAP } from '../config.js';
 import { state, roles } from '../state.js';
-import { t } from '../i18n.js';
+import { getDateLocale, t, tf } from '../i18n.js';
 import {
   compressImageToBlob,
   esc,
@@ -32,7 +32,6 @@ import {
   isSkillLockedByTeacherValidation,
   isSkillPending
 } from '../engine/progression.js';
-
 
 function parseProofPaths(raw) {
   if (!raw) return [];
@@ -110,7 +109,7 @@ function buildFiveDotScale(labelText, fieldKey, draftObj, onChange = null) {
     btn.type = 'button';
     btn.className = 'fb-dot-btn';
     btn.textContent = String(i);
-    btn.setAttribute('aria-label', `${labelText}: ${i} af 5`);
+    btn.setAttribute('aria-label', tf('rating_of_5', { label: labelText, val: i }));
     btn.addEventListener('click', () => {
       draftObj[fieldKey] = draftObj[fieldKey] === i ? null : i;
       syncVisuals();
@@ -359,7 +358,7 @@ function renderConnectionsBox(skill, isReadOnly, prog, proofs) {
       const chip = document.createElement('button');
       chip.type = 'button';
       chip.className = 'conn-jump-chip';
-      chip.textContent = `${arrow} ${target ? `${target.shortDesc} (${target.cat} T${target.level})` : targetId}`;
+      chip.textContent = `${arrow} ${target ? `${target.shortDesc} (${target.cat} ${t('lvl_prefix')}${target.level})` : targetId}`;
       chip.addEventListener('click', () => {
         if (!target) return;
         const dom = DOMAIN_MAP[target.cat] || '💻 Software';
@@ -410,9 +409,9 @@ async function switchSkillTab(tabName) {
     if (gUrl) {
       if (gUrl.includes('youtube.com') || gUrl.includes('youtu.be')) {
         const vidId = (gUrl.split('v=')[1]?.split('&')[0] || gUrl.split('/').pop()).replace(/[^a-zA-Z0-9_-]/g, '');
-        mediaHtml = `<iframe width="100%" height="120" src="https://www.youtube.com/embed/${vidId}" title="Vejledningsvideo" frameborder="0" allowfullscreen></iframe>`;
+        mediaHtml = `<iframe width="100%" height="120" src="https://www.youtube.com/embed/${vidId}" title="${esc(t('video_guide_title'))}" frameborder="0" allowfullscreen></iframe>`;
       } else if (/^https?:\/\//i.test(gUrl) && /\.(jpeg|jpg|gif|png|webp|svg)(\?.*)?$/i.test(gUrl)) {
-        mediaHtml = `<img src="${esc(gUrl)}" alt="Vejledningsbillede">`;
+        mediaHtml = `<img src="${esc(gUrl)}" alt="${esc(t('guide_img_alt'))}">`;
       } else if (/^https?:\/\//i.test(gUrl)) {
         mediaHtml = `<div style="margin-top:6px;"><a href="${esc(gUrl)}" target="_blank" rel="noopener" style="color:var(--accent-primary); font-weight:700;">${esc(t('open_guide_link'))}</a></div>`;
       }
@@ -455,7 +454,7 @@ async function switchSkillTab(tabName) {
       item.className = 'enlarged-proof-item';
       const img = document.createElement('img');
       img.src = url;
-      img.alt = `Dokumentation ${idx + 1}`;
+      img.alt = `${t('doc_img_alt')} ${idx + 1}`;
       img.addEventListener('click', () => window.open(url, '_blank', 'noopener'));
       item.appendChild(img);
 
@@ -575,7 +574,7 @@ function buildFeedbackFormElement(skill, existing, onDone) {
       if (typeof onDone === 'function') onDone(statusMsg);
     } catch (err) {
       statusMsg.style.color = 'var(--exception-red)';
-      statusMsg.textContent = `Fejl: ${err.message}`;
+      statusMsg.textContent = `${t('err_prefix')} ${err.message}`;
     } finally {
       syncSubmitState();
     }
@@ -590,7 +589,7 @@ async function renderFeedbackTab(panel, skill) {
     return;
   }
 
-  panel.textContent = 'Indlæser...';
+  panel.textContent = t('loading_short');
   const existing = await fetchUserFeedbackForSkill(
     state.user.id,
     skill.id,
@@ -619,12 +618,10 @@ export async function openQuickFeedbackPopup(skill) {
     modal.innerHTML = `
       <div class="modal-box" style="width:460px;">
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
-          <h3 style="margin:0; color:var(--accent-primary);">💬 ${esc(t('fb_heading'))}</h3>
+          <h3 id="quickFbHeading" style="margin:0; color:var(--accent-primary);"></h3>
           <button type="button" class="btn btn-sm btn-secondary" id="btnSkipQuickFb">✕</button>
         </div>
-        <p style="font-size:0.84rem; color:var(--text-muted); margin-top:0;">
-          ${esc(t('quick_fb_points_hint'))}
-        </p>
+        <p id="quickFbHint" style="font-size:0.84rem; color:var(--text-muted); margin-top:0;"></p>
         <div id="quickFbBody"></div>
       </div>
     `;
@@ -636,6 +633,9 @@ export async function openQuickFeedbackPopup(skill) {
       if (e.target === modal) modal.style.display = 'none';
     });
   }
+
+  modal.querySelector('#quickFbHeading').textContent = `💬 ${t('fb_heading')}`;
+  modal.querySelector('#quickFbHint').textContent = t('quick_fb_points_hint');
 
   const existing = await fetchUserFeedbackForSkill(
     state.user.id,
@@ -686,7 +686,7 @@ async function updateHelpersAndMentorBox(skill, isReadOnly, showMentorBox) {
   ]);
 
   const mentors = [...mentorsRaw].sort(
-    (a, b) => (Number(b.mentor_points) || 0) - (Number(a.mentor_points) || 0) || (a.full_name || '').localeCompare(b.full_name || '', 'da')
+    (a, b) => (Number(b.mentor_points) || 0) - (Number(a.mentor_points) || 0) || (a.full_name || '').localeCompare(b.full_name || '', getDateLocale())
   );
 
   if (helpersBox && helpersChips) {
@@ -735,7 +735,7 @@ async function updateHelpersAndMentorBox(skill, isReadOnly, showMentorBox) {
         currentMentor = nextMentorId;
         if (msg) {
           msg.style.color = 'var(--active-achieved)';
-          msg.textContent = nextMentorId ? t('mentor_saved') : 'Valg fjernet.';
+          msg.textContent = nextMentorId ? t('mentor_saved') : t('mentor_removed');
         }
         const bonus = await fetchMyBonusBreakdown(state.user.id);
         state.feedbackPointsEarned = bonus.feedbackPts;
@@ -747,7 +747,7 @@ async function updateHelpersAndMentorBox(skill, isReadOnly, showMentorBox) {
       } catch (err) {
         if (msg) {
           msg.style.color = 'var(--exception-red)';
-          msg.textContent = `Fejl: ${err.message}`;
+          msg.textContent = `${t('err_prefix')} ${err.message}`;
         }
       }
     });
@@ -790,7 +790,7 @@ async function handleProofImageSelect(event) {
     await openSkillEnlargedModal(state.activeSkill, null, false, state.userProgress, state.userProofPaths, 'proof');
     callbacks.onStateChanged();
   } catch (err) {
-    alert(`Kunne ikke uploade billede: ${err.message}`);
+    alert(`${t('err_upload_img')} ${err.message}`);
   } finally {
     event.target.value = '';
   }
@@ -816,7 +816,7 @@ async function removeSkillProofImageAt(index) {
     await openSkillEnlargedModal(state.activeSkill, null, false, state.userProgress, state.userProofPaths, 'proof');
     callbacks.onStateChanged();
   } catch (err) {
-    alert(`Kunne ikke fjerne billede: ${err.message}`);
+    alert(`${t('err_remove_img')} ${err.message}`);
   }
 }
 
@@ -859,7 +859,7 @@ async function setSkillState(targetStatus, event) {
       localStorage.setItem('ms_local_progress', JSON.stringify(state.userProgress));
     }
   } catch (err) {
-    alert(`Kunne ikke gemme status: ${err.message}`);
+    alert(`${t('err_save_status')} ${err.message}`);
   }
 
   if (newStatus === 'achieved') {
@@ -869,7 +869,7 @@ async function setSkillState(targetStatus, event) {
       callbacks.onShowSplash('🎖️', t('splash_new_title'), `${t('splash_rank_up')} ${s.cat}:`, freshlyUnlocked[0]);
     }
     const newGlobal = calculateGlobalTitle(langSkills, state.userProgress);
-    if (newGlobal !== prevGlobalTitle && /Troldmand|Wizard|Maker-Guru|Майстер/.test(newGlobal)) {
+    if (newGlobal !== prevGlobalTitle && /Troldmand|Wizard|Maker-Guru/.test(newGlobal)) {
       callbacks.onShowSplash('🧙‍♂️', t('splash_wizard'), t('splash_wizard_desc'), newGlobal);
     }
   }
@@ -909,13 +909,13 @@ async function teacherVerifySkill(newStatus) {
     closeEnlargedHexModal();
     callbacks.onStudentTreeChanged();
   } catch (err) {
-    alert(`Validering fejlede: ${err.message}`);
+    alert(`${t('err_validation')} ${err.message}`);
   }
 }
 
 async function handleDeleteOwnCustomSkill() {
   if (!state.activeSkill || state.activeSkill.isOfficial) return;
-  if (!confirm(`Slet din egen udfordring "${state.activeSkill.shortDesc}"?`)) return;
+  if (!confirm(tf('confirm_delete_own', { title: state.activeSkill.shortDesc }))) return;
 
   try {
     await deleteSkill(state.activeSkill.id, state.activeSkill.lang);
@@ -925,6 +925,6 @@ async function handleDeleteOwnCustomSkill() {
     closeEnlargedHexModal();
     callbacks.onStateChanged();
   } catch (err) {
-    alert(`Kunne ikke slette: ${err.message}`);
+    alert(`${t('err_delete')} ${err.message}`);
   }
 }

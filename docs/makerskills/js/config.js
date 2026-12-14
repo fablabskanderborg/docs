@@ -6,48 +6,102 @@ export const DEFAULT_POINTS = 10;
 export const DEFAULT_THRESHOLD = 50;
 export const BASE_EDITOR_LEVELS = 5;
 
+export const SUPPORTED_LANGS = ['da', 'en'];
+
+export function normalizeLang(lang) {
+  return lang === 'en' ? 'en' : 'da';
+}
+
 export const DOMAIN_MAP = {
-  'Filhåndtering': '💻 Software', 'File Management': '💻 Software', 'Керування файлами': '💻 Software',
-  'Vektorgrafik': '💻 Software', 'Vector Graphics': '💻 Software', 'Векторна графіка': '💻 Software',
-  'Rastergrafik': '💻 Software', 'Raster Graphics': '💻 Software', 'Растрова графіка': '💻 Software',
-  '3D-Modellering': '💻 Software', '3D Modeling': '💻 Software', '3D-Моделювання': '💻 Software',
+  'Filhåndtering': '💻 Software', 'File Management': '💻 Software',
+  'Vektorgrafik': '💻 Software', 'Vector Graphics': '💻 Software',
+  'Rastergrafik': '💻 Software', 'Raster Graphics': '💻 Software',
+  '3D-Modellering': '💻 Software', '3D Modeling': '💻 Software',
 
-  'CO2 Laserskæring': '⚙️ Maskiner', 'CO2 Laser Cutting': '⚙️ Maskiner', 'Лазерна різка CO2': '⚙️ Maskiner',
+  'CO2 Laserskæring': '⚙️ Maskiner', 'CO2 Laser Cutting': '⚙️ Maskiner',
   'Laserskæring': '⚙️ Maskiner', 'Laser Cutting': '⚙️ Maskiner',
-  '3D-Printning': '⚙️ Maskiner', '3D Printing': '⚙️ Maskiner', '3D-Друк': '⚙️ Maskiner',
-  'Folieskæring': '⚙️ Maskiner', 'Vinyl Cutting': '⚙️ Maskiner', 'Плотерна різка': '⚙️ Maskiner',
-  'Digitalt Broderi': '⚙️ Maskiner', 'Digital Embroidery': '⚙️ Maskiner', 'Цифрова вишивка': '⚙️ Maskiner',
-  'Materialekendskab': '⚙️ Maskiner', 'Materials Knowledge': '⚙️ Maskiner', 'Materials': '⚙️ Maskiner', 'Materials Science': '⚙️ Maskiner', 'Матеріалознавство': '⚙️ Maskiner',
+  '3D-Printning': '⚙️ Maskiner', '3D Printing': '⚙️ Maskiner',
+  'Folieskæring': '⚙️ Maskiner', 'Vinyl Cutting': '⚙️ Maskiner',
+  'Digitalt Broderi': '⚙️ Maskiner', 'Digital Embroidery': '⚙️ Maskiner',
+  'Materialekendskab': '⚙️ Maskiner', 'Materials Knowledge': '⚙️ Maskiner', 'Materials': '⚙️ Maskiner', 'Materials Science': '⚙️ Maskiner',
 
-  'Elektronik': '🔌 Hardware og Elektronik', 'Electronics': '🔌 Hardware og Elektronik', 'Електроніка': '🔌 Hardware og Elektronik',
-  'Microcontroller': '🔌 Hardware og Elektronik', 'Microcontrollers': '🔌 Hardware og Elektronik', 'Мікроконтролери': '🔌 Hardware og Elektronik',
+  'Elektronik': '🔌 Hardware og Elektronik', 'Electronics': '🔌 Hardware og Elektronik',
+  'Microcontroller': '🔌 Hardware og Elektronik', 'Microcontrollers': '🔌 Hardware og Elektronik',
 
-  'Værkstedskultur': '🤝 Værkstedskultur', 'Shop Culture': '🤝 Værkstedskultur', 'Makerspace Culture': '🤝 Værkstedskultur', 'Workshop Culture': '🤝 Værkstedskultur', 'Культура майстерні': '🤝 Værkstedskultur',
+  'Værkstedskultur': '🤝 Værkstedskultur', 'Shop Culture': '🤝 Værkstedskultur', 'Makerspace Culture': '🤝 Værkstedskultur', 'Workshop Culture': '🤝 Værkstedskultur',
   'Netværk & Fællesskab': '👥 Fællesskab & Netværk', 'Network & Community': '👥 Fællesskab & Netværk',
   'Pædagogik & Praksis': '🎓 Didaktik & Facilitering', 'Pedagogy & Practice': '🎓 Didaktik & Facilitering',
   'Entreprenørskab': '💼 Forretning & Værksted', 'Entrepreneurship': '💼 Forretning & Værksted',
   'Kultur & Oplevelse': '✨ Maker Faire & Kultur', 'Culture & Experience': '✨ Maker Faire & Kultur'
 };
 
-export const CATEGORY_ORDER = [
-  'Filhåndtering', 'File Management', 'Керування файлами',
-  'Vektorgrafik', 'Vector Graphics', 'Векторна графіка',
-  'Rastergrafik', 'Raster Graphics', 'Растрова графіка',
-  '3D-Modellering', '3D Modeling', '3D-Моделювання',
-  'Digitalt Broderi', 'Digital Embroidery', 'Цифрова вишивка',
-  'Materialekendskab', 'Materials Knowledge', 'Materials', 'Materials Science', 'Матеріалознавство',
-  'Folieskæring', 'Vinyl Cutting', 'Плотерна різка',
-  '3D-Printning', '3D Printing', '3D-Друк',
-  'CO2 Laserskæring', 'CO2 Laser Cutting', 'Лазерна різка CO2',
-  'Laserskæring', 'Laser Cutting',
-  'Elektronik', 'Electronics', 'Електроніка',
-  'Microcontroller', 'Microcontrollers', 'Мікроконтролери',
-  'Værkstedskultur', 'Shop Culture', 'Makerspace Culture', 'Workshop Culture', 'Культура майстерні',
-  'Netværk & Fællesskab', 'Network & Community',
-  'Pædagogik & Praksis', 'Pedagogy & Practice',
-  'Entreprenørskab', 'Entrepreneurship',
-  'Kultur & Oplevelse', 'Culture & Experience'
+export const DOMAIN_I18N_KEYS = {
+  '💻 Software': 'domain_software',
+  '⚙️ Maskiner': 'domain_machines',
+  '🔌 Hardware og Elektronik': 'domain_hardware',
+  '🤝 Værkstedskultur': 'domain_culture',
+  '👥 Fællesskab & Netværk': 'domain_community',
+  '🎓 Didaktik & Facilitering': 'domain_pedagogy',
+  '💼 Forretning & Værksted': 'domain_business',
+  '✨ Maker Faire & Kultur': 'domain_makerfaire'
+};
+
+export const CATEGORY_PAIRS = [
+  { da: 'Filhåndtering', en: 'File Management' },
+  { da: 'Vektorgrafik', en: 'Vector Graphics' },
+  { da: 'Rastergrafik', en: 'Raster Graphics' },
+  { da: '3D-Modellering', en: '3D Modeling' },
+  { da: 'Digitalt Broderi', en: 'Digital Embroidery' },
+  { da: 'Materialekendskab', en: 'Materials Knowledge', aliases: ['Materials', 'Materials Science'] },
+  { da: 'Folieskæring', en: 'Vinyl Cutting' },
+  { da: '3D-Printning', en: '3D Printing' },
+  { da: 'CO2 Laserskæring', en: 'CO2 Laser Cutting' },
+  { da: 'Laserskæring', en: 'Laser Cutting' },
+  { da: 'Elektronik', en: 'Electronics' },
+  { da: 'Microcontroller', en: 'Microcontrollers' },
+  { da: 'Værkstedskultur', en: 'Shop Culture', aliases: ['Makerspace Culture', 'Workshop Culture'] },
+  { da: 'Netværk & Fællesskab', en: 'Network & Community' },
+  { da: 'Pædagogik & Praksis', en: 'Pedagogy & Practice' },
+  { da: 'Entreprenørskab', en: 'Entrepreneurship' },
+  { da: 'Kultur & Oplevelse', en: 'Culture & Experience' }
 ];
+
+const CATEGORY_TO_PAIR = new Map();
+CATEGORY_PAIRS.forEach((pair) => {
+  CATEGORY_TO_PAIR.set(pair.da, pair);
+  CATEGORY_TO_PAIR.set(pair.en, pair);
+  (pair.aliases || []).forEach((alias) => CATEGORY_TO_PAIR.set(alias, pair));
+});
+
+export function getCanonicalCategory(catName) {
+  const clean = String(catName || '').trim();
+  const pair = CATEGORY_TO_PAIR.get(clean);
+  return pair ? pair.da : clean;
+}
+
+export function getPairedCategory(catName, targetLang = null) {
+  const clean = String(catName || '').trim();
+  const pair = CATEGORY_TO_PAIR.get(clean);
+  if (!pair) return clean;
+  if (targetLang === 'da') return pair.da;
+  if (targetLang === 'en') return pair.en;
+  return clean === pair.da ? pair.en : pair.da;
+}
+
+export function getCategoryEquivalents(catName) {
+  const clean = String(catName || '').trim();
+  const pair = CATEGORY_TO_PAIR.get(clean);
+  if (!pair) return [clean];
+  return [pair.da, pair.en, ...(pair.aliases || [])];
+}
+
+export function matchesCategoryList(catList, catName) {
+  if (!Array.isArray(catList) || catList.length === 0) return false;
+  const equivs = new Set(getCategoryEquivalents(catName));
+  return catList.some((c) => equivs.has(String(c || '').trim()));
+}
+
+export const CATEGORY_ORDER = CATEGORY_PAIRS.flatMap((p) => [p.da, p.en, ...(p.aliases || [])]);
 
 export const DOMAIN_ICONS = {
   '💻 Software': 'monitor',
@@ -78,45 +132,43 @@ export const MAKER_DEFAULT_DOMAINS = [
   '🤝 Værkstedskultur'
 ];
 
-// Skalerbar 24-farvers palette til "Flerfarvet (Grene)"-temaet (håndterer også fremtidige grene)
 export const BRANCH_COLOR_PALETTE = [
-  { stroke: '#34d399', fill: '#063325', text: '#6ee7b7' }, // 0 Smaragd
-  { stroke: '#38bdf8', fill: '#082f49', text: '#7dd3fc' }, // 1 Himmelblå
-  { stroke: '#a78bfa', fill: '#2e1065', text: '#c4b5fd' }, // 2 Violet
-  { stroke: '#f472b6', fill: '#500724', text: '#f9a8d4' }, // 3 Pink
-  { stroke: '#fb923c', fill: '#431407', text: '#fdba74' }, // 4 Orange
-  { stroke: '#facc15', fill: '#422006', text: '#fde047' }, // 5 Gul
-  { stroke: '#2dd4bf', fill: '#042f2e', text: '#5eead4' }, // 6 Turkis
-  { stroke: '#60a5fa', fill: '#172554', text: '#93c5fd' }, // 7 Kongeblå
-  { stroke: '#e879f9', fill: '#4a044e', text: '#f0abfc' }, // 8 Fuchsia
-  { stroke: '#fb7185', fill: '#4c0519', text: '#fda4af' }, // 9 Koralrød
-  { stroke: '#a3e635', fill: '#1a2e05', text: '#bef264' }, // 10 Lime
-  { stroke: '#22d3ee', fill: '#083344', text: '#67e8f9' }, // 11 Cyan
-  { stroke: '#818cf8', fill: '#1e1b4b', text: '#a5b4fc' }, // 12 Indigo
-  { stroke: '#f59e0b', fill: '#451a03', text: '#fcd34d' }, // 13 Rav
-  { stroke: '#4ade80', fill: '#052e16', text: '#86efac' }, // 14 Grøn
-  { stroke: '#c084fc', fill: '#3b0764', text: '#d8b4fe' }, // 15 Lilla
-  { stroke: '#f87171', fill: '#450a0a', text: '#fca5a5' }, // 16 Rød
-  { stroke: '#14b8a6', fill: '#042f2e', text: '#5eead4' }, // 17 Havgrøn
-  { stroke: '#0ea5e9', fill: '#0c4a6e', text: '#7dd3fc' }, // 18 Azur
-  { stroke: '#ec4899', fill: '#500724', text: '#f9a8d4' }, // 19 Magenta
-  { stroke: '#eab308', fill: '#422006', text: '#fef08a' }, // 20 Guld
-  { stroke: '#84cc16', fill: '#1a2e05', text: '#d9f99d' }, // 21 Olivenlime
-  { stroke: '#6366f1', fill: '#1e1b4b', text: '#c7d2fe' }, // 22 Blålilla
-  { stroke: '#f97316', fill: '#431407', text: '#fed7aa' }  // 23 Brændt orange
+  { stroke: '#34d399', fill: '#063325', text: '#6ee7b7' },
+  { stroke: '#38bdf8', fill: '#082f49', text: '#7dd3fc' },
+  { stroke: '#a78bfa', fill: '#2e1065', text: '#c4b5fd' },
+  { stroke: '#f472b6', fill: '#500724', text: '#f9a8d4' },
+  { stroke: '#fb923c', fill: '#431407', text: '#fdba74' },
+  { stroke: '#facc15', fill: '#422006', text: '#fde047' },
+  { stroke: '#2dd4bf', fill: '#042f2e', text: '#5eead4' },
+  { stroke: '#60a5fa', fill: '#172554', text: '#93c5fd' },
+  { stroke: '#e879f9', fill: '#4a044e', text: '#f0abfc' },
+  { stroke: '#fb7185', fill: '#4c0519', text: '#fda4af' },
+  { stroke: '#a3e635', fill: '#1a2e05', text: '#bef264' },
+  { stroke: '#22d3ee', fill: '#083344', text: '#67e8f9' },
+  { stroke: '#818cf8', fill: '#1e1b4b', text: '#a5b4fc' },
+  { stroke: '#f59e0b', fill: '#451a03', text: '#fcd34d' },
+  { stroke: '#4ade80', fill: '#052e16', text: '#86efac' },
+  { stroke: '#c084fc', fill: '#3b0764', text: '#d8b4fe' },
+  { stroke: '#f87171', fill: '#450a0a', text: '#fca5a5' },
+  { stroke: '#14b8a6', fill: '#042f2e', text: '#5eead4' },
+  { stroke: '#0ea5e9', fill: '#0c4a6e', text: '#7dd3fc' },
+  { stroke: '#ec4899', fill: '#500724', text: '#f9a8d4' },
+  { stroke: '#eab308', fill: '#422006', text: '#fef08a' },
+  { stroke: '#84cc16', fill: '#1a2e05', text: '#d9f99d' },
+  { stroke: '#6366f1', fill: '#1e1b4b', text: '#c7d2fe' },
+  { stroke: '#f97316', fill: '#431407', text: '#fed7aa' }
 ];
 
 export function getBranchColorStyle(catName) {
-  const clean = String(catName || '').trim();
-  const knownIdx = CATEGORY_ORDER.indexOf(clean);
+  const canonical = getCanonicalCategory(catName);
+  const pairIdx = CATEGORY_PAIRS.findIndex((p) => p.da === canonical);
   let idx;
-  if (knownIdx >= 0) {
-    // Saml sprog-varianter af samme gren på samme farve-indeks hvor muligt
-    idx = knownIdx % BRANCH_COLOR_PALETTE.length;
+  if (pairIdx >= 0) {
+    idx = pairIdx % BRANCH_COLOR_PALETTE.length;
   } else {
     let hash = 0;
-    for (let i = 0; i < clean.length; i++) {
-      hash = (hash * 31 + clean.charCodeAt(i)) >>> 0;
+    for (let i = 0; i < canonical.length; i++) {
+      hash = (hash * 31 + canonical.charCodeAt(i)) >>> 0;
     }
     idx = hash % BRANCH_COLOR_PALETTE.length;
   }

@@ -1,4 +1,11 @@
-import { DEFAULT_POINTS, DEFAULT_THRESHOLD, DOMAIN_MAP } from '../config.js';
+import {
+  DEFAULT_POINTS,
+  DEFAULT_THRESHOLD,
+  DOMAIN_MAP,
+  getPairedCategory,
+  matchesCategoryList,
+  normalizeLang
+} from '../config.js';
 import { state, roles } from '../state.js';
 import { t } from '../i18n.js';
 
@@ -16,9 +23,16 @@ export function isSkillInProgress(progressMap, skillId) {
 }
 
 export function getThreshold(lang, cat, level, sourceMap = state.levelThresholds) {
-  const k = `${lang || 'da'}::${cat}::${level}`;
-  const val = sourceMap[k];
-  return typeof val === 'number' && !Number.isNaN(val) ? val : DEFAULT_THRESHOLD;
+  const normLang = normalizeLang(lang);
+  const direct = sourceMap[`${normLang}::${cat}::${level}`];
+  if (typeof direct === 'number' && !Number.isNaN(direct)) return direct;
+
+  const otherLang = normLang === 'en' ? 'da' : 'en';
+  const pairedCat = getPairedCategory(cat, otherLang);
+  const fallback = sourceMap[`${otherLang}::${pairedCat}::${level}`];
+  if (typeof fallback === 'number' && !Number.isNaN(fallback)) return fallback;
+
+  return DEFAULT_THRESHOLD;
 }
 
 export function doesCurrentContextRequireValidation(skillCategory) {
@@ -28,7 +42,7 @@ export function doesCurrentContextRequireValidation(skillCategory) {
   return state.enrolledClasses.some((c) => {
     if (!c.requireValidation) return false;
     if (!c.categories || c.categories.length === 0) return true;
-    return c.categories.includes(skillCategory);
+    return matchesCategoryList(c.categories, skillCategory);
   });
 }
 
@@ -38,7 +52,6 @@ export function isSkillLockedByTeacherValidation(skill, achieved) {
   return doesCurrentContextRequireValidation(skill.cat);
 }
 
-// Returnerer liste over grene (kategorinavne) på nuværende sprog, hvor brugeren har opnået 100 % af officielle udfordringer
 export function getMasteredBranches(langSkills = null, progressMap = state.userProgress) {
   const list = langSkills || state.allSkills.filter((s) => (s.lang || 'da') === state.lang && s.isOfficial);
   const byCat = new Map();
@@ -169,7 +182,6 @@ export function calculateGlobalTitle(allSkillsList, progress) {
   const advancedCompleted = official.filter((s) => s.level >= 5 && isSkillAchieved(progress, s.id)).length;
 
   if (allCatsHaveTitle && advancedCompleted >= 8) {
-    if (state.lang === 'uk') return `Майстер Майстерні ${year}`;
     if (state.lang === 'en') return `Workshop Wizard ${year}`;
     return `Værksteds-Troldmand ${year}`;
   }
@@ -184,7 +196,7 @@ export function calculateGlobalTitle(allSkillsList, progress) {
 
 export function findNextRelevantSkill(currentSkill, progressMap) {
   const langSkills = state.allSkills.filter(
-    (s) => (s.lang || 'da') === state.lang && !state.hiddenCats.includes(s.cat)
+    (s) => (s.lang || 'da') === state.lang && !matchesCategoryList(state.hiddenCats, s.cat)
   );
   const sameCat = langSkills.filter((s) => s.cat === currentSkill.cat).sort((a, b) => a.level - b.level);
 

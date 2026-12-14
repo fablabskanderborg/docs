@@ -1,6 +1,6 @@
 import { DEFAULT_POINTS, DOMAIN_MAP, DOMAIN_ORDER } from '../config.js';
 import { state } from '../state.js';
-import { t } from '../i18n.js';
+import { getDateLocale, getDomainLabel, t } from '../i18n.js';
 import { esc, sortCategoriesConsistently } from '../utils.js';
 import {
   computeBranchProgression,
@@ -24,7 +24,7 @@ export function renderAccessibleListView(container, skillsList, progressMap, { o
 
     const heading = document.createElement('h2');
     heading.className = 'list-domain-heading';
-    heading.innerHTML = `<span>${esc(domainName)}</span><span>${domDone} / ${domSkills.length}</span>`;
+    heading.innerHTML = `<span>${esc(getDomainLabel(domainName))}</span><span>${domDone} / ${domSkills.length}</span>`;
     section.appendChild(heading);
 
     const cats = sortCategoriesConsistently([...new Set(domSkills.map((s) => s.cat))]);
@@ -93,7 +93,7 @@ export function renderAccessibleListView(container, skillsList, progressMap, { o
 }
 
 export function renderPrintSheet(container, skillsList, progressMap) {
-  const dateStr = new Date().toLocaleDateString('da-DK');
+  const dateStr = new Date().toLocaleDateString(getDateLocale());
   const cats = sortCategoriesConsistently([...new Set(skillsList.map((s) => s.cat))]);
 
   const branchesHtml = cats
@@ -105,7 +105,7 @@ export function renderPrintSheet(container, skillsList, progressMap) {
           return `
             <tr>
               <td style="width:28px;"><span class="print-checkbox">${done ? '✓' : '&nbsp;'}</span></td>
-              <td style="width:45px;">T${s.level}</td>
+              <td style="width:45px;">${esc(t('lvl_prefix'))}${s.level}</td>
               <td style="width:28%;"><strong>${esc(s.shortDesc)}</strong>${!s.isOfficial ? ' ★' : ''}</td>
               <td>${esc(s.fullDesc)}</td>
               <td style="width:45px; text-align:right;">${s.points ?? DEFAULT_POINTS}p</td>
@@ -119,7 +119,7 @@ export function renderPrintSheet(container, skillsList, progressMap) {
           <h2><span>${esc(catName)}</span><span>${catSkills.length} ${esc(t('student_goal'))}</span></h2>
           <table class="print-skill-table">
             <thead>
-              <tr><th>✓</th><th>${esc(t('level'))}</th><th>Udfordring</th><th>Beskrivelse</th><th style="text-align:right;">Pt</th></tr>
+              <tr><th>✓</th><th>${esc(t('level'))}</th><th>${esc(t('print_col_challenge'))}</th><th>${esc(t('print_col_desc'))}</th><th style="text-align:right;">${esc(t('print_col_pts'))}</th></tr>
             </thead>
             <tbody>${rows}</tbody>
           </table>

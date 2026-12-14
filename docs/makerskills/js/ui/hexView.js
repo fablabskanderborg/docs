@@ -1,6 +1,6 @@
 import { DEFAULT_POINTS, DOMAIN_MAP, DOMAIN_ORDER, getBranchColorStyle } from '../config.js';
 import { state } from '../state.js';
-import { t } from '../i18n.js';
+import { getDomainLabel, t, tf } from '../i18n.js';
 import { esc, sortCategoriesConsistently } from '../utils.js';
 import { resolveAvatarDisplayUrl } from '../api.js';
 import {
@@ -32,15 +32,7 @@ const STACKED_HEX_SVG = `
 `;
 
 function getFoldText(isExpanded) {
-  if (state.lang === 'en') return isExpanded ? '▲ Hide' : '▼ Show';
-  if (state.lang === 'uk') return isExpanded ? '▲ Приховати' : '▼ Показати';
-  return isExpanded ? '▲ Skjul' : '▼ Vis';
-}
-
-function getCollapsedGroupLabel(skillsInLevel, levelNum) {
-  const uniqueSubs = [...new Set(skillsInLevel.map((s) => (s.subCat || '').trim()).filter(Boolean))];
-  if (uniqueSubs.length === 1) return uniqueSubs[0];
-  return `${t('mastered_tier')} ${levelNum}`;
+  return isExpanded ? t('fold_hide') : t('fold_show');
 }
 
 function createSkillHexButton(skill, progressMap, activeProofs, isReadOnly, onOpenSkill) {
@@ -50,9 +42,10 @@ function createSkillHexButton(skill, progressMap, activeProofs, isReadOnly, onOp
   const hasPhoto = !!(activeProofs && activeProofs[skill.id]);
 
   let statusClass = '';
-  if (achieved) statusClass = 'active';
-  else if (pending) statusClass = 'pending';
-  else if (inProg) statusClass = 'in-progress';
+  let statusAria = t('not_started_aria');
+  if (achieved) { statusClass = 'active'; statusAria = t('state_achieved'); }
+  else if (pending) { statusClass = 'pending'; statusAria = t('state_pending'); }
+  else if (inProg) { statusClass = 'in-progress'; statusAria = t('state_in_progress'); }
 
   const btn = document.createElement('button');
   btn.type = 'button';
@@ -60,7 +53,7 @@ function createSkillHexButton(skill, progressMap, activeProofs, isReadOnly, onOp
   btn.dataset.skillId = skill.id;
   btn.setAttribute(
     'aria-label',
-    `${skill.shortDesc}, ${skill.cat} ${t('level')} ${skill.level}, ${statusClass || 'ikke startet'}`
+    `${skill.shortDesc}, ${skill.cat} ${t('level')} ${skill.level}, ${statusAria}`
   );
 
   btn.innerHTML = `
@@ -101,7 +94,6 @@ export async function renderHexViewIntoContainer(
 
   const langSkills = state.allSkills.filter((s) => (s.lang || 'da') === state.lang);
 
-  // Saml alle opnåede titler på tværs af grene til badges rundt om avataren
   const allCatsInLang = sortCategoriesConsistently([...new Set(langSkills.filter((s) => s.isOfficial).map((s) => s.cat))]);
   const unlockedTitleBadges = [];
   allCatsInLang.forEach((c) => {
@@ -177,7 +169,7 @@ export async function renderHexViewIntoContainer(
 
     const header = document.createElement('h2');
     header.className = 'hex-domain-header';
-    header.textContent = domainName;
+    header.textContent = getDomainLabel(domainName);
     section.appendChild(header);
 
     const colsWrap = document.createElement('div');
@@ -202,7 +194,10 @@ export async function renderHexViewIntoContainer(
       catHex.type = 'button';
       catHex.className = `hex-container cat-hex-container ${isCatAllDone || activeBadge ? 'completed' : ''}`;
       catHex.title = t('branch_click_hint');
-      catHex.setAttribute('aria-label', `${catName}: ${catDone} af ${catSkills.length} – ${t('branch_click_hint')}`);
+      catHex.setAttribute(
+        'aria-label',
+        tf('hex_cat_aria', { cat: catName, done: catDone, total: catSkills.length, hint: t('branch_click_hint') })
+      );
       catHex.innerHTML = `
         ${HEX_SVG}
         <div class="hex-content">
@@ -227,7 +222,7 @@ export async function renderHexViewIntoContainer(
       const pill = document.createElement('div');
       pill.className = 'hex-branch-pill';
       if (progState.nextLockedInfo) {
-        pill.innerHTML = `T${progState.nextLockedInfo.level}: <strong>${progState.nextLockedInfo.earned}/${progState.nextLockedInfo.required} pt</strong>`;
+        pill.innerHTML = `${esc(t('lvl_prefix'))}${progState.nextLockedInfo.level}: <strong>${progState.nextLockedInfo.earned}/${progState.nextLockedInfo.required} pt</strong>`;
       } else {
         pill.innerHTML = `<strong>${earnedCat}/${maxCat} pt</strong>`;
       }
@@ -258,7 +253,12 @@ export async function renderHexViewIntoContainer(
           collapsedBtn.setAttribute('aria-expanded', String(isExpanded));
           collapsedBtn.setAttribute(
             'aria-label',
-            `${catName} ${groupLabel} (${countLabel} opnåede udfordringer) – klik for at ${isExpanded ? 'skjule' : 'vise'}`
+            tf('hex_collapsed_aria', {
+              cat: catName,
+              group: groupLabel,
+              count: countLabel,
+              action: isExpanded ? t('action_hide') : t('action_show')
+            })
           );
           collapsedBtn.innerHTML = `
             ${STACKED_HEX_SVG}
@@ -273,14 +273,12 @@ export async function renderHexViewIntoContainer(
           });
           col.appendChild(collapsedBtn);
 
-          // Hvis brugeren folder samlingen ud, vises de opnåede udfordringer lige over samlingen
           if (isExpanded) {
             lvlObj.achievedSkills.forEach((s) => {
               col.appendChild(createSkillHexButton(s, progressMap, activeProofs, isReadOnly, onOpenSkill));
             });
           }
 
-          // Resterende ikke-opnåede udfordringer i samme trin forbliver synlige lige over det kollapsede ikon
           lvlObj.remainingSkills.forEach((s) => {
             col.appendChild(createSkillHexButton(s, progressMap, activeProofs, isReadOnly, onOpenSkill));
           });
@@ -301,12 +299,6 @@ export async function renderHexViewIntoContainer(
   container.appendChild(gridWrap);
 }
 
-/* ============================================================================
-   HOLD-OVERBLIK (6-KANT):
-   - Alle opnået -> fyldt ud med grøn farve
-   - Nogen opnået / i gang -> IKKE fyldt ud, men kantfarve + tæller (X/Y)
-   - Klik på udfordring -> viser liste over elever der mangler udfordringen
-   ============================================================================ */
 function createClassSkillHexButton(skill, stat, totalStudents, onSelectSkill) {
   const achievedCount = stat?.achieved.length || 0;
   const activeOthersCount = (stat?.pending.length || 0) + (stat?.inProgress.length || 0);
@@ -322,7 +314,7 @@ function createClassSkillHexButton(skill, stat, totalStudents, onSelectSkill) {
   btn.className = `hex-container ${stateClass}`;
   btn.setAttribute(
     'aria-label',
-    `${skill.shortDesc}: ${achievedCount} af ${totalStudents} elever har opnået udfordringen. Klik for at se hvem der mangler.`
+    tf('class_skill_aria', { title: skill.shortDesc, done: achievedCount, total: totalStudents })
   );
 
   btn.innerHTML = `
@@ -364,7 +356,7 @@ export function renderClassHexViewIntoContainer(
 
     const header = document.createElement('h2');
     header.className = 'hex-domain-header';
-    header.textContent = domainName;
+    header.textContent = getDomainLabel(domainName);
     section.appendChild(header);
 
     const colsWrap = document.createElement('div');
@@ -376,6 +368,7 @@ export function renderClassHexViewIntoContainer(
       const catSkills = domainSkills.filter((s) => s.cat === catName).sort((a, b) => a.level - b.level);
       const col = document.createElement('div');
       col.className = 'hex-column';
+      col.setAttribute('style', getBranchColorStyle(catName));
 
       const catIcon = catSkills[0]?.svg || 'folder';
       const allSkillsAllDone =
@@ -418,8 +411,6 @@ export function renderClassHexViewIntoContainer(
 
         if (levelAllStudentsDone) {
           const isExpanded = !!state.manuallyExpandedBatches[batchKey];
-          const groupLabel = getCollapsedGroupLabel(lvlSkills, lvl);
-          const groupIcon = lvlSkills[0]?.svg || catIcon;
 
           const collapsedBtn = document.createElement('button');
           collapsedBtn.type = 'button';

@@ -1,5 +1,13 @@
-import { BASE_EDITOR_LEVELS, DEFAULT_POINTS, DEFAULT_THRESHOLD, DOMAIN_MAP } from '../config.js';
+import {
+  BASE_EDITOR_LEVELS,
+  DEFAULT_POINTS,
+  DEFAULT_THRESHOLD,
+  DOMAIN_MAP,
+  getPairedCategory,
+  normalizeLang
+} from '../config.js';
 import { state, roles } from '../state.js';
+import { t, tf } from '../i18n.js';
 import { esc, refreshIcons, sanitizeIcon, sortCategoriesConsistently } from '../utils.js';
 import { fetchCatalog, supabaseClient } from '../api.js';
 import { getThreshold } from '../engine/progression.js';
@@ -15,16 +23,36 @@ let connectSourceId = null;
 let sortables = [];
 let onCatalogChanged = () => {};
 
-const skKey = (lang, id) => `${lang || 'da'}::${id}`;
-const thKey = (lang, cat, lvl) => `${lang || 'da'}::${cat}::${lvl}`;
+const skKey = (lang, id) => `${normalizeLang(lang)}::${id}`;
+const thKey = (lang, cat, lvl) => `${normalizeLang(lang)}::${cat}::${lvl}`;
 const cnKey = (from, to) => `${from}=>${to}`;
+const otherLangOf = (lang) => (normalizeLang(lang) === 'en' ? 'da' : 'en');
+
+function syncStructuralToPairedLang(skill) {
+  if (!skill || !draft) return;
+  const pairedLang = otherLangOf(skill.lang);
+  const pk = skKey(pairedLang, skill.id);
+  const paired = draft.skills[pk];
+  if (!paired) return;
+  paired.level = parseInt(skill.level, 10) || 1;
+  paired.points = parseInt(skill.points, 10) || 0;
+  paired.svg = skill.svg || 'folder';
+  paired.requireProof = !!skill.requireProof;
+  paired.isOfficial = skill.isOfficial !== false;
+}
 
 export function initVisualEditor(cbs) {
   onCatalogChanged = cbs.onCatalogChanged;
 
   document.getElementById('veLangSelect').addEventListener('change', (e) => {
-    veLang = e.target.value;
-    selectedKey = null;
+    const nextLang = normalizeLang(e.target.value);
+    const prevBranch = veBranch;
+    const prevSelectedSkill = selectedKey ? draft?.skills?.[selectedKey] : null;
+    veLang = nextLang;
+    veBranch = prevBranch ? getPairedCategory(prevBranch, veLang) : '';
+    selectedKey = prevSelectedSkill && draft?.skills?.[skKey(veLang, prevSelectedSkill.id)]
+      ? skKey(veLang, prevSelectedSkill.id)
+      : null;
     connectSourceId = null;
     populateBranches();
     renderBoard();
@@ -61,12 +89,12 @@ export function hasUnsavedEditorChanges() {
 
 export function openVisualEditor(preselectBranch = '', preselectSkillKey = null) {
   if (!roles.canEditOfficialTree()) {
-    alert('Kun administratorer må redigere det officielle kompetencetræ.');
+    alert(t('ve_admin_only'));
     return;
   }
   baseline = buildSnapshot();
   draft = JSON.parse(JSON.stringify(baseline));
-  veLang = state.lang;
+  veLang = normalizeLang(state.lang);
   veBranch = preselectBranch || Array.from(state.expandedCategories)[0] || '';
   selectedKey = preselectSkillKey;
   connectMode = false;
@@ -93,7 +121,7 @@ export function openVisualEditorForSkill(skill) {
 export function attemptCloseVisualEditor() {
   const diff = computeDiff();
   if (diff.totalChanges > 0) {
-    if (!confirm(`Du har ${diff.totalChanges} ugemte ændringer. Luk uden at gemme?`)) return;
+    if (!confirm(tf('ve_confirm_close', { count: diff.totalChanges }))) return;
   }
   isOpen = false;
   connectMode = false;
@@ -183,16 +211,16 @@ function updateDirtyUI() {
   const badge = document.getElementById('veDirtyBadge');
   const pushBtn = document.getElementById('vePushBtn');
   badge.className = `ve-dirty-badge ${totalChanges > 0 ? 'has-changes' : ''}`;
-  badge.textContent = totalChanges > 0
-    ? `${totalChanges} ugemte ${totalChanges === 1 ? 'ændring' : 'ændringer'}`
-    : 'Ingen ugemte ændringer';
+  if (totalChanges === 0) badge.textContent = t('ve_no_changes');
+  else if (totalChanges === 1) badge.textContent = t('ve_unsaved_one');
+  else badge.textContent = tf('ve_unsaved_many', { count: totalChanges });
   pushBtn.disabled = totalChanges === 0;
-  pushBtn.textContent = `💾 Skub til Supabase (${totalChanges})`;
+  pushBtn.textContent = tf('ve_push_btn', { count: totalChanges });
 }
 
 function getDraftBranches(lang) {
   const set = new Set();
-  Object.values(draft.skills).forEach((s) => { if ((s.lang || 'da') === lang && s.cat) set.add(s.cat); });
+  Object.values(draft.skills).forEach((s) => { if (normalizeLang(s.lang) === lang && s.cat) set.add(s.cat); });
   return sortCategoriesConsistently(Array.from(set));
 }
 
@@ -201,13 +229,13 @@ function populateBranches() {
   const branches = getDraftBranches(veLang);
   sel.innerHTML = branches.length
     ? branches.map((b) => `<option value="${esc(b)}">${esc(b)}</option>`).join('')
-    : '<option value="">-- Ingen grene --</option>';
+    : `<option value="">${esc(t('ve_no_branches'))}</option>`;
   veBranch = branches.includes(veBranch) ? veBranch : branches[0] || '';
   sel.value = veBranch;
 }
 
 function addNewBranch() {
-  const name = prompt('Navn på ny gren:');
+  const name = prompt(t('ve_prompt_branch'));
   if (!name?.trim()) return;
   veBranch = name.trim();
   addSkillAtLevel(1);
@@ -220,8 +248,7 @@ function toggleConnectMode(force) {
   connectSourceId = null;
   document.getElementById('veConnectModeBtn').classList.toggle('active', connectMode);
   document.getElementById('veConnectBanner').style.display = connectMode ? 'flex' : 'none';
-  document.getElementById('veConnectBannerText').textContent =
-    '🔗 Klik først på kilde-udfordringen og derefter på mål-udfordringen. Klik på en rød streg for at slette den.';
+  document.getElementById('veConnectBannerText').textContent = t('ve_connect_hint');
   renderBoard();
 }
 
@@ -244,11 +271,11 @@ function renderBoard() {
   board.innerHTML = '<svg class="ve-svg-overlay" id="veSvgOverlay"></svg>';
 
   if (!veBranch) {
-    board.insertAdjacentHTML('beforeend', '<p style="padding:30px; color:var(--text-muted);">Vælg eller opret en gren.</p>');
+    board.insertAdjacentHTML('beforeend', `<p style="padding:30px; color:var(--text-muted);">${esc(t('ve_select_branch_hint'))}</p>`);
     return;
   }
 
-  const branchSkills = Object.values(draft.skills).filter((s) => (s.lang || 'da') === veLang && s.cat === veBranch);
+  const branchSkills = Object.values(draft.skills).filter((s) => normalizeLang(s.lang) === veLang && s.cat === veBranch);
   const branchIds = new Set(branchSkills.map((s) => s.id));
   const { levels, topLvl } = getLevelsDesc(branchSkills);
 
@@ -265,22 +292,27 @@ function renderBoard() {
     meta.className = 've-row-meta';
     meta.innerHTML = `
       <div>
-        <div class="ve-row-title"><span>Trin ${lvl}</span><span class="ve-row-pts-sum">${totalPts} pt</span></div>
+        <div class="ve-row-title"><span>${esc(t('level'))} ${lvl}</span><span class="ve-row-pts-sum">${totalPts} pt</span></div>
         ${lvl < topLvl ? `
           <div class="ve-threshold-row">
-            <span>Åbn T${lvl + 1}:</span>
+            <span>${esc(tf('ve_open_next', { next: lvl + 1 }))}</span>
             <div style="display:flex; align-items:center; gap:4px;">
               <input type="number" min="0" step="5" class="ve-threshold-input" value="${curTh}"><span>pt</span>
             </div>
           </div>
-          ${totalPts > 0 && curTh > totalPts ? `<div class="ve-threshold-warn">⚠️ Overstiger max (${totalPts} pt)</div>` : ''}
-        ` : '<div class="ve-threshold-row" style="justify-content:center; color:var(--text-muted);">Toptrin</div>'}
+          ${totalPts > 0 && curTh > totalPts ? `<div class="ve-threshold-warn">${esc(tf('ve_threshold_warn', { max: totalPts }))}</div>` : ''}
+        ` : `<div class="ve-threshold-row" style="justify-content:center; color:var(--text-muted);">${esc(t('ve_top_level'))}</div>`}
       </div>
-      <button type="button" class="btn btn-sm btn-secondary" style="width:100%;">➕ Ny i Trin ${lvl}</button>
+      <button type="button" class="btn btn-sm btn-secondary" style="width:100%;">${esc(tf('ve_new_in_level', { lvl }))}</button>
     `;
 
     meta.querySelector('.ve-threshold-input')?.addEventListener('change', (e) => {
-      draft.thresholds[thKey(veLang, veBranch, lvl)] = Math.max(0, parseInt(e.target.value, 10) || 0);
+      const val = Math.max(0, parseInt(e.target.value, 10) || 0);
+      draft.thresholds[thKey(veLang, veBranch, lvl)] = val;
+      // Hold DA og EN tærskler 1-til-1 synkroniseret
+      const pairedLang = otherLangOf(veLang);
+      const pairedCat = getPairedCategory(veBranch, pairedLang);
+      draft.thresholds[thKey(pairedLang, pairedCat, lvl)] = val;
       updateDirtyUI();
       renderBoard();
     });
@@ -302,9 +334,10 @@ function renderBoard() {
       card.dataset.skillId = s.id;
       card.dataset.level = lvl;
 
+      const dotTitle = s.requireProof ? t('ve_requires_photo_title') : t('ve_has_guide_title');
       card.innerHTML = `
         <span class="ve-card-pts">${s.points} pt</span>
-        ${s.guideUrl || s.guideText || s.requireProof ? `<span class="ve-card-guide-dot" title="${s.requireProof ? 'Kræver fotodokumentation' : 'Har vejledning'}">${s.guideUrl || s.guideText ? '📘' : ''}${s.requireProof ? '📷' : ''}</span>` : ''}
+        ${s.guideUrl || s.guideText || s.requireProof ? `<span class="ve-card-guide-dot" title="${esc(dotTitle)}">${s.guideUrl || s.guideText ? '📘' : ''}${s.requireProof ? '📷' : ''}</span>` : ''}
         <i data-lucide="${esc(s.svg)}" style="width:20px; height:20px; color:var(--accent-primary);"></i>
         <div class="ve-card-title">${esc(s.shortDesc)}${!s.isOfficial ? ' ★' : ''}</div>
         <div class="ve-card-id">${esc(s.id)}</div>
@@ -336,6 +369,7 @@ function renderBoard() {
             const newLvl = parseInt(evt.to.dataset.level, 10) || 1;
             if (movedKey && draft.skills[movedKey]) {
               draft.skills[movedKey].level = newLvl;
+              syncStructuralToPairedLang(draft.skills[movedKey]);
               updateDirtyUI();
               renderBoard();
               if (selectedKey === movedKey) renderInspector();
@@ -354,7 +388,7 @@ function handleCardClick(skill) {
   if (connectMode) {
     if (!connectSourceId) {
       connectSourceId = skill.id;
-      document.getElementById('veConnectBannerText').textContent = `🔗 Kilde: "${skill.shortDesc}". Klik nu på mål-udfordringen.`;
+      document.getElementById('veConnectBannerText').textContent = tf('ve_connect_source', { title: skill.shortDesc });
       renderBoard();
       return;
     }
@@ -428,7 +462,7 @@ function drawRedLines() {
     hit.setAttribute('d', d);
     hit.setAttribute('class', 've-red-hit');
     hit.addEventListener('click', () => {
-      if (confirm('Fjern denne røde forbindelse?')) {
+      if (confirm(t('ve_confirm_remove_conn'))) {
         draft.connections = draft.connections.filter((c) => c !== cnKey(fromId, toId));
         updateDirtyUI();
         renderBoard();
@@ -447,21 +481,38 @@ function drawRedLines() {
 }
 
 function addSkillAtLevel(level) {
-  const rawId = prompt(`Unikt ID til ny udfordring i ${veBranch} (Trin ${level}):`, `${veBranch.slice(0, 3).toUpperCase().replace(/[^A-Z]/g, 'X')}_${Date.now().toString().slice(-4)}`);
+  const defaultId = `${veBranch.slice(0, 3).toUpperCase().replace(/[^A-Z]/g, 'X')}_${Date.now().toString().slice(-4)}`;
+  const rawId = prompt(tf('ve_prompt_id', { branch: veBranch, lvl: level }), defaultId);
   if (!rawId?.trim()) return;
   const cleanId = rawId.trim().toUpperCase().replace(/\s+/g, '_');
   const k = skKey(veLang, cleanId);
-  if (draft.skills[k]) return alert('ID findes allerede.');
+  if (draft.skills[k]) return alert(t('ve_id_exists'));
 
-  const title = prompt('Kort titel:', 'Ny udfordring') || cleanId;
-  const sample = Object.values(draft.skills).find((s) => (s.lang || 'da') === veLang && s.cat === veBranch);
+  const title = prompt(t('ve_prompt_title'), t('ve_default_title')) || cleanId;
+  const sample = Object.values(draft.skills).find((s) => normalizeLang(s.lang) === veLang && s.cat === veBranch);
 
-  draft.skills[k] = {
+  const newSkill = {
     lang: veLang, id: cleanId, cat: veBranch, catTitle: '#', subCat: sample?.subCat || '',
     level, points: DEFAULT_POINTS, svg: sample?.svg || 'star',
     shortDesc: title.trim(), fullDesc: '', guideUrl: '', guideText: '', infoText: '',
     isOfficial: true, requireProof: false, createdBy: state.user?.id || null, visibility: 'public', version: 1
   };
+  draft.skills[k] = newSkill;
+
+  // Opret samtidig modsvarende sprog-udgave, så DA og EN forbliver 1-til-1
+  const pairedLang = otherLangOf(veLang);
+  const pk = skKey(pairedLang, cleanId);
+  if (!draft.skills[pk]) {
+    const pairedCat = getPairedCategory(veBranch, pairedLang);
+    const pairedSample = Object.values(draft.skills).find((s) => normalizeLang(s.lang) === pairedLang && s.cat === pairedCat);
+    draft.skills[pk] = {
+      ...newSkill,
+      lang: pairedLang,
+      cat: pairedCat,
+      subCat: pairedSample?.subCat || newSkill.subCat
+    };
+  }
+
   selectedKey = k;
   updateDirtyUI();
   renderBoard();
@@ -471,67 +522,70 @@ function addSkillAtLevel(level) {
 function renderInspector() {
   const panel = document.getElementById('veInspector');
   if (!selectedKey || !draft.skills[selectedKey]) {
-    panel.innerHTML = '<div style="color:var(--text-muted); font-size:0.86rem; text-align:center; margin-top:24px;">👆 Klik på en udfordring for at redigere, eller træk brikker mellem trin (Trin 1 er nederst).</div>';
+    panel.innerHTML = `<div style="color:var(--text-muted); font-size:0.86rem; text-align:center; margin-top:24px;">${esc(t('ve_inspector_empty'))}</div>`;
     return;
   }
 
   const s = draft.skills[selectedKey];
   const allBranches = getDraftBranches(veLang);
-  const { topLvl } = getLevelsDesc(Object.values(draft.skills).filter((x) => x.lang === veLang && x.cat === veBranch));
+  const { topLvl } = getLevelsDesc(Object.values(draft.skills).filter((x) => normalizeLang(x.lang) === veLang && x.cat === veBranch));
   const outgoing = draft.connections.map((c) => c.split('=>')).filter(([f]) => f === s.id);
+  const lvlPref = t('lvl_prefix');
 
   panel.innerHTML = `
-    <h3><span>Redigér udfordring</span><span style="font-size:0.75rem; color:var(--text-muted);">${esc(s.id)}</span></h3>
-    <div class="ve-field"><label>Kort titel</label><input type="text" id="veInTitle" value="${esc(s.shortDesc)}"></div>
+    <h3><span>${esc(t('ve_edit_heading'))}</span><span style="font-size:0.75rem; color:var(--text-muted);">${esc(s.id)}</span></h3>
+    <div class="ve-field"><label>${esc(t('ve_lbl_title'))}</label><input type="text" id="veInTitle" value="${esc(s.shortDesc)}"></div>
     <div style="display:flex; gap:8px;">
-      <div class="ve-field" style="flex:1;"><label>Trin (1 = nederst)</label>
-        <select id="veInLevel">${Array.from({ length: topLvl }, (_, i) => i + 1).map((l) => `<option value="${l}" ${s.level === l ? 'selected' : ''}>Trin ${l}</option>`).join('')}</select>
+      <div class="ve-field" style="flex:1;"><label>${esc(t('ve_lbl_level'))}</label>
+        <select id="veInLevel">${Array.from({ length: topLvl }, (_, i) => i + 1).map((l) => `<option value="${l}" ${s.level === l ? 'selected' : ''}>${esc(t('level'))} ${l}</option>`).join('')}</select>
       </div>
-      <div class="ve-field" style="flex:1;"><label>Point</label><input type="number" id="veInPoints" min="0" step="5" value="${s.points}"></div>
+      <div class="ve-field" style="flex:1;"><label>${esc(t('ve_lbl_points'))}</label><input type="number" id="veInPoints" min="0" step="5" value="${s.points}"></div>
     </div>
-    <div class="ve-field"><label>Beskrivelse (Mål)</label><textarea id="veInFull">${esc(s.fullDesc)}</textarea></div>
-    <div class="ve-field"><label>Vejlednings-URL</label><input type="text" id="veInGuideUrl" value="${esc(s.guideUrl)}"></div>
-    <div class="ve-field"><label>Vejledningstekst</label><textarea id="veInGuideText">${esc(s.guideText)}</textarea></div>
-    <div class="ve-field"><label>Teknisk Info</label><textarea id="veInInfo">${esc(s.infoText)}</textarea></div>
+    <div class="ve-field"><label>${esc(t('ve_lbl_desc'))}</label><textarea id="veInFull">${esc(s.fullDesc)}</textarea></div>
+    <div class="ve-field"><label>${esc(t('ve_lbl_guide_url'))}</label><input type="text" id="veInGuideUrl" value="${esc(s.guideUrl)}"></div>
+    <div class="ve-field"><label>${esc(t('ve_lbl_guide_text'))}</label><textarea id="veInGuideText">${esc(s.guideText)}</textarea></div>
+    <div class="ve-field"><label>${esc(t('ve_lbl_info'))}</label><textarea id="veInInfo">${esc(s.infoText)}</textarea></div>
     <div style="display:flex; gap:8px;">
-      <div class="ve-field" style="flex:1;"><label>Lucide ikon</label><input type="text" id="veInSvg" value="${esc(s.svg)}"></div>
-      <div class="ve-field" style="flex:1;"><label>Titel-badge (# = ingen)</label><input type="text" id="veInCatTitle" value="${esc(s.catTitle)}"></div>
+      <div class="ve-field" style="flex:1;"><label>${esc(t('ve_lbl_icon'))}</label><input type="text" id="veInSvg" value="${esc(s.svg)}"></div>
+      <div class="ve-field" style="flex:1;"><label>${esc(t('ve_lbl_badge'))}</label><input type="text" id="veInCatTitle" value="${esc(s.catTitle)}"></div>
     </div>
     <label style="display:flex; align-items:center; gap:8px; font-size:0.84rem; font-weight:700; cursor:pointer; background:var(--card-bg); padding:8px 10px; border-radius:6px; border:1px solid var(--inactive-border);">
       <input type="checkbox" id="veInRequireProof" style="width:auto;" ${s.requireProof ? 'checked' : ''}>
-      <span>📷 Skal indeholde billeddokumentation</span>
+      <span>${esc(t('ve_lbl_req_proof'))}</span>
     </label>
     <hr style="border:none; border-top:1px solid var(--inactive-border); width:100%;">
     <div>
-      <strong style="color:var(--exception-red); font-size:0.86rem;">🔴 Røde undtagelsesforbindelser</strong>
+      <strong style="color:var(--exception-red); font-size:0.86rem;">${esc(t('ve_red_conns'))}</strong>
       <div id="veOutgoingList" style="margin:8px 0;"></div>
       <div style="display:flex; flex-direction:column; gap:6px; background:var(--card-bg); padding:8px; border-radius:6px;">
         <select id="veTargetBranchSel">${allBranches.map((b) => `<option value="${esc(b)}" ${b === veBranch ? 'selected' : ''}>${esc(b)}</option>`).join('')}</select>
         <select id="veTargetSkillSel"></select>
-        <button type="button" class="btn btn-sm btn-red-outline" id="veAddConnBtn">➕ Opret rød forbindelse</button>
+        <button type="button" class="btn btn-sm btn-red-outline" id="veAddConnBtn">${esc(t('ve_add_conn'))}</button>
       </div>
     </div>
-    <button type="button" class="btn btn-danger" id="veDeleteSkillBtn" style="width:100%; margin-top:6px;">🗑️ Slet udfordring</button>
+    <button type="button" class="btn btn-danger" id="veDeleteSkillBtn" style="width:100%; margin-top:6px;">${esc(t('ve_delete_skill'))}</button>
   `;
 
-  const bind = (id, field, parse = (v) => v, rerenderBoard = false) => {
+  const bind = (id, field, parse = (v) => v, rerenderBoard = false, syncPaired = false) => {
     document.getElementById(id).addEventListener('input', (e) => {
       s[field] = parse(e.target.value);
+      if (syncPaired) syncStructuralToPairedLang(s);
       updateDirtyUI();
       if (rerenderBoard) renderBoard();
     });
   };
-  bind('veInTitle', 'shortDesc', (v) => v, true);
-  bind('veInLevel', 'level', (v) => parseInt(v, 10) || 1, true);
-  bind('veInPoints', 'points', (v) => parseInt(v, 10) || 0, true);
+  bind('veInTitle', 'shortDesc', (v) => v, true, false);
+  bind('veInLevel', 'level', (v) => parseInt(v, 10) || 1, true, true);
+  bind('veInPoints', 'points', (v) => parseInt(v, 10) || 0, true, true);
   bind('veInFull', 'fullDesc');
-  bind('veInGuideUrl', 'guideUrl', (v) => v, true);
-  bind('veInGuideText', 'guideText', (v) => v, true);
+  bind('veInGuideUrl', 'guideUrl', (v) => v, true, false);
+  bind('veInGuideText', 'guideText', (v) => v, true, false);
   bind('veInInfo', 'infoText');
-  bind('veInSvg', 'svg', (v) => v, true);
+  bind('veInSvg', 'svg', (v) => v, true, true);
   bind('veInCatTitle', 'catTitle');
   document.getElementById('veInRequireProof').addEventListener('change', (e) => {
     s.requireProof = !!e.target.checked;
+    syncStructuralToPairedLang(s);
     updateDirtyUI();
     renderBoard();
   });
@@ -541,7 +595,7 @@ function renderInspector() {
     const trg = findDraftSkill(toId, veLang);
     const row = document.createElement('div');
     row.className = 've-conn-item';
-    row.innerHTML = `<span>➔ ${esc(trg ? `${trg.cat} (T${trg.level}): ${trg.shortDesc}` : toId)}</span>`;
+    row.innerHTML = `<span>➔ ${esc(trg ? `${trg.cat} (${lvlPref}${trg.level}): ${trg.shortDesc}` : toId)}</span>`;
     const delBtn = document.createElement('button');
     delBtn.type = 'button';
     delBtn.className = 'btn btn-sm btn-danger';
@@ -559,10 +613,10 @@ function renderInspector() {
   const populateTargetSkills = () => {
     const tb = document.getElementById('veTargetBranchSel').value;
     const cands = Object.values(draft.skills)
-      .filter((x) => x.lang === veLang && x.cat === tb && x.id !== s.id)
+      .filter((x) => normalizeLang(x.lang) === veLang && x.cat === tb && x.id !== s.id)
       .sort((a, b) => a.level - b.level);
     document.getElementById('veTargetSkillSel').innerHTML = cands
-      .map((c) => `<option value="${esc(c.id)}">T${c.level} • ${esc(c.shortDesc)}</option>`)
+      .map((c) => `<option value="${esc(c.id)}">${esc(lvlPref)}${c.level} • ${esc(c.shortDesc)}</option>`)
       .join('');
   };
   document.getElementById('veTargetBranchSel').addEventListener('change', populateTargetSkills);
@@ -582,8 +636,10 @@ function renderInspector() {
   });
 
   document.getElementById('veDeleteSkillBtn').addEventListener('click', () => {
-    if (!confirm(`Slet "${s.shortDesc}"?`)) return;
+    if (!confirm(tf('ve_confirm_delete', { title: s.shortDesc }))) return;
     delete draft.skills[selectedKey];
+    // Slet også den modsvarende sprog-række for at bevare 1-til-1 mellem DA og EN
+    delete draft.skills[skKey(otherLangOf(s.lang), s.id)];
     draft.connections = draft.connections.filter((c) => {
       const [f, to] = c.split('=>');
       return f !== s.id && to !== s.id;
@@ -601,13 +657,13 @@ async function pushAllChanges() {
 
   const btn = document.getElementById('vePushBtn');
   btn.disabled = true;
-  btn.textContent = '⏳ Skubber til Supabase...';
+  btn.textContent = t('ve_pushing');
 
   try {
     if (diff.upsertedSkills.length) {
       const payload = diff.upsertedSkills.map((s) => ({
         id: s.id,
-        lang: s.lang || 'da',
+        lang: normalizeLang(s.lang),
         domain: DOMAIN_MAP[s.cat] || '💻 Software',
         category: s.cat,
         category_title: s.catTitle || '#',
@@ -664,9 +720,9 @@ async function pushAllChanges() {
     renderBoard();
     renderInspector();
     onCatalogChanged();
-    alert(`✅ ${diff.totalChanges} ændringer er gemt i Supabase!`);
+    alert(tf('ve_saved_alert', { count: diff.totalChanges }));
   } catch (err) {
-    alert(`❌ Kunne ikke gemme: ${err.message}`);
+    alert(`${t('ve_save_err')} ${err.message}`);
     updateDirtyUI();
   }
 }

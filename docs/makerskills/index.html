@@ -24,21 +24,20 @@
 
   <header>
     <h1 data-i18n="app_title">MAKER SKILL TREE</h1>
-    <nav class="header-btns" aria-label="Hovednavigation">
+    <nav class="header-btns" aria-label="Hovednavigation" data-i18n-aria-label="aria_main_nav">
       <label for="userLangSelect" class="sr-only" data-i18n="pref_lang">Sprog</label>
       <select id="userLangSelect" class="lang-select">
         <option value="da">🇩🇰 Dansk</option>
         <option value="en">🇬🇧 English</option>
-        <option value="uk">🇺🇦 Українська</option>
       </select>
 
-      <label for="userViewFilterSelect" class="sr-only">Visningsfilter</label>
+      <label for="userViewFilterSelect" class="sr-only" data-i18n="aria_view_filter">Visningsfilter</label>
       <select id="userViewFilterSelect" class="view-filter-select">
         <option value="MAKER_DEFAULT" data-i18n="maker_default">🛠️ Maker Skills (Standard)</option>
         <option value="ALL" data-i18n="show_all">🌐 Vis Alt (Alle moduler)</option>
       </select>
 
-      <div class="view-mode-group" role="group" aria-label="Skift visning">
+      <div class="view-mode-group" role="group" aria-label="Skift visning" data-i18n-aria-label="aria_switch_view">
         <button type="button" class="view-mode-btn" id="btnModeTree" aria-pressed="true" data-i18n="view_tree">🫧 Trævisning</button>
         <button type="button" class="view-mode-btn" id="btnModeList" aria-pressed="false" data-i18n="view_list">📋 Listevisning</button>
       </div>
@@ -58,8 +57,8 @@
     <div class="viewport">
       <div id="emptyState" class="empty-state" style="display:none;" role="status" aria-live="polite">
         <i data-lucide="upload-cloud" aria-hidden="true" style="width:48px; height:48px; margin-bottom:14px; color:var(--accent-primary);"></i><br>
-        <strong id="emptyTitle">Indlæser...</strong><br>
-        <span id="emptyDesc">Henter udfordringer fra databasen.</span>
+        <strong id="emptyTitle" data-i18n="loading_title">Indlæser...</strong><br>
+        <span id="emptyDesc" data-i18n="loading_desc">Henter udfordringer fra databasen.</span>
       </div>
 
       <div class="molecular-stage-wrapper" id="honeycombGrid"></div>
@@ -67,7 +66,6 @@
     </div>
   </main>
 
-  <!-- Papirudgave (skjult på skærm, vises ved Print / PDF) -->
   <section id="printOnlyContainer" class="print-only-container" aria-hidden="true"></section>
 
   <footer>
@@ -98,18 +96,17 @@
       </div>
       <div>
         <span class="footer-label" data-i18n="lbl_bonus_points">Bonuspoint:</span>
-        <button type="button" class="footer-bonus-btn" id="footerBonusBtn" title="Klik for at se Giv-det-videre historik">
+        <button type="button" class="footer-bonus-btn" id="footerBonusBtn" title="Klik for at se Giv-det-videre historik" data-i18n-title="footer_bonus_tooltip">
           <span id="footerMentorPoints">0 + 0 = 0 pt</span>
         </button>
       </div>
     </div>
   </footer>
 
-  <!-- FORSTØRRET UDFORDRINGS-MODAL (Centreret 3-kolonne layout) -->
+  <!-- FORSTØRRET UDFORDRINGS-MODAL -->
   <div class="enlarged-hex-modal" id="enlargedHexModal" role="dialog" aria-modal="true" aria-labelledby="enlargedTitle">
     <div class="enlarged-popup-layout" id="enlargedPopupLayout">
-      <!-- VENSTRE KOLONNE: Brug for hjælp + forbindelser -->
-      <aside class="enlarged-side-col enlarged-left-col" aria-label="Hjælp og forbindelser">
+      <aside class="enlarged-side-col enlarged-left-col" aria-label="Hjælp og forbindelser" data-i18n-aria-label="aria_help_connections">
         <div class="helpers-box" id="helpersBox" style="display:none;">
           <strong data-i18n="helpers_heading">🤝 Brug for hjælp? Opnået af disse på dit hold:</strong>
           <div class="helpers-chips" id="helpersChips"></div>
@@ -117,45 +114,40 @@
         <div class="enlarged-connections-box" id="enlargedConnectionsBox"></div>
       </aside>
 
-      <!-- MIDTERKOLONNE (ALTID CENTRERET PÅ SKÆRMEN) -->
       <div class="enlarged-popup-wrapper">
-        <!-- 7. Titel rykket op over de 5 cirkel-funktioner -->
         <div class="enlarged-outer-header">
           <span id="enlargedMeta">Gren • Trin 1</span>
-          <button type="button" id="enlargedAdminEditBtn" class="btn btn-sm btn-warning" style="display:none;">✏️ Rediger</button>
-          <button type="button" id="enlargedOwnerDeleteBtn" class="btn btn-sm btn-danger" style="display:none;">🗑️ Slet egen</button>
+          <button type="button" id="enlargedAdminEditBtn" class="btn btn-sm btn-warning" style="display:none;" data-i18n="btn_edit">✏️ Rediger</button>
+          <button type="button" id="enlargedOwnerDeleteBtn" class="btn btn-sm btn-danger" style="display:none;" data-i18n="btn_delete_own">🗑️ Slet egen</button>
         </div>
 
-        <!-- 6. De 5 funktioner i hver deres cirkel, centreret ovenover udfordringen -->
         <div class="skill-tabs skill-circle-tabs" role="tablist">
-          <button type="button" role="tab" class="skill-tab-btn active" id="tabBtnDesc" data-tab="desc" aria-selected="true" title="Mål">
+          <button type="button" role="tab" class="skill-tab-btn active" id="tabBtnDesc" data-tab="desc" aria-selected="true" title="Mål" data-i18n-title="tab_desc">
             <i data-lucide="target" aria-hidden="true"></i>
             <span data-i18n="tab_desc">Mål</span>
           </button>
-          <button type="button" role="tab" class="skill-tab-btn" id="tabBtnGuide" data-tab="guide" aria-selected="false" title="Vejledning">
+          <button type="button" role="tab" class="skill-tab-btn" id="tabBtnGuide" data-tab="guide" aria-selected="false" title="Vejledning" data-i18n-title="tab_guide">
             <i data-lucide="book-open" aria-hidden="true"></i>
             <span data-i18n="tab_guide">Vejledning</span>
           </button>
-          <button type="button" role="tab" class="skill-tab-btn" id="tabBtnInfo" data-tab="info" aria-selected="false" title="Info">
+          <button type="button" role="tab" class="skill-tab-btn" id="tabBtnInfo" data-tab="info" aria-selected="false" title="Info" data-i18n-title="tab_info">
             <i data-lucide="info" aria-hidden="true"></i>
             <span data-i18n="tab_info">Info</span>
           </button>
-          <button type="button" role="tab" class="skill-tab-btn" id="tabBtnProof" data-tab="proof" aria-selected="false" title="Foto">
+          <button type="button" role="tab" class="skill-tab-btn" id="tabBtnProof" data-tab="proof" aria-selected="false" title="Foto" data-i18n-title="tab_proof">
             <i data-lucide="camera" aria-hidden="true"></i>
             <span data-i18n="tab_proof">Foto</span>
           </button>
-          <button type="button" role="tab" class="skill-tab-btn" id="tabBtnFeedback" data-tab="feedback" aria-selected="false" title="Feedback">
+          <button type="button" role="tab" class="skill-tab-btn" id="tabBtnFeedback" data-tab="feedback" aria-selected="false" title="Feedback" data-i18n-title="tab_feedback">
             <i data-lucide="message-square" aria-hidden="true"></i>
             <span data-i18n="tab_feedback">Feedback</span>
           </button>
         </div>
 
-        <!-- Skjult fil-input aktiveret direkte af kameraikonet (Foto) -->
         <input type="file" id="proofFileInput" accept="image/*" class="sr-only">
 
-        <!-- Selve udfordringen (Cirkel eller 6-kant) + Luk-ikon (cirkel med kryds) i øverste højre hjørne -->
         <div class="enlarged-stage-wrap">
-          <button type="button" class="enlarged-close-icon-btn" id="btnCloseEnlarged" aria-label="Luk" title="Luk">
+          <button type="button" class="enlarged-close-icon-btn" id="btnCloseEnlarged" aria-label="Luk" title="Luk" data-i18n-aria-label="btn_close_aria" data-i18n-title="btn_close_aria">
             <i data-lucide="x-circle" aria-hidden="true"></i>
           </button>
 
@@ -184,7 +176,6 @@
           </div>
         </div>
 
-        <!-- 2 & 5. Under udfordringen: kun "Kan næsten" & "Kan" + Giv-det-videre liste (top 3 synlige, scrollbar) -->
         <div class="enlarged-actions" id="enlargedActionsWrap">
           <div class="require-proof-notice" id="requireProofNotice" data-i18n="require_proof_notice">
             📷 Denne udfordring kræver et dokumentationsbillede, før du kan markere den som opnået.
@@ -208,10 +199,9 @@
           <div class="state-buttons-row" id="teacherVerifyButtonsRow" style="display:none;">
             <button type="button" class="btn btn-success" style="flex:1;" id="btnTeacherApprove">✓ <span data-i18n="btn_approve_skill">Godkend</span></button>
             <button type="button" class="btn btn-warning" style="flex:1;" id="btnTeacherReject">⏳ <span data-i18n="btn_reject_skill">Tilbage til øver</span></button>
-            <button type="button" class="btn btn-danger" id="btnTeacherClear" aria-label="Fjern status">🗑️</button>
+            <button type="button" class="btn btn-danger" id="btnTeacherClear" aria-label="Fjern status" data-i18n-aria-label="aria_clear_status">🗑️</button>
           </div>
 
-          <!-- Giv-det-videre liste (top 3 synlige efter flest point, kan rulles) -->
           <div class="mentor-box" id="mentorBox" style="display:none;">
             <strong data-i18n="mentor_list_title">🤝 Giv det videre (+2 bonuspoint)</strong>
             <div class="mentor-list-scroll" id="mentorListScroll"></div>
@@ -220,8 +210,7 @@
         </div>
       </div>
 
-      <!-- HØJRE KOLONNE: Næste relevante udfordring -->
-      <aside class="enlarged-side-col enlarged-right-col" aria-label="Foreslået næste udfordring">
+      <aside class="enlarged-side-col enlarged-right-col" aria-label="Foreslået næste udfordring" data-i18n-aria-label="aria_next_skill">
         <div class="next-skill-panel" id="nextSkillPanel" style="display:none;">
           <div class="next-skill-label" id="nextSkillHeaderLabel" data-i18n="next_relevant_skill">Næste relevante udfordring</div>
           <button type="button" class="next-skill-circle" id="nextSkillCircle">
@@ -250,30 +239,30 @@
       <p id="customModalDesc" style="font-size:0.86rem; color:var(--text-muted); margin-top:0;"></p>
       <form id="customSkillForm" class="input-group">
         <div>
-          <label for="customBranchSelect">Gren:</label>
+          <label for="customBranchSelect" data-i18n="custom_branch_lbl">Gren:</label>
           <select id="customBranchSelect" required></select>
         </div>
         <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
           <div>
-            <label for="customLevelInput">Trin:</label>
+            <label for="customLevelInput" data-i18n="custom_level_lbl">Trin:</label>
             <input type="number" id="customLevelInput" min="1" max="10" value="5" required>
           </div>
           <div>
-            <label for="customPointsInput">Point:</label>
+            <label for="customPointsInput" data-i18n="custom_points_lbl">Point:</label>
             <input type="number" id="customPointsInput" min="5" max="100" step="5" value="15" required>
           </div>
         </div>
         <div>
-          <label for="customShortDesc">Kort titel (maks 35 tegn):</label>
-          <input type="text" id="customShortDesc" maxlength="35" required placeholder="F.eks. Flerlags-akryl skilt">
+          <label for="customShortDesc" data-i18n="custom_short_lbl">Kort titel (maks 35 tegn):</label>
+          <input type="text" id="customShortDesc" maxlength="35" required placeholder="F.eks. Flerlags-akryl skilt" data-i18n-placeholder="custom_short_ph">
         </div>
         <div>
-          <label for="customFullDesc">Beskrivelse af udfordringen (Mål):</label>
-          <textarea id="customFullDesc" rows="3" required placeholder="Hvad skal man kunne fremstille eller demonstrere?"></textarea>
+          <label for="customFullDesc" data-i18n="custom_full_lbl">Beskrivelse af udfordringen (Mål):</label>
+          <textarea id="customFullDesc" rows="3" required placeholder="Hvad skal man kunne fremstille eller demonstrere?" data-i18n-placeholder="custom_full_ph"></textarea>
         </div>
         <div>
-          <label for="customGuideText">Vejledning / tips (valgfri):</label>
-          <textarea id="customGuideText" rows="2" placeholder="Hvordan kommer man i gang?"></textarea>
+          <label for="customGuideText" data-i18n="custom_guide_lbl">Vejledning / tips (valgfri):</label>
+          <textarea id="customGuideText" rows="2" placeholder="Hvordan kommer man i gang?" data-i18n-placeholder="custom_guide_ph"></textarea>
         </div>
         <div style="display:flex; justify-content:flex-end; gap:10px; margin-top:6px;">
           <button type="button" class="btn btn-secondary" id="btnCancelCustomModal" data-i18n="cancel">Annuller</button>
@@ -284,27 +273,26 @@
   </div>
 
   <!-- VISUEL GREN-EDITOR (KUN ADMIN) -->
-  <div class="visual-editor-modal" id="visualEditorModal" role="dialog" aria-modal="true" aria-label="Visuel Udfordrings-Editor">
+  <div class="visual-editor-modal" id="visualEditorModal" role="dialog" aria-modal="true" aria-label="Visuel Udfordrings-Editor" data-i18n-aria-label="ve_aria">
     <div class="ve-topbar">
-      <strong style="color:var(--accent-primary);">✏️ Admin Udfordrings-Editor</strong>
-      <select id="veLangSelect" aria-label="Vælg sprog i editor">
+      <strong style="color:var(--accent-primary);" data-i18n="ve_title">✏️ Admin Udfordrings-Editor</strong>
+      <select id="veLangSelect" aria-label="Vælg sprog i editor" data-i18n-aria-label="ve_lang_aria">
         <option value="da">🇩🇰 Dansk</option>
         <option value="en">🇬🇧 English</option>
-        <option value="uk">🇺🇦 Українська</option>
       </select>
-      <select id="veBranchSelect" aria-label="Vælg gren i editor"></select>
-      <button type="button" class="btn btn-sm btn-secondary" id="veAddBranchBtn">➕ Ny gren</button>
-      <button type="button" class="btn btn-sm btn-red-outline" id="veConnectModeBtn">🔗 Tegn rød forbindelse</button>
-      <span class="ve-dirty-badge" id="veDirtyBadge" role="status" aria-live="polite">Ingen ugemte ændringer</span>
+      <select id="veBranchSelect" aria-label="Vælg gren i editor" data-i18n-aria-label="ve_branch_aria"></select>
+      <button type="button" class="btn btn-sm btn-secondary" id="veAddBranchBtn" data-i18n="ve_add_branch">➕ Ny gren</button>
+      <button type="button" class="btn btn-sm btn-red-outline" id="veConnectModeBtn" data-i18n="ve_connect_btn">🔗 Tegn rød forbindelse</button>
+      <span class="ve-dirty-badge" id="veDirtyBadge" role="status" aria-live="polite" data-i18n="ve_no_changes">Ingen ugemte ændringer</span>
       <div style="margin-left:auto; display:flex; gap:8px; flex-wrap:wrap;">
         <button type="button" class="btn btn-sm btn-success" id="vePushBtn" disabled>💾 Skub til Supabase (0)</button>
-        <button type="button" class="btn btn-sm btn-secondary" id="veCloseBtn">✕ Luk</button>
+        <button type="button" class="btn btn-sm btn-secondary" id="veCloseBtn" data-i18n="ve_close_btn">✕ Luk</button>
       </div>
     </div>
 
     <div class="ve-connect-banner" id="veConnectBanner">
       <span id="veConnectBannerText"></span>
-      <button type="button" class="btn btn-sm btn-secondary" id="veExitConnectBtn">Afslut tegning</button>
+      <button type="button" class="btn btn-sm btn-secondary" id="veExitConnectBtn" data-i18n="ve_exit_connect">Afslut tegning</button>
     </div>
 
     <div class="ve-workspace">
@@ -371,7 +359,6 @@
         <select id="settingsLangSelect">
           <option value="da">🇩🇰 Dansk</option>
           <option value="en">🇬🇧 English</option>
-          <option value="uk">🇺🇦 Українська</option>
         </select>
       </div>
 
@@ -381,7 +368,7 @@
     </div>
   </div>
 
-  <!-- ELEV SKILLTREE & HISTORIK OVERLAY (Lærer/Superuser/Admin) -->
+  <!-- ELEV SKILLTREE & HISTORIK OVERLAY -->
   <div class="student-tree-modal" id="studentTreeModal" role="dialog" aria-modal="true" aria-labelledby="studentTreeName">
     <div class="student-tree-header">
       <div>
@@ -389,7 +376,7 @@
         <h2 id="studentTreeName" style="margin:2px 0 0 0; color:var(--accent-primary); font-size:1.15rem;">Elev</h2>
       </div>
       <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
-        <div class="view-mode-group" role="group" aria-label="Skift elevvisning">
+        <div class="view-mode-group" role="group" aria-label="Skift elevvisning" data-i18n-aria-label="aria_switch_view">
           <button type="button" class="view-mode-btn" id="btnStudentViewTree" aria-pressed="true" data-i18n="student_tree_tab">🌳 Elevtræ</button>
           <button type="button" class="view-mode-btn" id="btnStudentViewHistory" aria-pressed="false"><span data-i18n="history_tab">📅 Historik</span> (<span id="studentTodayCount">0</span> <span data-i18n="today_short">i dag</span>)</button>
           <button type="button" class="view-mode-btn" id="btnStudentViewMentors" aria-pressed="false" data-i18n="student_mentorships_tab">🤝 Giv det videre</button>
@@ -414,7 +401,7 @@
     </div>
   </div>
 
-  <!-- HOLD-OVERBLIK & HISTORIK OVERLAY (Samlet kompetencetræ + I dag / historik for hele holdet) -->
+  <!-- HOLD-OVERBLIK & HISTORIK OVERLAY -->
   <div class="student-tree-modal" id="classOverviewModal" role="dialog" aria-modal="true" aria-labelledby="classOverviewTitle">
     <div class="student-tree-header">
       <div>
@@ -423,11 +410,11 @@
         <div id="classOverviewSubtitle" style="font-size:0.8rem; color:var(--text-muted); margin-top:2px;"></div>
       </div>
       <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
-        <div class="view-mode-group" role="group" aria-label="Skift holdvisning">
+        <div class="view-mode-group" role="group" aria-label="Skift holdvisning" data-i18n-aria-label="aria_switch_view">
           <button type="button" class="view-mode-btn" id="btnClassViewTree" aria-pressed="true" data-i18n="class_tree_tab">🌳 Holdtræ</button>
           <button type="button" class="view-mode-btn" id="btnClassViewHistory" aria-pressed="false"><span data-i18n="today_and_history">📅 I dag &amp; Historik</span> (<span id="classTodayCount">0</span>)</button>
         </div>
-        <div class="class-overview-legend" id="classOverviewLegend" aria-label="Farveforklaring">
+        <div class="class-overview-legend" id="classOverviewLegend">
           <span class="class-legend-item"><span class="class-legend-swatch all"></span> <span data-i18n="legend_all">Alle opnået</span></span>
           <span class="class-legend-item"><span class="class-legend-swatch partial"></span> <span data-i18n="legend_partial">Nogen i gang / opnået</span></span>
           <span class="class-legend-item"><span class="class-legend-swatch none"></span> <span data-i18n="legend_none">Ingen endnu</span></span>
@@ -441,7 +428,7 @@
     </div>
   </div>
 
-  <!-- MANGLENDE ELEVER MODAL (Ved klik på en udfordring i Hold-overblik) -->
+  <!-- MANGLENDE ELEVER MODAL -->
   <div class="modal" id="classSkillMissingModal" style="z-index:18500;" role="dialog" aria-modal="true" aria-labelledby="classSkillMissingTitle">
     <div class="modal-box" style="width:520px;">
       <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px; margin-bottom:8px;">
@@ -454,7 +441,7 @@
       <p id="classSkillMissingDesc" style="font-size:0.86rem; color:var(--text-muted); margin:0 0 14px 0;"></p>
 
       <div class="admin-section" style="margin-bottom:12px;">
-        <h3 id="classSkillMissingHeading" style="margin-bottom:8px;">Elever der mangler denne udfordring</h3>
+        <h3 id="classSkillMissingHeading" style="margin-bottom:8px;" data-i18n="missing_students_heading">Elever der mangler denne udfordring</h3>
         <div id="classSkillMissingList"></div>
       </div>
 
@@ -477,7 +464,7 @@
       <h2 id="joinPromptHeading" style="margin-top:0; color:var(--accent-primary);" data-i18n="welcome_title">Velkommen!</h2>
       <p style="font-size:0.9rem;" data-i18n="welcome_desc"></p>
       <div style="display:flex; gap:8px; margin:14px 0;">
-        <label for="promptJoinCodeInput" class="sr-only">Holdkode</label>
+        <label for="promptJoinCodeInput" class="sr-only" data-i18n="lbl_code">Holdkode</label>
         <input type="text" id="promptJoinCodeInput" placeholder="EINDH" maxlength="5" style="text-transform:uppercase; font-weight:800; font-size:1.1rem; letter-spacing:2px; text-align:center; width:145px;">
         <button type="button" class="btn" id="btnPromptJoin" data-i18n="btn_join_class">Tilmeld Hold</button>
       </div>
@@ -497,13 +484,12 @@
       <form id="authForm" class="input-group">
         <div id="nameInputWrapper" style="display:none;">
           <label for="authName" data-i18n="full_name">Dit fulde navn:</label>
-          <input type="text" id="authName" placeholder="F.eks. Lærke Jensen">
+          <input type="text" id="authName" placeholder="F.eks. Lærke Jensen" data-i18n-placeholder="auth_name_ph">
 
           <label for="authPrefLang" style="display:block; margin-top:8px;" data-i18n="pref_lang">Foretrukket sprog:</label>
           <select id="authPrefLang">
             <option value="da">🇩🇰 Dansk</option>
             <option value="en">🇬🇧 English</option>
-            <option value="uk">🇺🇦 Українська</option>
           </select>
 
           <label for="authPrefTheme" style="display:block; margin-top:8px;" data-i18n="choose_theme">Vælg tema:</label>
@@ -517,7 +503,7 @@
 
         <div>
           <label for="authEmail" data-i18n="email">E-mail:</label>
-          <input type="email" id="authEmail" autocomplete="username" required placeholder="elev@skole.dk">
+          <input type="email" id="authEmail" autocomplete="username" required placeholder="elev@skole.dk" data-i18n-placeholder="auth_email_ph">
         </div>
         <div>
           <label for="authPassword" data-i18n="password">Kodeord:</label>
@@ -564,7 +550,7 @@
         <h3 data-i18n="join_team_sub">Tilmeld dig et hold</h3>
         <p style="font-size:0.85rem; color:var(--text-muted); margin:0 0 10px 0;" data-i18n="join_code_desc"></p>
         <div style="display:flex; gap:8px;">
-          <label for="joinCodeInput" class="sr-only">Holdkode</label>
+          <label for="joinCodeInput" class="sr-only" data-i18n="lbl_code">Holdkode</label>
           <input type="text" id="joinCodeInput" placeholder="EINDH" maxlength="5" style="text-transform:uppercase; font-weight:800; font-size:1.1rem; letter-spacing:2px; text-align:center; width:145px;">
           <button type="button" class="btn" id="btnJoinClass" data-i18n="btn_join">Tilmeld</button>
         </div>
@@ -584,24 +570,24 @@
     <div class="modal-box admin-modal-wide">
       <div class="admin-sticky-header">
         <div>
-          <h2 id="adminModalHeading" style="margin:0; font-size:1.2rem;">⚙️ Hold, Elever &amp; Administration</h2>
+          <h2 id="adminModalHeading" style="margin:0; font-size:1.2rem;" data-i18n="admin_heading">⚙️ Hold, Elever &amp; Administration</h2>
           <span id="adminRoleSubtitle" style="font-size:0.82rem; color:var(--text-muted);"></span>
         </div>
-        <button type="button" class="btn btn-secondary" id="btnCloseAdmin">✕ Luk</button>
+        <button type="button" class="btn btn-secondary" id="btnCloseAdmin" data-i18n="ve_close_btn">✕ Luk</button>
       </div>
 
       <div class="admin-body-grid">
         <div>
           <div class="admin-card">
-            <h3>1. Opret nyt Hold</h3>
+            <h3 data-i18n="admin_card_1">1. Opret nyt Hold</h3>
             <div style="display:flex; gap:8px; margin-bottom:8px; flex-wrap:wrap;">
-              <label for="newClassNameInput" class="sr-only">Holdnavn</label>
-              <input type="text" id="newClassNameInput" placeholder="Holdnavn (f.eks. Makerspace 8.B)" style="flex:1; min-width:180px;">
-              <label for="newClassLocationSelect" class="sr-only">Lokation</label>
+              <label for="newClassNameInput" class="sr-only" data-i18n="admin_class_name_ph">Holdnavn</label>
+              <input type="text" id="newClassNameInput" placeholder="Holdnavn (f.eks. Makerspace 8.B)" data-i18n-placeholder="admin_class_name_ph" style="flex:1; min-width:180px;">
+              <label for="newClassLocationSelect" class="sr-only" data-i18n="lbl_location">Lokation</label>
               <select id="newClassLocationSelect" style="width:auto; min-width:170px;">
-                <option value="">— Ingen lokation —</option>
+                <option value="" data-i18n="admin_no_location_opt">— Ingen lokation —</option>
               </select>
-              <button type="button" class="btn" id="btnCreateClass" style="white-space:nowrap;">➕ Opret Hold</button>
+              <button type="button" class="btn" id="btnCreateClass" style="white-space:nowrap;" data-i18n="admin_btn_create_class">➕ Opret Hold</button>
             </div>
             <label style="font-size:0.84rem; display:flex; align-items:center; gap:8px; cursor:pointer;">
               <input type="checkbox" id="newClassRequireValidation">
@@ -610,34 +596,34 @@
           </div>
 
           <div class="admin-card">
-            <h3>2. Dine Hold, Grene &amp; Elever</h3>
+            <h3 data-i18n="admin_card_2">2. Dine Hold, Grene &amp; Elever</h3>
             <div id="adminClassList"></div>
 
             <div id="adminStudentProgressView" style="display:none; margin-top:14px; background:var(--card-bg); padding:14px; border-radius:8px; border:2px solid var(--accent-primary);">
               <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; gap:8px; flex-wrap:wrap;">
-                <strong id="progressClassTitle" style="color:var(--accent-primary);">Elever på holdet</strong>
-                <button type="button" class="btn btn-sm btn-secondary" id="btnCloseProgressView">✕ Luk elevliste</button>
+                <strong id="progressClassTitle" style="color:var(--accent-primary);" data-i18n="admin_students_on_class">Elever på holdet</strong>
+                <button type="button" class="btn btn-sm btn-secondary" id="btnCloseProgressView" data-i18n="admin_btn_close_students">✕ Luk elevliste</button>
               </div>
               <div id="studentProgressList"></div>
             </div>
 
             <div id="adminClassCategoriesView" style="display:none; margin-top:14px; background:var(--card-bg); padding:14px; border-radius:8px; border:2px solid var(--accent-primary);">
               <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
-                <strong id="classCategoriesTitle" style="color:var(--accent-primary);">Vælg aktive grene</strong>
-                <button type="button" class="btn btn-sm btn-secondary" id="btnCloseClassCats">✕ Luk</button>
+                <strong id="classCategoriesTitle" style="color:var(--accent-primary);" data-i18n="admin_select_branches_title">Vælg aktive grene</strong>
+                <button type="button" class="btn btn-sm btn-secondary" id="btnCloseClassCats" data-i18n="ve_close_btn">✕ Luk</button>
               </div>
               <div class="toolbar-btns">
-                <button type="button" class="btn btn-sm btn-secondary" id="btnSelectAllClassCats">✓ Vælg alle</button>
-                <button type="button" class="btn btn-sm btn-secondary" id="btnDeselectAllClassCats">✕ Fjern alle</button>
+                <button type="button" class="btn btn-sm btn-secondary" id="btnSelectAllClassCats" data-i18n="admin_btn_select_all">✓ Vælg alle</button>
+                <button type="button" class="btn btn-sm btn-secondary" id="btnDeselectAllClassCats" data-i18n="admin_btn_deselect_all">✕ Fjern alle</button>
               </div>
               <div id="classCategoriesCheckboxes" style="max-height:260px; overflow-y:auto; margin-bottom:12px;"></div>
-              <button type="button" class="btn" id="btnSaveClassCats" style="width:100%;">💾 Gem Hold-Grene</button>
+              <button type="button" class="btn" id="btnSaveClassCats" style="width:100%;" data-i18n="admin_btn_save_class_cats">💾 Gem Hold-Grene</button>
             </div>
           </div>
 
           <div class="admin-card">
-            <h3>3. Bruger- &amp; Superbruger-udfordringer</h3>
-            <p style="font-size:0.82rem; color:var(--text-muted); margin-top:0;">
+            <h3 data-i18n="admin_card_3">3. Bruger- &amp; Superbruger-udfordringer</h3>
+            <p style="font-size:0.82rem; color:var(--text-muted); margin-top:0;" data-i18n="admin_card_3_desc">
               Udfordringer oprettet af superbrugere og deltagere, der har mestret en gren.
             </p>
             <div id="adminCustomSkillsList"></div>
@@ -646,32 +632,32 @@
 
         <div>
           <div class="admin-card" id="adminOnlyEditorCard" style="display:none;">
-            <h3>4. Officielt Kompetencetræ (Kun Admin)</h3>
+            <h3 data-i18n="admin_card_4">4. Officielt Kompetencetræ (Kun Admin)</h3>
             <div class="toolbar-btns">
-              <button type="button" class="btn btn-success" id="btnOpenVisualEditorFromAdmin">🚀 Åbn Visuel Gren-Editor</button>
+              <button type="button" class="btn btn-success" id="btnOpenVisualEditorFromAdmin" data-i18n="admin_btn_open_ve">🚀 Åbn Visuel Gren-Editor</button>
             </div>
             <div style="background:var(--card-bg); padding:10px; border-radius:6px; border:1px solid var(--inactive-border); margin:12px 0;">
-              <label for="csvFileInput" style="font-size:0.82rem; font-weight:700; color:var(--accent-primary); display:block; margin-bottom:6px;">📤 Upload CSV til Supabase:</label>
+              <label for="csvFileInput" style="font-size:0.82rem; font-weight:700; color:var(--accent-primary); display:block; margin-bottom:6px;" data-i18n="admin_lbl_upload_csv">📤 Upload CSV til Supabase:</label>
               <div style="display:flex; gap:8px;">
                 <input type="file" id="csvFileInput" accept=".csv">
-                <button type="button" class="btn" id="btnUploadCsv" style="white-space:nowrap;">Upload</button>
+                <button type="button" class="btn" id="btnUploadCsv" style="white-space:nowrap;" data-i18n="admin_btn_upload">Upload</button>
               </div>
             </div>
             <div class="toolbar-btns">
-              <button type="button" class="btn btn-sm btn-secondary" id="btnExportCsv">📥 Eksporter hele CSV</button>
-              <button type="button" class="btn btn-sm btn-secondary" id="btnExportFeedbackCsv">📊 Eksporter Feedback-oversigt (CSV)</button>
+              <button type="button" class="btn btn-sm btn-secondary" id="btnExportCsv" data-i18n="admin_btn_export_csv">📥 Eksporter hele CSV</button>
+              <button type="button" class="btn btn-sm btn-secondary" id="btnExportFeedbackCsv" data-i18n="admin_btn_export_fb_csv">📊 Eksporter Feedback-oversigt (CSV)</button>
             </div>
           </div>
 
           <div class="admin-card" id="adminOnlyUsersCard" style="display:none;">
-            <h3>5. Brugere &amp; Roller (Kun Admin)</h3>
-            <p style="font-size:0.82rem; color:var(--text-muted); margin-top:0;">
+            <h3 data-i18n="admin_card_5">5. Brugere &amp; Roller (Kun Admin)</h3>
+            <p style="font-size:0.82rem; color:var(--text-muted); margin-top:0;" data-i18n="admin_card_5_desc">
               Søg på e-mailadresse for at tildele Underviser- eller Superbruger-rettigheder. Superbruger har alle underviser-rettigheder plus ret til egne udfordringer i alle grene.
             </p>
             <div style="display:flex; gap:8px; margin-bottom:10px;">
-              <label for="adminUserSearchEmail" class="sr-only">Søg på e-mailadresse</label>
-              <input type="email" id="adminUserSearchEmail" placeholder="Søg på e-mail (f.eks. navn@skole.dk)">
-              <button type="button" class="btn" id="btnAdminSearchUser" style="white-space:nowrap;">🔍 Søg</button>
+              <label for="adminUserSearchEmail" class="sr-only" data-i18n="admin_search_email_ph">Søg på e-mailadresse</label>
+              <input type="email" id="adminUserSearchEmail" placeholder="Søg på e-mail (f.eks. navn@skole.dk)" data-i18n-placeholder="admin_search_email_ph">
+              <button type="button" class="btn" id="btnAdminSearchUser" style="white-space:nowrap;" data-i18n="admin_btn_search">🔍 Søg</button>
             </div>
             <div id="adminUserSearchResults" style="margin-bottom:10px;"></div>
 
@@ -683,42 +669,42 @@
               <input type="hidden" id="adminEditUserId">
               <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:8px;">
                 <div>
-                  <label for="adminUserFirstName" style="font-size:0.8rem; color:var(--text-muted); font-weight:700;">Fornavn:</label>
-                  <input type="text" id="adminUserFirstName" required placeholder="Fornavn">
+                  <label for="adminUserFirstName" style="font-size:0.8rem; color:var(--text-muted); font-weight:700;" data-i18n="admin_lbl_first_name">Fornavn:</label>
+                  <input type="text" id="adminUserFirstName" required placeholder="Fornavn" data-i18n-placeholder="admin_ph_first_name">
                 </div>
                 <div>
-                  <label for="adminUserLastName" style="font-size:0.8rem; color:var(--text-muted); font-weight:700;">Efternavn:</label>
-                  <input type="text" id="adminUserLastName" required placeholder="Efternavn">
+                  <label for="adminUserLastName" style="font-size:0.8rem; color:var(--text-muted); font-weight:700;" data-i18n="admin_lbl_last_name">Efternavn:</label>
+                  <input type="text" id="adminUserLastName" required placeholder="Efternavn" data-i18n-placeholder="admin_ph_last_name">
                 </div>
               </div>
               <div style="margin-bottom:10px;">
-                <label for="adminUserInstitution" style="font-size:0.8rem; color:var(--text-muted); font-weight:700;">Institution (skole / makerspace / fablab):</label>
-                <input type="text" id="adminUserInstitution" placeholder="F.eks. FabLab Skanderborg / Bakkeskolen">
+                <label for="adminUserInstitution" style="font-size:0.8rem; color:var(--text-muted); font-weight:700;" data-i18n="admin_lbl_institution">Institution (skole / makerspace / fablab):</label>
+                <input type="text" id="adminUserInstitution" placeholder="F.eks. FabLab Skanderborg / Bakkeskolen" data-i18n-placeholder="admin_ph_institution">
               </div>
               <fieldset style="border:1px solid var(--inactive-border); border-radius:6px; padding:8px 10px; margin:0 0 10px 0;">
-                <legend style="font-size:0.8rem; font-weight:700; color:var(--text-muted); padding:0 4px;">Vælg rolle (enkeltvalg)</legend>
+                <legend style="font-size:0.8rem; font-weight:700; color:var(--text-muted); padding:0 4px;" data-i18n="admin_legend_role">Vælg rolle (enkeltvalg)</legend>
                 <label style="display:flex; align-items:flex-start; gap:8px; margin-bottom:6px; font-size:0.84rem; cursor:pointer;">
                   <input type="radio" name="adminUserRole" value="student" style="width:auto; margin-top:3px;">
-                  <span><strong>Deltager</strong> — Standard bruger uden hold-administration</span>
+                  <span><strong data-i18n="role_student">Deltager</strong> — <span data-i18n="admin_role_student_desc">Standard bruger uden hold-administration</span></span>
                 </label>
                 <label style="display:flex; align-items:flex-start; gap:8px; margin-bottom:6px; font-size:0.84rem; cursor:pointer;">
                   <input type="radio" name="adminUserRole" value="teacher" style="width:auto; margin-top:3px;">
-                  <span><strong>Underviser</strong> — Kan oprette hold, se elever og godkende mål</span>
+                  <span><strong data-i18n="role_teacher">Underviser</strong> — <span data-i18n="admin_role_teacher_desc">Kan oprette hold, se elever og godkende mål</span></span>
                 </label>
                 <label style="display:flex; align-items:flex-start; gap:8px; font-size:0.84rem; cursor:pointer;">
                   <input type="radio" name="adminUserRole" value="superuser" style="width:auto; margin-top:3px;">
-                  <span><strong>Superbruger</strong> — Alt som underviser + oprette egne udfordringer i alle grene</span>
+                  <span><strong data-i18n="role_superuser">Superbruger</strong> — <span data-i18n="admin_role_superuser_desc">Alt som underviser + oprette egne udfordringer i alle grene</span></span>
                 </label>
               </fieldset>
               <div id="adminEditUserStatus" style="font-size:0.82rem; font-weight:700; margin-bottom:8px;"></div>
               <div style="display:flex; justify-content:flex-end; gap:8px;">
-                <button type="button" class="btn btn-sm btn-secondary" id="btnCancelEditUserBottom">Annuller</button>
-                <button type="submit" class="btn btn-sm btn-success" id="btnSaveUserRole">💾 Gem bruger &amp; rolle</button>
+                <button type="button" class="btn btn-sm btn-secondary" id="btnCancelEditUserBottom" data-i18n="cancel">Annuller</button>
+                <button type="submit" class="btn btn-sm btn-success" id="btnSaveUserRole" data-i18n="admin_btn_save_user">💾 Gem bruger &amp; rolle</button>
               </div>
             </form>
 
             <details open>
-              <summary style="cursor:pointer; font-weight:700; font-size:0.84rem; color:var(--accent-primary); margin-bottom:8px;">
+              <summary style="cursor:pointer; font-weight:700; font-size:0.84rem; color:var(--accent-primary); margin-bottom:8px;" data-i18n="admin_current_staff_summary">
                 Nuværende undervisere &amp; superbrugere
               </summary>
               <div id="adminStaffList" style="max-height:220px; overflow-y:auto;"></div>
@@ -726,53 +712,53 @@
           </div>
 
           <div class="admin-card" id="adminLocationsCard">
-            <h3>📍 Lokationsprofiler (Værksted, Maskiner &amp; Software)</h3>
-            <p style="font-size:0.82rem; color:var(--text-muted); margin-top:0;">
+            <h3 data-i18n="admin_card_locations">📍 Lokationsprofiler (Værksted, Maskiner &amp; Software)</h3>
+            <p style="font-size:0.82rem; color:var(--text-muted); margin-top:0;" data-i18n="admin_card_locations_desc">
               Opret en lokation (f.eks. FabLab Skanderborg) med værkstedsbilleder og angiv hvilken maskine/software der bruges i hver gren. Tilknyt derefter lokationen til dine hold.
             </p>
             <div style="display:flex; gap:8px; margin-bottom:10px;">
-              <select id="adminLocationSelect" aria-label="Vælg lokationsprofil"></select>
-              <button type="button" class="btn btn-sm btn-secondary" id="btnNewLocation" style="white-space:nowrap;">➕ Ny lokation</button>
+              <select id="adminLocationSelect" aria-label="Vælg lokationsprofil" data-i18n-aria-label="admin_select_location_opt"></select>
+              <button type="button" class="btn btn-sm btn-secondary" id="btnNewLocation" style="white-space:nowrap;" data-i18n="admin_btn_new_location">➕ Ny lokation</button>
             </div>
 
             <div id="adminLocationEditor" style="display:none; background:var(--card-bg); padding:12px; border-radius:8px; border:1.5px solid var(--accent-primary);">
               <div style="display:flex; flex-direction:column; gap:8px; margin-bottom:10px;">
                 <div>
-                  <label for="locNameInput" style="font-size:0.8rem; color:var(--text-muted); font-weight:700;">Lokationsnavn:</label>
-                  <input type="text" id="locNameInput" placeholder="F.eks. FabLab Skanderborg">
+                  <label for="locNameInput" style="font-size:0.8rem; color:var(--text-muted); font-weight:700;" data-i18n="admin_lbl_loc_name">Lokationsnavn:</label>
+                  <input type="text" id="locNameInput" placeholder="F.eks. FabLab Skanderborg" data-i18n-placeholder="admin_ph_loc_name">
                 </div>
                 <div>
-                  <label for="locDescInput" style="font-size:0.8rem; color:var(--text-muted); font-weight:700;">Beskrivelse af værkstedet:</label>
-                  <textarea id="locDescInput" rows="2" placeholder="Kort introduktion til stedet, åbningstider eller praktisk info..."></textarea>
+                  <label for="locDescInput" style="font-size:0.8rem; color:var(--text-muted); font-weight:700;" data-i18n="admin_lbl_loc_desc">Beskrivelse af værkstedet:</label>
+                  <textarea id="locDescInput" rows="2" placeholder="Kort introduktion til stedet, åbningstider eller praktisk info..." data-i18n-placeholder="admin_ph_loc_desc"></textarea>
                 </div>
                 <div>
-                  <label style="font-size:0.8rem; color:var(--text-muted); font-weight:700; display:block; margin-bottom:4px;">Værkstedsbilleder:</label>
+                  <label style="font-size:0.8rem; color:var(--text-muted); font-weight:700; display:block; margin-bottom:4px;" data-i18n="admin_lbl_loc_photos">Værkstedsbilleder:</label>
                   <div id="locWorkshopThumbs" class="branch-workshop-gallery" style="margin-bottom:6px;"></div>
                   <label for="locWorkshopImgFile" class="btn btn-sm btn-secondary" style="cursor:pointer;">
-                    📷 Tilføj værkstedsbillede
+                    <span data-i18n="admin_btn_add_loc_photo">📷 Tilføj værkstedsbillede</span>
                     <input type="file" id="locWorkshopImgFile" accept="image/*" class="sr-only">
                   </label>
                 </div>
                 <div style="display:flex; gap:8px; justify-content:space-between; flex-wrap:wrap;">
-                  <button type="button" class="btn btn-sm btn-danger" id="btnDeleteLocation">🗑️ Slet lokation</button>
-                  <button type="button" class="btn btn-sm btn-success" id="btnSaveLocation">💾 Gem lokationsprofil</button>
+                  <button type="button" class="btn btn-sm btn-danger" id="btnDeleteLocation" data-i18n="admin_btn_delete_loc">🗑️ Slet lokation</button>
+                  <button type="button" class="btn btn-sm btn-success" id="btnSaveLocation" data-i18n="admin_btn_save_loc">💾 Gem lokationsprofil</button>
                 </div>
               </div>
 
               <hr style="border:none; border-top:1px solid var(--inactive-border); margin:10px 0;">
 
               <div style="display:flex; flex-direction:column; gap:8px;">
-                <strong style="font-size:0.86rem; color:var(--accent-primary);">Udstyr / Software pr. gren</strong>
-                <select id="locBranchSelect" aria-label="Vælg gren for lokation"></select>
-                <input type="text" id="locBranchEquipName" placeholder="Maskine / software (f.eks. Roland GS2-24)">
-                <textarea id="locBranchEquipDesc" rows="2" placeholder="Kort tekst om maskinen, placering i værkstedet eller software..."></textarea>
-                <input type="text" id="locBranchEquipImgUrl" placeholder="Billede-URL (eller upload herunder)">
+                <strong style="font-size:0.86rem; color:var(--accent-primary);" data-i18n="admin_loc_equip_heading">Udstyr / Software pr. gren</strong>
+                <select id="locBranchSelect" aria-label="Vælg gren for lokation" data-i18n-aria-label="ve_branch_aria"></select>
+                <input type="text" id="locBranchEquipName" placeholder="Maskine / software (f.eks. Roland GS2-24)" data-i18n-placeholder="admin_ph_equip_name">
+                <textarea id="locBranchEquipDesc" rows="2" placeholder="Kort tekst om maskinen, placering i værkstedet eller software..." data-i18n-placeholder="admin_ph_equip_desc"></textarea>
+                <input type="text" id="locBranchEquipImgUrl" placeholder="Billede-URL (eller upload herunder)" data-i18n-placeholder="admin_ph_equip_img">
                 <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
                   <label for="locBranchImgFile" class="btn btn-sm btn-secondary" style="cursor:pointer;">
-                    📷 Upload maskinbillede
+                    <span data-i18n="admin_btn_upload_equip_img">📷 Upload maskinbillede</span>
                     <input type="file" id="locBranchImgFile" accept="image/*" class="sr-only">
                   </label>
-                  <button type="button" class="btn btn-sm btn-success" id="btnSaveLocationBranch">💾 Gem gren-udstyr</button>
+                  <button type="button" class="btn btn-sm btn-success" id="btnSaveLocationBranch" data-i18n="admin_btn_save_branch_equip">💾 Gem gren-udstyr</button>
                 </div>
                 <div id="locBranchStatus" style="font-size:0.8rem; font-weight:700; color:var(--active-achieved);"></div>
               </div>
@@ -780,19 +766,19 @@
           </div>
 
           <div class="admin-card">
-            <h3>6. Generelt Synlige Grene (Lokal visning)</h3>
+            <h3 data-i18n="admin_card_6">6. Generelt Synlige Grene (Lokal visning)</h3>
             <div class="toolbar-btns">
-              <button type="button" class="btn btn-sm btn-secondary" id="btnShowAllGlobal">✓ Vis alle</button>
-              <button type="button" class="btn btn-sm btn-secondary" id="btnHideAllGlobal">✕ Skjul alle</button>
+              <button type="button" class="btn btn-sm btn-secondary" id="btnShowAllGlobal" data-i18n="admin_btn_show_all">✓ Vis alle</button>
+              <button type="button" class="btn btn-sm btn-secondary" id="btnHideAllGlobal" data-i18n="admin_btn_hide_all">✕ Skjul alle</button>
             </div>
             <div id="adminCategoryList" style="max-height:240px; overflow-y:auto;"></div>
           </div>
 
           <div class="admin-card" style="margin-bottom:0;">
-            <h3>7. Data &amp; Synkronisering</h3>
+            <h3 data-i18n="admin_card_7">7. Data &amp; Synkronisering</h3>
             <div class="toolbar-btns">
-              <button type="button" class="btn btn-secondary" id="btnReloadSupabase">🔄 Hent friske data</button>
-              <button type="button" class="btn btn-danger" id="btnClearCache">🗑️ Ryd Lokal Cache</button>
+              <button type="button" class="btn btn-secondary" id="btnReloadSupabase" data-i18n="admin_btn_reload">🔄 Hent friske data</button>
+              <button type="button" class="btn btn-danger" id="btnClearCache" data-i18n="admin_btn_clear_cache">🗑️ Ryd Lokal Cache</button>
             </div>
           </div>
         </div>
@@ -800,7 +786,7 @@
     </div>
   </div>
 
-  <!-- GREN-INFO & LOKATION MODAL (Ved klik på nederste gren-sekskant) -->
+  <!-- GREN-INFO & LOKATION MODAL -->
   <div class="modal" id="branchInfoModal" role="dialog" aria-modal="true" aria-labelledby="branchInfoTitle">
     <div class="modal-box" style="width:560px;">
       <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px; margin-bottom:8px;">
@@ -852,7 +838,7 @@
       <span id="tutStepCount" style="font-size:0.8rem; color:var(--text-muted);"></span>
       <div>
         <button type="button" class="btn btn-sm btn-secondary" id="btnTutSkip" data-i18n="tut_skip">Spring over</button>
-        <button type="button" class="btn btn-sm" id="tutNextBtn" style="margin-left:6px;">Næste ➔</button>
+        <button type="button" class="btn btn-sm" id="tutNextBtn" style="margin-left:6px;" data-i18n="tut_next">Næste ➔</button>
       </div>
     </div>
   </div>
