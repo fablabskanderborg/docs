@@ -1,15 +1,44 @@
 export const SUPABASE_URL = 'https://roxcgmhqtyenmhdubzig.supabase.co';
 export const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJveGNnbWhxdHllbm1oZHViemlnIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODY5NjA3MTgsImV4cCI6MjEwMjUzNjcxOH0.ZBs7GtWZX02ZVTig88DDq-CCSWuGGSGqzvJxdwcsY1g';
 
+export const DEFAULT_WORKSHOP_ID = '00000000-0000-0000-0000-000000000001';
 export const PROOF_BUCKET = 'skill-proofs';
 export const DEFAULT_POINTS = 10;
 export const DEFAULT_THRESHOLD = 50;
 export const BASE_EDITOR_LEVELS = 5;
 
-export const SUPPORTED_LANGS = ['da', 'en'];
+export const UI_LOCALE_CODES = ['da', 'en', 'is'];
+
+export const LANGUAGE_CATALOG = {
+  da: { code: 'da', flag: '🇩🇰', name: 'Dansk', dateLocale: 'da-DK' },
+  en: { code: 'en', flag: '🇬🇧', name: 'English', dateLocale: 'en-GB' },
+  is: { code: 'is', flag: '🇮🇸', name: 'Íslenska', dateLocale: 'is-IS' },
+  sv: { code: 'sv', flag: '🇸🇪', name: 'Svenska', dateLocale: 'sv-SE' },
+  no: { code: 'no', flag: '🇳🇴', name: 'Norsk', dateLocale: 'nb-NO' },
+  de: { code: 'de', flag: '🇩🇪', name: 'Deutsch', dateLocale: 'de-DE' },
+  fi: { code: 'fi', flag: '🇫🇮', name: 'Suomi', dateLocale: 'fi-FI' },
+  fo: { code: 'fo', flag: '🇫🇴', name: 'Føroyskt', dateLocale: 'fo-FO' },
+  kl: { code: 'kl', flag: '🇬🇱', name: 'Kalaallisut', dateLocale: 'kl-GL' },
+  nl: { code: 'nl', flag: '🇳🇱', name: 'Nederlands', dateLocale: 'nl-NL' },
+  es: { code: 'es', flag: '🇪🇸', name: 'Español', dateLocale: 'es-ES' },
+  fr: { code: 'fr', flag: '🇫🇷', name: 'Français', dateLocale: 'fr-FR' }
+};
 
 export function normalizeLang(lang) {
-  return lang === 'en' ? 'en' : 'da';
+  const clean = String(lang || '').toLowerCase().trim().replace('_', '-');
+  if (/^[a-z]{2,8}(-[a-z0-9]{2,8})?$/.test(clean)) return clean;
+  return 'da';
+}
+
+export function getLanguageMeta(lang) {
+  const norm = normalizeLang(lang);
+  if (LANGUAGE_CATALOG[norm]) return LANGUAGE_CATALOG[norm];
+  return {
+    code: norm,
+    flag: '🌐',
+    name: norm.toUpperCase(),
+    dateLocale: norm
+  };
 }
 
 export const DOMAIN_MAP = {
@@ -159,16 +188,17 @@ export const BRANCH_COLOR_PALETTE = [
   { stroke: '#f97316', fill: '#431407', text: '#fed7aa' }
 ];
 
-export function getBranchColorStyle(catName) {
+export function getBranchColorStyle(catName, stableKey = null) {
   const canonical = getCanonicalCategory(catName);
   const pairIdx = CATEGORY_PAIRS.findIndex((p) => p.da === canonical);
   let idx;
   if (pairIdx >= 0) {
     idx = pairIdx % BRANCH_COLOR_PALETTE.length;
   } else {
+    const seed = String(stableKey || canonical);
     let hash = 0;
-    for (let i = 0; i < canonical.length; i++) {
-      hash = (hash * 31 + canonical.charCodeAt(i)) >>> 0;
+    for (let i = 0; i < seed.length; i++) {
+      hash = (hash * 31 + seed.charCodeAt(i)) >>> 0;
     }
     idx = hash % BRANCH_COLOR_PALETTE.length;
   }

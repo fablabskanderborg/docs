@@ -25,10 +25,14 @@
   <header>
     <h1 data-i18n="app_title">MAKER SKILL TREE</h1>
     <nav class="header-btns" aria-label="Hovednavigation" data-i18n-aria-label="aria_main_nav">
+      <label for="workshopSelect" class="sr-only" data-i18n="aria_workshop_select">Vælg værksted</label>
+      <select id="workshopSelect" class="lang-select" style="display:none; max-width:210px;" aria-label="Vælg værksted" data-i18n-aria-label="aria_workshop_select"></select>
+
       <label for="userLangSelect" class="sr-only" data-i18n="pref_lang">Sprog</label>
       <select id="userLangSelect" class="lang-select">
         <option value="da">🇩🇰 Dansk</option>
         <option value="en">🇬🇧 English</option>
+        <option value="is">🇮🇸 Íslenska</option>
       </select>
 
       <label for="userViewFilterSelect" class="sr-only" data-i18n="aria_view_filter">Visningsfilter</label>
@@ -276,18 +280,52 @@
   <div class="visual-editor-modal" id="visualEditorModal" role="dialog" aria-modal="true" aria-label="Visuel Udfordrings-Editor" data-i18n-aria-label="ve_aria">
     <div class="ve-topbar">
       <strong style="color:var(--accent-primary);" data-i18n="ve_title">✏️ Admin Udfordrings-Editor</strong>
+      <span id="veWorkshopBadge" style="font-size:0.78rem; font-weight:800; padding:4px 10px; border-radius:999px; background:var(--card-bg); border:1px solid var(--accent-primary); color:var(--accent-primary);"></span>
       <select id="veLangSelect" aria-label="Vælg sprog i editor" data-i18n-aria-label="ve_lang_aria">
         <option value="da">🇩🇰 Dansk</option>
         <option value="en">🇬🇧 English</option>
+        <option value="is">🇮🇸 Íslenska</option>
       </select>
+      <button type="button" class="btn btn-sm btn-secondary" id="veAddLangBtn" data-i18n="ve_add_lang_btn">➕ Tilføj sprog</button>
       <select id="veBranchSelect" aria-label="Vælg gren i editor" data-i18n-aria-label="ve_branch_aria"></select>
       <button type="button" class="btn btn-sm btn-secondary" id="veAddBranchBtn" data-i18n="ve_add_branch">➕ Ny gren</button>
+      <button type="button" class="btn btn-sm btn-secondary" id="veBranchSettingsBtn" data-i18n="ve_branch_settings_btn">⚙️ Gren-indstillinger</button>
       <button type="button" class="btn btn-sm btn-red-outline" id="veConnectModeBtn" data-i18n="ve_connect_btn">🔗 Tegn rød forbindelse</button>
       <span class="ve-dirty-badge" id="veDirtyBadge" role="status" aria-live="polite" data-i18n="ve_no_changes">Ingen ugemte ændringer</span>
       <div style="margin-left:auto; display:flex; gap:8px; flex-wrap:wrap;">
         <button type="button" class="btn btn-sm btn-success" id="vePushBtn" disabled>💾 Skub til Supabase (0)</button>
         <button type="button" class="btn btn-sm btn-secondary" id="veCloseBtn" data-i18n="ve_close_btn">✕ Luk</button>
       </div>
+    </div>
+
+    <div id="veTranslationBar" style="display:none; background:var(--card-bg); border-bottom:1px solid var(--inactive-border); padding:7px 16px; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; font-size:0.82rem;">
+      <span id="veLangProgressText" style="font-weight:700; color:var(--text-muted);"></span>
+      <button type="button" class="btn btn-sm btn-secondary" id="veCopyMissingBtn" style="display:none;"></button>
+    </div>
+
+    <div id="veBranchSettingsBar" style="display:none; background:var(--inner-bg); border-bottom:1.5px solid var(--accent-primary); padding:10px 16px; gap:10px; align-items:flex-end; flex-wrap:wrap;">
+      <div style="flex:1; min-width:170px;">
+        <label for="veBranchTitleInput" id="veBranchTitleLbl" style="font-size:0.76rem; font-weight:700; color:var(--text-muted); display:block; margin-bottom:3px;">Grenens titel:</label>
+        <input type="text" id="veBranchTitleInput" style="min-height:36px; padding:6px 10px;">
+      </div>
+      <div style="min-width:200px;">
+        <label for="veBranchDomainSelect" style="font-size:0.76rem; font-weight:700; color:var(--text-muted); display:block; margin-bottom:3px;" data-i18n="ve_branch_domain_lbl">Overkategori (Område):</label>
+        <select id="veBranchDomainSelect" style="min-height:36px; padding:6px 10px;"></select>
+      </div>
+      <div style="min-width:220px;">
+        <label for="veBranchVisSelect" style="font-size:0.76rem; font-weight:700; color:var(--text-muted); display:block; margin-bottom:3px;" data-i18n="ve_branch_vis_lbl">Deling:</label>
+        <select id="veBranchVisSelect" style="min-height:36px; padding:6px 10px;">
+          <option value="shared" data-i18n="ve_vis_shared">🌐 Delt (andre værksteder kan abonnere/kopiere)</option>
+          <option value="private" data-i18n="ve_vis_private">🔒 Privat (kun dette værksted)</option>
+          <option value="official" data-i18n="ve_vis_official">⭐ Officiel (standardkatalog)</option>
+        </select>
+      </div>
+      <button type="button" class="btn btn-sm btn-secondary" id="veCloseBranchSettingsBtn">✕</button>
+    </div>
+
+    <div id="veReadOnlyBanner" style="display:none; background:var(--in-progress-fill); border-bottom:1.5px solid var(--in-progress-color); color:var(--in-progress-color); padding:9px 16px; font-size:0.84rem; font-weight:700; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
+      <span id="veReadOnlyText"></span>
+      <button type="button" class="btn btn-sm btn-warning" id="veForkHereBtn" data-i18n="ve_btn_fork_here">📋 Kopiér til mit værksted</button>
     </div>
 
     <div class="ve-connect-banner" id="veConnectBanner">
@@ -359,6 +397,7 @@
         <select id="settingsLangSelect">
           <option value="da">🇩🇰 Dansk</option>
           <option value="en">🇬🇧 English</option>
+          <option value="is">🇮🇸 Íslenska</option>
         </select>
       </div>
 
@@ -490,6 +529,7 @@
           <select id="authPrefLang">
             <option value="da">🇩🇰 Dansk</option>
             <option value="en">🇬🇧 English</option>
+            <option value="is">🇮🇸 Íslenska</option>
           </select>
 
           <label for="authPrefTheme" style="display:block; margin-top:8px;" data-i18n="choose_theme">Vælg tema:</label>
@@ -631,6 +671,43 @@
         </div>
 
         <div>
+          <div class="admin-card" id="adminWorkshopsCard">
+            <h3 data-i18n="admin_card_workshops">🏛️ Værksteder &amp; Gren-bibliotek (Abonnér / Kopiér)</h3>
+            <p style="font-size:0.82rem; color:var(--text-muted); margin-top:0;" data-i18n="admin_card_workshops_desc">
+              Skift mellem dine værksteder eller opret et nyt værksted til din skole/institution. Abonnér på delte grene (opdaterer automatisk på tværs af sprog) eller kopiér dem for at lave dine egne tilpasninger.
+            </p>
+            <div style="display:flex; gap:8px; align-items:center; margin-bottom:10px; flex-wrap:wrap;">
+              <label for="adminWorkshopSelect" style="font-size:0.8rem; font-weight:700; color:var(--text-muted);" data-i18n="admin_active_ws_label">Aktivt værksted:</label>
+              <select id="adminWorkshopSelect" style="flex:1; min-width:170px;"></select>
+              <button type="button" class="btn btn-sm btn-secondary" id="btnToggleNewWorkshop" style="white-space:nowrap;" data-i18n="admin_btn_new_ws">➕ Nyt værksted</button>
+            </div>
+
+            <form id="adminNewWorkshopForm" style="display:none; background:var(--card-bg); padding:10px; border-radius:8px; border:1.5px solid var(--accent-primary); margin-bottom:12px;">
+              <div style="display:grid; grid-template-columns:1fr 120px; gap:8px; margin-bottom:8px;">
+                <input type="text" id="newWorkshopNameInput" required placeholder="Værkstedsnavn (f.eks. FabLab Reykjavik)" data-i18n-placeholder="admin_ws_name_ph">
+                <input type="text" id="newWorkshopCodeInput" required maxlength="6" style="text-transform:uppercase; font-weight:800;" placeholder="Kode (ICE)" data-i18n-placeholder="admin_ws_code_ph">
+              </div>
+              <input type="text" id="newWorkshopDescInput" style="margin-bottom:8px;" placeholder="Kort beskrivelse af værkstedet (valgfri)" data-i18n-placeholder="admin_ws_desc_ph">
+              <div style="display:flex; justify-content:flex-end; gap:8px;">
+                <button type="button" class="btn btn-sm btn-secondary" id="btnCancelNewWorkshop" data-i18n="cancel">Annuller</button>
+                <button type="submit" class="btn btn-sm btn-success" data-i18n="admin_btn_create_ws">💾 Opret værksted</button>
+              </div>
+            </form>
+
+            <div style="border-top:1px solid var(--inactive-border); padding-top:10px;">
+              <strong style="font-size:0.86rem; color:var(--accent-primary); display:block; margin-bottom:8px;" data-i18n="lib_heading">📚 Gren-bibliotek (Abonnér &amp; Kopiér på tværs af værksteder)</strong>
+              <div style="display:flex; gap:6px; margin-bottom:8px; flex-wrap:wrap;">
+                <select id="libFilterSelect" style="width:auto; min-width:150px; padding:6px 8px; font-size:0.8rem;">
+                  <option value="all" data-i18n="lib_filter_all">Alle delte grene</option>
+                  <option value="active" data-i18n="lib_filter_active">Aktive i mit værksted</option>
+                  <option value="owned" data-i18n="lib_filter_owned">Egne grene</option>
+                </select>
+                <input type="text" id="libSearchInput" style="flex:1; min-width:140px; padding:6px 10px; font-size:0.8rem;" placeholder="Søg efter gren eller værksted..." data-i18n-placeholder="lib_search_ph">
+              </div>
+              <div id="adminBranchLibraryList" style="max-height:310px; overflow-y:auto; display:flex; flex-direction:column; gap:8px;"></div>
+            </div>
+          </div>
+
           <div class="admin-card" id="adminOnlyEditorCard" style="display:none;">
             <h3 data-i18n="admin_card_4">4. Officielt Kompetencetræ (Kun Admin)</h3>
             <div class="toolbar-btns">

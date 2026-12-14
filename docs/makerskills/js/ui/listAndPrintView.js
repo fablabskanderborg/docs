@@ -11,12 +11,12 @@ import {
 
 export function renderAccessibleListView(container, skillsList, progressMap, { onOpenSkill }) {
   container.innerHTML = '';
-  const activeDomains = [...new Set(skillsList.map((s) => DOMAIN_MAP[s.cat] || '💻 Software'))];
+  const activeDomains = [...new Set(skillsList.map((s) => s.domain || DOMAIN_MAP[s.cat] || '💻 Software'))];
   const orderedDomains = DOMAIN_ORDER.filter((d) => activeDomains.includes(d));
   if (orderedDomains.length === 0) orderedDomains.push(...activeDomains);
 
   orderedDomains.forEach((domainName) => {
-    const domSkills = skillsList.filter((s) => (DOMAIN_MAP[s.cat] || '💻 Software') === domainName);
+    const domSkills = skillsList.filter((s) => (s.domain || DOMAIN_MAP[s.cat] || '💻 Software') === domainName);
     const domDone = domSkills.filter((s) => isSkillAchieved(progressMap, s.id)).length;
 
     const section = document.createElement('section');

@@ -1,4 +1,13 @@
-import { SUPABASE_URL, SUPABASE_ANON_KEY, PROOF_BUCKET, DEFAULT_POINTS, DOMAIN_MAP, normalizeLang } from './config.js';
+import {
+  DEFAULT_POINTS,
+  DEFAULT_WORKSHOP_ID,
+  DOMAIN_MAP,
+  PROOF_BUCKET,
+  SUPABASE_ANON_KEY,
+  SUPABASE_URL,
+  UI_LOCALE_CODES,
+  normalizeLang
+} from './config.js';
 import { state } from './state.js';
 import { getDateLocale, t, tf } from './i18n.js';
 import { sanitizeIcon } from './utils.js';
@@ -10,6 +19,8 @@ export const supabaseClient = window.supabase
 export function skillRowFromDb(s) {
   return {
     lang: normalizeLang(s.lang),
+    branchId: s.branch_id || null,
+    domain: s.domain || DOMAIN_MAP[s.category] || '💻 Software',
     cat: s.category,
     catTitle: s.category_title || '#',
     subCat: s.subcategory || '',
@@ -24,6 +35,7 @@ export function skillRowFromDb(s) {
     infoText: s.info_text || '',
     isOfficial: s.is_official !== false,
     requireProof: !!s.require_proof,
+    archivedAt: s.archived_at || null,
     createdBy: s.created_by || null,
     visibility: s.visibility || 'public',
     version: parseInt(s.version, 10) || 1
@@ -31,10 +43,10 @@ export function skillRowFromDb(s) {
 }
 
 export function skillRowToDb(s) {
-  return {
+  const row = {
     id: s.id,
     lang: normalizeLang(s.lang),
-    domain: DOMAIN_MAP[s.cat] || '💻 Software',
+    domain: s.domain || DOMAIN_MAP[s.cat] || '💻 Software',
     category: s.cat,
     category_title: s.catTitle || '#',
     subcategory: s.subCat || '',
@@ -52,6 +64,9 @@ export function skillRowToDb(s) {
     visibility: s.visibility || 'public',
     version: parseInt(s.version, 10) || 1
   };
+  if (s.branchId) row.branch_id = s.branchId;
+  if (s.archivedAt !== undefined) row.archived_at = s.archivedAt;
+  return row;
 }
 
 export async function getSession() {
@@ -75,10 +90,69 @@ export async function updateProfilePreferences(userId, patch) {
   await supabaseClient.from('profiles').update(patch).eq('id', userId);
 }
 
+export async function fetchWorkshopsAndBranches(userId = null) {
+  const [wsRes, memRes, brRes, trRes, subRes] = await Promise.all([
+    supabaseClient.from('workshops').select('*').order('is_default', { ascending: false }).order('name', { ascending: true }),
+    userId
+      ? supabaseClient.from('workshop_members').select('workshop_id, role').eq('user_id', userId)
+      : Promise.resolve({ data: [], error: null }),
+    supabaseClient.from('branches').select('*').is('archived_at', null).order('sort_order', { ascending: true }),
+    supabaseClient.from('branch_translations').select('*'),
+    supabaseClient.from('workshop_branch_subscriptions').select('*').order('sort_order', { ascending: true })
+  ]);
+
+  const workshops = wsRes.error
+    ? [{ id: DEFAULT_WORKSHOP_ID, slug: 'maker-standard', code: 'MST', name: t('ws_default_name'), default_lang: 'da', is_default: true }]
+    : (wsRes.data || []);
+
+  const myWorkshopIds = new Set();
+  if (userId) {
+    workshops.forEach((w) => {
+      if (w.owner_id === userId) myWorkshopIds.add(w.id);
+    });
+    (memRes.data || []).forEach((m) => {
+      if (m.role === 'owner' || m.role === 'editor') myWorkshopIds.add(m.workshop_id);
+    });
+  }
+
+  const wsNameMap = new Map(workshops.map((w) => [w.id, w.name]));
+  const transByBranch = new Map();
+  (trRes.data || []).forEach((tr) => {
+    if (!transByBranch.has(tr.branch_id)) transByBranch.set(tr.branch_id, {});
+    transByBranch.get(tr.branch_id)[normalizeLang(tr.lang)] = {
+      title: tr.title || '',
+      description: tr.description || ''
+    };
+  });
+
+  const branches = (brRes.data || []).map((b) => ({
+    id: b.id,
+    slug: b.slug,
+    workshopId: b.workshop_id,
+    workshopName: wsNameMap.get(b.workshop_id) || '',
+    domain: b.domain || '💻 Software',
+    defaultLang: normalizeLang(b.default_lang),
+    sortOrder: b.sort_order ?? 100,
+    visibility: b.visibility || 'shared',
+    forkedFromId: b.forked_from_id || null,
+    translations: transByBranch.get(b.id) || {}
+  }));
+
+  const subscriptions = (subRes.data || []).map((sub) => ({
+    workshopId: sub.workshop_id,
+    branchId: sub.branch_id,
+    subscriptionType: sub.subscription_type || 'subscribed',
+    sortOrder: sub.sort_order ?? 100,
+    isActive: sub.is_active !== false
+  }));
+
+  return { workshops, myWorkshopIds, branches, subscriptions };
+}
+
 export async function fetchCatalog() {
   const [skillsRes, thRes, connRes] = await Promise.all([
-    supabaseClient.from('skills').select('*').in('lang', ['da', 'en']).order('level', { ascending: true }),
-    supabaseClient.from('skill_level_thresholds').select('*').in('lang', ['da', 'en']),
+    supabaseClient.from('skills').select('*').order('level', { ascending: true }),
+    supabaseClient.from('skill_level_thresholds').select('*'),
     supabaseClient.from('skill_connections').select('*')
   ]);
 
@@ -87,7 +161,14 @@ export async function fetchCatalog() {
   const skills = (skillsRes.data || []).map(skillRowFromDb);
   const thresholds = {};
   (thRes.data || []).forEach((r) => {
-    thresholds[`${normalizeLang(r.lang)}::${r.category}::${r.level}`] = parseInt(r.threshold, 10);
+    const lang = normalizeLang(r.lang);
+    const val = parseInt(r.threshold, 10);
+    if (r.branch_id) {
+      thresholds[`${r.branch_id}::${lang}::${r.level}`] = val;
+    }
+    if (r.category) {
+      thresholds[`${lang}::${r.category}::${r.level}`] = val;
+    }
   });
   const connections = (connRes.data || []).map((c) => ({
     from_skill_id: c.from_skill_id,
@@ -95,7 +176,147 @@ export async function fetchCatalog() {
     connection_type: c.connection_type || 'exception'
   }));
 
-  return { skills, thresholds, connections };
+  const langSet = new Set(UI_LOCALE_CODES);
+  skills.forEach((s) => langSet.add(s.lang));
+  const availableCatalogLangs = Array.from(langSet);
+
+  return { skills, thresholds, connections, availableCatalogLangs };
+}
+
+export async function createWorkshop({ name, code, description = '', defaultLang = 'da' }) {
+  const { data, error } = await supabaseClient.rpc('create_workshop', {
+    p_name: name,
+    p_code: code,
+    p_description: description,
+    p_default_lang: normalizeLang(defaultLang)
+  });
+  if (error) throw new Error(error.message);
+  return data;
+}
+
+export async function subscribeWorkshopToBranch(workshopId, branchId, isActive = true) {
+  const { error } = await supabaseClient
+    .from('workshop_branch_subscriptions')
+    .upsert(
+      {
+        workshop_id: workshopId,
+        branch_id: branchId,
+        subscription_type: 'subscribed',
+        is_active: isActive
+      },
+      { onConflict: 'workshop_id, branch_id' }
+    );
+  if (error) throw error;
+}
+
+export async function setWorkshopBranchActive(workshopId, branchId, isActive) {
+  const { error } = await supabaseClient
+    .from('workshop_branch_subscriptions')
+    .update({ is_active: isActive })
+    .match({ workshop_id: workshopId, branch_id: branchId });
+  if (error) throw error;
+}
+
+export async function unsubscribeWorkshopFromBranch(workshopId, branchId) {
+  const { error } = await supabaseClient
+    .from('workshop_branch_subscriptions')
+    .delete()
+    .match({ workshop_id: workshopId, branch_id: branchId, subscription_type: 'subscribed' });
+  if (error) throw error;
+}
+
+export async function forkBranchToWorkshop(sourceBranchId, targetWorkshopId) {
+  const { data, error } = await supabaseClient.rpc('fork_branch_to_workshop', {
+    p_source_branch_id: sourceBranchId,
+    p_target_workshop_id: targetWorkshopId
+  });
+  if (error) throw new Error(error.message);
+  return data;
+}
+
+export async function createBranchInWorkshop({
+  workshopId,
+  domain = '💻 Software',
+  visibility = 'shared',
+  lang = 'da',
+  title,
+  description = ''
+}) {
+  const cleanLang = normalizeLang(lang);
+  const cleanTitle = String(title || '').trim();
+  const slugBase = cleanTitle
+    .toLowerCase()
+    .replace(/æ/g, 'ae')
+    .replace(/ø/g, 'oe')
+    .replace(/å/g, 'aa')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '') || 'branch';
+  const slug = `${slugBase}-${Date.now().toString(36)}`;
+
+  const { data: br, error: brErr } = await supabaseClient
+    .from('branches')
+    .insert({
+      slug,
+      workshop_id: workshopId,
+      domain,
+      default_lang: cleanLang,
+      visibility,
+      created_by: state.user?.id || null
+    })
+    .select()
+    .single();
+  if (brErr) throw brErr;
+
+  const { error: trErr } = await supabaseClient
+    .from('branch_translations')
+    .insert({
+      branch_id: br.id,
+      lang: cleanLang,
+      title: cleanTitle,
+      description: String(description || '').trim()
+    });
+  if (trErr) throw trErr;
+
+  const { error: subErr } = await supabaseClient
+    .from('workshop_branch_subscriptions')
+    .insert({
+      workshop_id: workshopId,
+      branch_id: br.id,
+      subscription_type: 'owned',
+      is_active: true
+    });
+  if (subErr) throw subErr;
+
+  return br;
+}
+
+export async function updateBranchMetadata(branchId, { domain, visibility, translations }) {
+  const patch = { updated_at: new Date().toISOString() };
+  if (domain) patch.domain = domain;
+  if (visibility) patch.visibility = visibility;
+
+  const { error: brErr } = await supabaseClient
+    .from('branches')
+    .update(patch)
+    .eq('id', branchId);
+  if (brErr) throw brErr;
+
+  if (translations && typeof translations === 'object') {
+    const rows = Object.entries(translations)
+      .filter(([, val]) => val && String(val.title || '').trim())
+      .map(([lang, val]) => ({
+        branch_id: branchId,
+        lang: normalizeLang(lang),
+        title: String(val.title || '').trim(),
+        description: String(val.description || '').trim()
+      }));
+    if (rows.length) {
+      const { error: trErr } = await supabaseClient
+        .from('branch_translations')
+        .upsert(rows, { onConflict: 'branch_id, lang' });
+      if (trErr) throw trErr;
+    }
+  }
 }
 
 export async function createCustomSkill(skillObj) {
@@ -255,7 +476,9 @@ export async function fetchEnrolledClasses(userId) {
       id: d.classes.id,
       name: d.classes.name,
       code: d.classes.invite_code,
+      workshopId: d.classes.workshop_id || DEFAULT_WORKSHOP_ID,
       categories: d.classes.active_categories || null,
+      branchIds: d.classes.active_branch_ids || null,
       requireValidation: !!d.classes.require_validation,
       locationId: d.classes.location_id || null
     }));
@@ -496,30 +719,37 @@ export async function fetchLocations() {
   if (locRes.error) return [];
 
   const itemsByLoc = new Map();
+  const byBranchIdMap = new Map();
   (itemRes.data || []).forEach((row) => {
     if (!itemsByLoc.has(row.location_id)) itemsByLoc.set(row.location_id, {});
-    itemsByLoc.get(row.location_id)[row.category] = {
+    if (!byBranchIdMap.has(row.location_id)) byBranchIdMap.set(row.location_id, {});
+    const entry = {
       title: row.equipment_name || '',
       description: row.description || '',
       imageUrl: row.image_url || ''
     };
+    if (row.category) itemsByLoc.get(row.location_id)[row.category] = entry;
+    if (row.branch_id) byBranchIdMap.get(row.location_id)[row.branch_id] = entry;
   });
 
   return (locRes.data || []).map((loc) => ({
     id: loc.id,
+    workshopId: loc.workshop_id || DEFAULT_WORKSHOP_ID,
     name: loc.name || '',
     description: loc.description || '',
     workshopImages: Array.isArray(loc.workshop_images) ? loc.workshop_images.filter(Boolean) : [],
-    branchItems: itemsByLoc.get(loc.id) || {}
+    branchItems: itemsByLoc.get(loc.id) || {},
+    branchItemsById: byBranchIdMap.get(loc.id) || {}
   }));
 }
 
-export async function saveLocationProfile({ id = null, name, description, workshopImages = [] }) {
+export async function saveLocationProfile({ id = null, workshopId = null, name, description, workshopImages = [] }) {
   const payload = {
     name: String(name || '').trim(),
     description: String(description || '').trim(),
     workshop_images: workshopImages
   };
+  if (workshopId) payload.workshop_id = workshopId;
   if (id) {
     const { data, error } = await supabaseClient
       .from('locations')
@@ -544,7 +774,7 @@ export async function deleteLocationProfile(locationId) {
   if (error) throw error;
 }
 
-export async function saveLocationBranchItem({ locationId, category, title, description, imageUrl }) {
+export async function saveLocationBranchItem({ locationId, branchId = null, category, title, description, imageUrl }) {
   const payload = {
     location_id: locationId,
     category,
@@ -553,9 +783,20 @@ export async function saveLocationBranchItem({ locationId, category, title, desc
     image_url: String(imageUrl || '').trim(),
     updated_at: new Date().toISOString()
   };
+  if (branchId) payload.branch_id = branchId;
+
+  const conflictCols = branchId ? 'location_id, branch_id' : 'location_id, category';
   const { error } = await supabaseClient
     .from('location_branches')
-    .upsert(payload, { onConflict: 'location_id, category' });
+    .upsert(payload, { onConflict: conflictCols });
+  if (error && branchId) {
+    delete payload.branch_id;
+    const { error: err2 } = await supabaseClient
+      .from('location_branches')
+      .upsert(payload, { onConflict: 'location_id, category' });
+    if (err2) throw err2;
+    return;
+  }
   if (error) throw error;
 }
 

@@ -1,5 +1,6 @@
 import {
   DEFAULT_POINTS,
+  DEFAULT_WORKSHOP_ID,
   DOMAIN_MAP,
   MAKER_DEFAULT_DOMAINS,
   getCanonicalCategory,
@@ -8,7 +9,7 @@ import {
   normalizeLang
 } from './config.js';
 import { state, roles } from './state.js';
-import { applyTranslations, getDateLocale, getDomainLabel, loadTranslations, t, tf } from './i18n.js';
+import { applyTranslations, getDateLocale, getDomainLabel, loadTranslations, populateLanguageSelects, t, tf } from './i18n.js';
 import { compressImageToBlob, esc, fireSideConfetti, refreshIcons, triggerScreenShake } from './utils.js';
 import {
   fetchAndClearUnseenMentorships,
@@ -19,6 +20,7 @@ import {
   fetchMyBonusBreakdown,
   fetchProfile,
   fetchUserProgress,
+  fetchWorkshopsAndBranches,
   getSession,
   joinClassByCode,
   saveProfileAvatar,
@@ -28,7 +30,7 @@ import {
   updateUserPassword,
   uploadUserAvatar
 } from './api.js';
-import { calculateGlobalTitle, isSkillAchieved } from './engine/progression.js';
+import { calculateGlobalTitle, isSkillAchieved, resolveWorkshopSkills } from './engine/progression.js';
 import { renderMolecularIntoContainer } from './ui/molecularView.js';
 import { renderHexViewIntoContainer } from './ui/hexView.js';
 import { renderAccessibleListView, renderPrintSheet } from './ui/listAndPrintView.js';
@@ -102,6 +104,50 @@ async function handleLanguageChange(newLang) {
   renderApp();
 }
 
+export async function setActiveWorkshop(workshopId, persistProfile = true) {
+  if (!workshopId) return;
+  state.activeWorkshopId = workshopId;
+  localStorage.setItem('ms_activeWorkshopId', workshopId);
+  state.expandedDomains.clear();
+  state.expandedCategories.clear();
+  state.knownCollapsedBatches.clear();
+  state.knownCollapsedBatchesReady = false;
+
+  const wsSel = document.getElementById('workshopSelect');
+  if (wsSel && Array.from(wsSel.options).some((o) => o.value === workshopId)) {
+    wsSel.value = workshopId;
+  }
+
+  if (persistProfile && state.user) {
+    await updateProfilePreferences(state.user.id, { active_workshop_id: workshopId }).catch(() => {});
+  }
+
+  updateRoleButtons();
+  updateViewFilterOptions();
+  await renderApp();
+}
+
+function updateWorkshopSelectorOptions() {
+  const wsSel = document.getElementById('workshopSelect');
+  if (!wsSel) return;
+
+  if (!state.workshops || state.workshops.length === 0) {
+    wsSel.style.display = 'none';
+    return;
+  }
+
+  if (!state.workshops.some((w) => w.id === state.activeWorkshopId)) {
+    const defWs = state.workshops.find((w) => w.is_default) || state.workshops[0];
+    state.activeWorkshopId = defWs?.id || DEFAULT_WORKSHOP_ID;
+  }
+
+  wsSel.innerHTML = state.workshops
+    .map((w) => `<option value="${esc(w.id)}">🏛️ ${esc(w.name)}</option>`)
+    .join('');
+  wsSel.value = state.activeWorkshopId;
+  wsSel.style.display = state.workshops.length > 1 || roles.isStaff() ? 'inline-block' : 'none';
+}
+
 function triggerAvatarUpload() {
   if (!state.user || !supabaseClient) {
     alert(t('alert_login_avatar'));
@@ -135,18 +181,25 @@ function setViewMode(mode) {
 }
 
 function getFilteredSkills() {
-  let langSkills = state.allSkills.filter((s) => (s.lang || 'da') === state.lang);
-  if (langSkills.length === 0) langSkills = state.allSkills.filter((s) => (s.lang || 'da') === 'da');
+  const langSkills = resolveWorkshopSkills(state.activeWorkshopId, state.lang, state.userProgress);
 
-  let available = langSkills.filter((s) => !matchesCategoryList(state.hiddenCats, s.cat));
+  let available = langSkills.filter(
+    (s) =>
+      !matchesCategoryList(state.hiddenCats, s.cat) &&
+      !(s.branchId && state.hiddenBranchIds.includes(s.branchId))
+  );
+
   if (state.selectedViewFilter === 'MAKER_DEFAULT') {
-    available = available.filter((s) => MAKER_DEFAULT_DOMAINS.includes(DOMAIN_MAP[s.cat] || '💻 Software'));
+    available = available.filter((s) => MAKER_DEFAULT_DOMAINS.includes(s.domain || DOMAIN_MAP[s.cat] || '💻 Software'));
   } else if (state.selectedViewFilter.startsWith('DOMAIN:')) {
     const dom = state.selectedViewFilter.replace('DOMAIN:', '');
-    available = available.filter((s) => (DOMAIN_MAP[s.cat] || '💻 Software') === dom);
+    available = available.filter((s) => (s.domain || DOMAIN_MAP[s.cat] || '💻 Software') === dom);
   } else if (state.selectedViewFilter !== 'ALL') {
     const cls = state.enrolledClasses.find((c) => c.id === state.selectedViewFilter);
-    if (cls?.categories?.length) {
+    if (cls?.branchIds?.length) {
+      const allowedBranches = new Set(cls.branchIds);
+      available = available.filter((s) => s.branchId && allowedBranches.has(s.branchId));
+    } else if (cls?.categories?.length) {
       const allowedIds = new Set(
         state.allSkills.filter((s) => matchesCategoryList(cls.categories, s.cat)).map((s) => s.id)
       );
@@ -175,13 +228,8 @@ function updateViewFilterOptions() {
     select.appendChild(grp);
   }
 
-  const doms = [
-    ...new Set(
-      state.allSkills
-        .filter((s) => (s.lang || 'da') === state.lang)
-        .map((s) => DOMAIN_MAP[s.cat] || '💻 Software')
-    )
-  ];
+  const wsSkills = resolveWorkshopSkills(state.activeWorkshopId, state.lang, state.userProgress);
+  const doms = [...new Set(wsSkills.map((s) => s.domain || DOMAIN_MAP[s.cat] || '💻 Software'))];
   if (doms.length > 1) {
     const grp = document.createElement('optgroup');
     grp.label = t('opt_domains_group');
@@ -209,6 +257,7 @@ async function renderApp() {
 
   const { langSkills, available } = getFilteredSkills();
   updateCustomSkillButtonVisibility();
+  updateRoleButtons();
 
   if (langSkills.length === 0) {
     emptyEl.style.display = 'block';
@@ -279,6 +328,10 @@ async function hydrateLoggedInUser(user) {
   state.role = prof?.role || 'student';
   state.userName = prof?.full_name || user.user_metadata?.full_name || user.email?.split('@')[0] || t('participant');
   state.avatarPath = prof?.avatar_url || '';
+  if (prof?.active_workshop_id) {
+    state.activeWorkshopId = prof.active_workshop_id;
+    localStorage.setItem('ms_activeWorkshopId', prof.active_workshop_id);
+  }
   if (prof?.theme) applyTheme(prof.theme);
   if (prof?.preferred_language) {
     const normPref = normalizeLang(prof.preferred_language);
@@ -303,6 +356,10 @@ async function hydrateLoggedInUser(user) {
   state.mentorPointsOnly = bonusRes.mentorPts;
   state.mentorPointsEarned = bonusRes.total;
 
+  if (!prof?.active_workshop_id && classes.length > 0 && classes[0].workshopId) {
+    state.activeWorkshopId = classes[0].workshopId;
+  }
+
   if (unseenMentorships.length > 0) {
     const totalNewPts = unseenMentorships.reduce((s, r) => s + (parseInt(r.points_awarded, 10) || 2), 0);
     const names = [...new Set(unseenMentorships.map((r) => r.learner_name).filter(Boolean))].join(', ');
@@ -321,6 +378,26 @@ async function hydrateLoggedInUser(user) {
   if (classes.length === 0 && !localStorage.getItem('ms_hide_join_prompt')) {
     setTimeout(() => { document.getElementById('joinPromptModal').style.display = 'flex'; }, 700);
   }
+}
+
+export async function reloadCatalogAndWorkshops() {
+  const [catalog, wsData, locations] = await Promise.all([
+    fetchCatalog(),
+    fetchWorkshopsAndBranches(state.user?.id || null),
+    fetchLocations()
+  ]);
+  state.allSkills = catalog.skills;
+  state.levelThresholds = catalog.thresholds;
+  state.skillConnections = catalog.connections;
+  state.availableCatalogLangs = catalog.availableCatalogLangs;
+  state.workshops = wsData.workshops;
+  state.myWorkshopIds = wsData.myWorkshopIds;
+  state.branches = wsData.branches;
+  state.subscriptions = wsData.subscriptions;
+  state.locations = locations;
+  localStorage.setItem('ms_allSkills', JSON.stringify(state.allSkills));
+  populateLanguageSelects();
+  updateWorkshopSelectorOptions();
 }
 
 async function initData() {
@@ -346,17 +423,13 @@ async function initData() {
       state.userName = t('guest');
       state.avatarPath = '';
       state.userClassLabel = t('no_class');
+      state.myWorkshopIds = new Set();
       state.userProgress = safeParseJson('ms_local_progress', {});
       state.userProofPaths = safeParseJson('ms_local_proofs', {});
       updateRoleButtons();
     }
 
-    const [catalog, locations] = await Promise.all([fetchCatalog(), fetchLocations()]);
-    state.allSkills = catalog.skills;
-    state.levelThresholds = catalog.thresholds;
-    state.skillConnections = catalog.connections;
-    state.locations = locations;
-    localStorage.setItem('ms_allSkills', JSON.stringify(state.allSkills));
+    await reloadCatalogAndWorkshops();
   } catch (err) {
     console.error('Init error:', err);
     state.allSkills = safeParseJson('ms_allSkills', []);
@@ -401,9 +474,9 @@ async function handleAuthSubmit(e) {
     document.getElementById('authModal').style.display = 'none';
     if (user) {
       await hydrateLoggedInUser(user);
-      const catalog = await fetchCatalog();
-      state.allSkills = catalog.skills;
+      await reloadCatalogAndWorkshops();
     }
+    updateViewFilterOptions();
     await renderApp();
   } catch (err) {
     alert(`${t('err_login')} ${err.message}`);
@@ -419,6 +492,9 @@ async function handleSignOut() {
   state.avatarPath = '';
   state.userClassLabel = t('no_class');
   state.enrolledClasses = [];
+  state.myWorkshopIds = new Set();
+  state.activeWorkshopId = DEFAULT_WORKSHOP_ID;
+  localStorage.setItem('ms_activeWorkshopId', DEFAULT_WORKSHOP_ID);
   state.feedbackPointsEarned = 0;
   state.mentorPointsOnly = 0;
   state.mentorPointsEarned = 0;
@@ -426,8 +502,7 @@ async function handleSignOut() {
   state.userProgress = safeParseJson('ms_local_progress', {});
   state.userProofPaths = safeParseJson('ms_local_proofs', {});
   updateRoleButtons();
-  const catalog = await fetchCatalog();
-  state.allSkills = catalog.skills;
+  await reloadCatalogAndWorkshops();
   updateViewFilterOptions();
   await renderApp();
 }
@@ -460,6 +535,11 @@ async function handleJoinCode(inputId, closeModalId) {
     if (closeModalId) document.getElementById(closeModalId).style.display = 'none';
     state.enrolledClasses = await fetchEnrolledClasses(state.user.id);
     state.userClassLabel = state.enrolledClasses.map((c) => c.name).join(', ');
+    if (cls.workshop_id) {
+      state.activeWorkshopId = cls.workshop_id;
+      localStorage.setItem('ms_activeWorkshopId', cls.workshop_id);
+      updateWorkshopSelectorOptions();
+    }
     state.selectedViewFilter = cls.id;
     updateViewFilterOptions();
     renderTeamModal();
@@ -524,11 +604,17 @@ function closeTutorial() {
 }
 
 function wireEvents() {
+  document.getElementById('workshopSelect')?.addEventListener('change', (e) => setActiveWorkshop(e.target.value, true));
   document.getElementById('userLangSelect').addEventListener('change', (e) => handleLanguageChange(e.target.value));
   document.getElementById('settingsLangSelect').addEventListener('change', (e) => handleLanguageChange(e.target.value));
   document.getElementById('userViewFilterSelect').addEventListener('change', (e) => {
     state.selectedViewFilter = e.target.value;
     localStorage.setItem('ms_selectedViewFilter', e.target.value);
+    const cls = state.enrolledClasses.find((c) => c.id === e.target.value);
+    if (cls?.workshopId && cls.workshopId !== state.activeWorkshopId) {
+      setActiveWorkshop(cls.workshopId, true);
+      return;
+    }
     state.expandedDomains.clear();
     state.expandedCategories.clear();
     renderApp();
@@ -699,12 +785,19 @@ window.addEventListener('DOMContentLoaded', async () => {
     onShowSplash: showSpecialSplash
   });
   initCustomSkillModal({ onCatalogChanged: () => { updateViewFilterOptions(); renderApp(); } });
-  initVisualEditor({ onCatalogChanged: () => { updateViewFilterOptions(); renderApp(); } });
+  initVisualEditor({
+    onCatalogChanged: async () => {
+      await reloadCatalogAndWorkshops();
+      updateViewFilterOptions();
+      renderApp();
+    }
+  });
   initAdminView({
     onAppChanged: () => { updateViewFilterOptions(); renderApp(); },
     onOpenSkill: openSkillEnlargedModal,
     onOpenEditor: openVisualEditor,
-    onReloadAll: initData
+    onReloadAll: initData,
+    onWorkshopChanged: (wsId) => setActiveWorkshop(wsId, true)
   });
 
   initModalFocusManagement();
@@ -749,7 +842,7 @@ async function openMyBonusHistoryModal() {
     return;
   }
 
-  const langSkills = state.allSkills.filter((s) => (s.lang || 'da') === state.lang);
+  const langSkills = resolveWorkshopSkills(state.activeWorkshopId, state.lang, state.userProgress);
   const skillMap = new Map(state.allSkills.map((s) => [s.id, s]));
   langSkills.forEach((s) => skillMap.set(s.id, s));
 
@@ -779,10 +872,12 @@ function getActiveLocationForUser() {
   if (locId) {
     return state.locations.find((l) => l.id === locId) || null;
   }
+  const wsLocs = state.locations.filter((l) => l.workshopId === state.activeWorkshopId);
+  if (wsLocs.length === 1) return wsLocs[0];
   return state.locations.length === 1 ? state.locations[0] : null;
 }
 
-function openBranchInfoModal(catName) {
+function openBranchInfoModal(catName, branchId = null) {
   const modal = document.getElementById('branchInfoModal');
   const badgeEl = document.getElementById('branchInfoLocationBadge');
   const titleEl = document.getElementById('branchInfoTitle');
@@ -800,6 +895,7 @@ function openBranchInfoModal(catName) {
   }
 
   const item =
+    (branchId && loc.branchItemsById?.[branchId]) ||
     loc.branchItems?.[catName] ||
     loc.branchItems?.[getCanonicalCategory(catName)] ||
     loc.branchItems?.[getPairedCategory(catName)] ||

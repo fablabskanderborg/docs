@@ -256,7 +256,6 @@ export function initAdminView(callbacks) {
   document.getElementById('btnDeselectAllClassCats').addEventListener('click', () => toggleAllClassCats(false));
   document.getElementById('btnSaveClassCats').addEventListener('click', saveClassCategories);
 
-  // Værksteder & Gren-bibliotek
   document.getElementById('adminWorkshopSelect')?.addEventListener('change', async (e) => {
     if (typeof cbs.onWorkshopChanged === 'function') {
       await cbs.onWorkshopChanged(e.target.value);
@@ -416,9 +415,6 @@ async function renderAdminContent() {
   }
 }
 
-/* ============================================================================
-   VÆRKSTEDER & GREN-BIBLIOTEK (ABONNÉR / KOPIÉR / OPRET)
-   ============================================================================ */
 function renderWorkshopAndLibraryPanel() {
   const sel = document.getElementById('adminWorkshopSelect');
   if (sel) {

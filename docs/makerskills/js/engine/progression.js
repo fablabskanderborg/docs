@@ -22,26 +22,148 @@ export function isSkillInProgress(progressMap, skillId) {
   return progressMap?.[skillId] === 'in_progress';
 }
 
-export function getThreshold(lang, cat, level, sourceMap = state.levelThresholds) {
+export function getBranchLocalizedTitle(branch, lang = state.lang) {
+  if (!branch) return '';
+  const norm = normalizeLang(lang);
+  const tr = branch.translations || {};
+  return (
+    tr[norm]?.title ||
+    tr.en?.title ||
+    tr[branch.defaultLang]?.title ||
+    tr.da?.title ||
+    Object.values(tr)[0]?.title ||
+    branch.slug ||
+    ''
+  );
+}
+
+export function resolveWorkshopSkills(
+  workshopId = state.activeWorkshopId,
+  lang = state.lang,
+  progressMap = state.userProgress
+) {
   const normLang = normalizeLang(lang);
-  const direct = sourceMap[`${normLang}::${cat}::${level}`];
+  const hasBranchModel = state.branches.length > 0 && state.subscriptions.length > 0;
+
+  if (!hasBranchModel) {
+    const byId = new Map();
+    state.allSkills.forEach((s) => {
+      if (s.archivedAt && !isSkillAchieved(progressMap, s.id)) return;
+      if (!byId.has(s.id)) byId.set(s.id, []);
+      byId.get(s.id).push(s);
+    });
+    const out = [];
+    byId.forEach((variants) => {
+      const exact = variants.find((v) => v.lang === normLang && v.shortDesc);
+      const enRow = variants.find((v) => v.lang === 'en' && v.shortDesc);
+      const daRow = variants.find((v) => v.lang === 'da' && v.shortDesc);
+      const chosen = exact || enRow || daRow || variants[0];
+      if (!chosen) return;
+      out.push({
+        ...chosen,
+        domain: chosen.domain || DOMAIN_MAP[chosen.cat] || '💻 Software',
+        isFallbackLang: chosen.lang !== normLang,
+        sourceLang: chosen.lang
+      });
+    });
+    return out;
+  }
+
+  const branchMap = new Map(state.branches.map((b) => [b.id, b]));
+  const activeSubs = state.subscriptions
+    .filter((sub) => sub.workshopId === workshopId && sub.isActive)
+    .sort((a, b) => a.sortOrder - b.sortOrder);
+
+  const subBranchIds = new Set(activeSubs.map((s) => s.branchId));
+  const skillsByBranch = new Map();
+  state.allSkills.forEach((s) => {
+    if (!s.branchId || !subBranchIds.has(s.branchId)) return;
+    if (s.archivedAt && !isSkillAchieved(progressMap, s.id)) return;
+    if (!skillsByBranch.has(s.branchId)) skillsByBranch.set(s.branchId, new Map());
+    const idMap = skillsByBranch.get(s.branchId);
+    if (!idMap.has(s.id)) idMap.set(s.id, []);
+    idMap.get(s.id).push(s);
+  });
+
+  const resolved = [];
+  activeSubs.forEach((sub) => {
+    const branch = branchMap.get(sub.branchId);
+    if (!branch) return;
+    const branchTitle = getBranchLocalizedTitle(branch, normLang);
+    const idMap = skillsByBranch.get(branch.id);
+    if (!idMap) return;
+
+    idMap.forEach((variants) => {
+      const exact = variants.find((v) => v.lang === normLang && v.shortDesc);
+      const enRow = variants.find((v) => v.lang === 'en' && v.shortDesc);
+      const defRow = variants.find((v) => v.lang === branch.defaultLang && v.shortDesc);
+      const daRow = variants.find((v) => v.lang === 'da' && v.shortDesc);
+      const chosen = exact || enRow || defRow || daRow || variants[0];
+      if (!chosen) return;
+
+      resolved.push({
+        ...chosen,
+        branchId: branch.id,
+        domain: branch.domain || chosen.domain || '💻 Software',
+        cat: branchTitle || chosen.cat,
+        subscriptionType: sub.subscriptionType,
+        isFallbackLang: chosen.lang !== normLang,
+        sourceLang: chosen.lang
+      });
+    });
+  });
+
+  return resolved;
+}
+
+export function getThreshold(lang, catOrBranch, level, sourceMap = state.levelThresholds, branchId = null) {
+  const normLang = normalizeLang(lang);
+  const resolvedBranchId =
+    branchId ||
+    state.branches.find((b) =>
+      Object.values(b.translations || {}).some((tr) => tr.title === catOrBranch)
+    )?.id ||
+    null;
+
+  if (resolvedBranchId) {
+    const directBr = sourceMap[`${resolvedBranchId}::${normLang}::${level}`];
+    if (typeof directBr === 'number' && !Number.isNaN(directBr)) return directBr;
+
+    const fallbackCodes = ['en', 'da'];
+    for (const fc of fallbackCodes) {
+      const val = sourceMap[`${resolvedBranchId}::${fc}::${level}`];
+      if (typeof val === 'number' && !Number.isNaN(val)) return val;
+    }
+
+    const prefix = `${resolvedBranchId}::`;
+    for (const [k, v] of Object.entries(sourceMap)) {
+      if (k.startsWith(prefix) && k.endsWith(`::${level}`) && typeof v === 'number') {
+        return v;
+      }
+    }
+  }
+
+  const direct = sourceMap[`${normLang}::${catOrBranch}::${level}`];
   if (typeof direct === 'number' && !Number.isNaN(direct)) return direct;
 
   const otherLang = normLang === 'en' ? 'da' : 'en';
-  const pairedCat = getPairedCategory(cat, otherLang);
+  const pairedCat = getPairedCategory(catOrBranch, otherLang);
   const fallback = sourceMap[`${otherLang}::${pairedCat}::${level}`];
   if (typeof fallback === 'number' && !Number.isNaN(fallback)) return fallback;
 
   return DEFAULT_THRESHOLD;
 }
 
-export function doesCurrentContextRequireValidation(skillCategory) {
+export function doesCurrentContextRequireValidation(skillCategory, branchId = null) {
   if (roles.isStaff()) return false;
   const selectedClass = state.enrolledClasses.find((c) => c.id === state.selectedViewFilter);
   if (selectedClass) return !!selectedClass.requireValidation;
   return state.enrolledClasses.some((c) => {
     if (!c.requireValidation) return false;
-    if (!c.categories || c.categories.length === 0) return true;
+    const hasBranchFilter = Array.isArray(c.branchIds) && c.branchIds.length > 0;
+    const hasCatFilter = Array.isArray(c.categories) && c.categories.length > 0;
+    if (!hasBranchFilter && !hasCatFilter) return true;
+    if (hasBranchFilter && branchId) return c.branchIds.includes(branchId);
     return matchesCategoryList(c.categories, skillCategory);
   });
 }
@@ -49,11 +171,11 @@ export function doesCurrentContextRequireValidation(skillCategory) {
 export function isSkillLockedByTeacherValidation(skill, achieved) {
   if (roles.isStaff() || !achieved) return false;
   if (state.userVerifiedBy[skill.id]) return true;
-  return doesCurrentContextRequireValidation(skill.cat);
+  return doesCurrentContextRequireValidation(skill.cat, skill.branchId);
 }
 
 export function getMasteredBranches(langSkills = null, progressMap = state.userProgress) {
-  const list = langSkills || state.allSkills.filter((s) => (s.lang || 'da') === state.lang && s.isOfficial);
+  const list = langSkills || resolveWorkshopSkills(state.activeWorkshopId, state.lang, progressMap);
   const byCat = new Map();
   list.forEach((s) => {
     if (!s.isOfficial) return;
@@ -73,6 +195,7 @@ export function getMasteredBranches(langSkills = null, progressMap = state.userP
 export function computeBranchProgression(catName, catSkills, progressMap) {
   const uniqueLevels = [...new Set(catSkills.map((s) => parseInt(s.level, 10) || 1))].sort((a, b) => a - b);
   const exceptionUnlockedIds = new Set();
+  const branchId = catSkills[0]?.branchId || null;
 
   state.skillConnections.forEach((c) => {
     if (isSkillAchieved(progressMap, c.from_skill_id)) {
@@ -97,7 +220,7 @@ export function computeBranchProgression(catName, catSkills, progressMap) {
       (sum, s) => sum + (isSkillAchieved(progressMap, s.id) ? (s.points ?? DEFAULT_POINTS) : 0),
       0
     );
-    const configuredTh = getThreshold(state.lang, catName, lvl);
+    const configuredTh = getThreshold(state.lang, catName, lvl, state.levelThresholds, branchId);
     const effectiveTh = totalPts > 0 ? Math.min(configuredTh, totalPts) : 0;
     thresholdByLevel[lvl] = effectiveTh;
 
@@ -195,8 +318,8 @@ export function calculateGlobalTitle(allSkillsList, progress) {
 }
 
 export function findNextRelevantSkill(currentSkill, progressMap) {
-  const langSkills = state.allSkills.filter(
-    (s) => (s.lang || 'da') === state.lang && !matchesCategoryList(state.hiddenCats, s.cat)
+  const langSkills = resolveWorkshopSkills(state.activeWorkshopId, state.lang, progressMap).filter(
+    (s) => !matchesCategoryList(state.hiddenCats, s.cat) && !(s.branchId && state.hiddenBranchIds.includes(s.branchId))
   );
   const sameCat = langSkills.filter((s) => s.cat === currentSkill.cat).sort((a, b) => a.level - b.level);
 
@@ -206,9 +329,9 @@ export function findNextRelevantSkill(currentSkill, progressMap) {
   const anyInCat = sameCat.find((s) => s.id !== currentSkill.id && !isSkillAchieved(progressMap, s.id));
   if (anyInCat) return { skill: anyInCat, isSameCategory: true };
 
-  const currentDomain = DOMAIN_MAP[currentSkill.cat] || '💻 Software';
+  const currentDomain = currentSkill.domain || DOMAIN_MAP[currentSkill.cat] || '💻 Software';
   const sameDomain = langSkills
-    .filter((s) => s.cat !== currentSkill.cat && (DOMAIN_MAP[s.cat] || '💻 Software') === currentDomain && !isSkillAchieved(progressMap, s.id))
+    .filter((s) => s.cat !== currentSkill.cat && (s.domain || DOMAIN_MAP[s.cat] || '💻 Software') === currentDomain && !isSkillAchieved(progressMap, s.id))
     .sort((a, b) => a.level - b.level);
   if (sameDomain.length > 0) return { skill: sameDomain[0], isSameCategory: false };
 

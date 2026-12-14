@@ -2,7 +2,7 @@ import { state, roles } from '../state.js';
 import { t } from '../i18n.js';
 import { esc, sortCategoriesConsistently } from '../utils.js';
 import { createCustomSkill } from '../api.js';
-import { getMasteredBranches } from '../engine/progression.js';
+import { getMasteredBranches, resolveWorkshopSkills } from '../engine/progression.js';
 
 let onCatalogChanged = () => {};
 
@@ -15,11 +15,11 @@ export function initCustomSkillModal(cbs) {
 }
 
 export function getAllowedCustomBranches() {
-  const langSkills = state.allSkills.filter((s) => (s.lang || 'da') === state.lang && s.isOfficial);
+  const wsSkills = resolveWorkshopSkills(state.activeWorkshopId, state.lang, state.userProgress).filter((s) => s.isOfficial);
   if (roles.canCreateAnyCustomSkill()) {
-    return sortCategoriesConsistently([...new Set(langSkills.map((s) => s.cat))]);
+    return sortCategoriesConsistently([...new Set(wsSkills.map((s) => s.cat))]);
   }
-  return sortCategoriesConsistently(getMasteredBranches(langSkills, state.userProgress));
+  return sortCategoriesConsistently(getMasteredBranches(wsSkills, state.userProgress));
 }
 
 export function updateCustomSkillButtonVisibility() {
@@ -72,13 +72,16 @@ async function handleSubmitCustomSkill(e) {
 
   if (!cat || !shortDesc || !fullDesc) return;
 
-  const sample = state.allSkills.find((s) => (s.lang || 'da') === state.lang && s.cat === cat);
+  const wsSkills = resolveWorkshopSkills(state.activeWorkshopId, state.lang, state.userProgress);
+  const sample = wsSkills.find((s) => s.cat === cat);
   const id = `CUSTOM_${cat.slice(0, 3).toUpperCase().replace(/[^A-Z]/g, 'X')}_${Date.now().toString(36).toUpperCase()}`;
 
   try {
     const created = await createCustomSkill({
       id,
       lang: state.lang,
+      branchId: sample?.branchId || null,
+      domain: sample?.domain || '💻 Software',
       cat,
       catTitle: '#',
       subCat: t('custom_badge'),

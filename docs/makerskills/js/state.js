@@ -1,4 +1,4 @@
-import { normalizeLang } from './config.js';
+import { DEFAULT_WORKSHOP_ID, normalizeLang } from './config.js';
 
 function safeParseStorage(key, fallback) {
   try {
@@ -16,6 +16,7 @@ export const state = {
   treeStyle: localStorage.getItem('ms_treeStyle') || 'hex',
   selectedViewFilter: localStorage.getItem('ms_selectedViewFilter') || 'MAKER_DEFAULT',
   hiddenCats: safeParseStorage('ms_hiddenCats', []),
+  hiddenBranchIds: safeParseStorage('ms_hiddenBranchIds', []),
 
   user: null,
   role: 'student',
@@ -26,6 +27,13 @@ export const state = {
   feedbackPointsEarned: 0,
   mentorPointsOnly: 0,
   mentorPointsEarned: 0,
+
+  workshops: [],
+  myWorkshopIds: new Set(),
+  activeWorkshopId: localStorage.getItem('ms_activeWorkshopId') || DEFAULT_WORKSHOP_ID,
+  branches: [],
+  subscriptions: [],
+  availableCatalogLangs: ['da', 'en', 'is'],
 
   allSkills: [],
   locations: [],
@@ -66,6 +74,7 @@ export const roles = {
   isTeacher: () => state.role === 'teacher',
   isStaff: () => ['teacher', 'superuser', 'admin'].includes(state.role),
   canManageClasses: () => ['teacher', 'superuser', 'admin'].includes(state.role),
-  canEditOfficialTree: () => state.role === 'admin',
+  canEditActiveWorkshop: () => state.role === 'admin' || state.myWorkshopIds.has(state.activeWorkshopId),
+  canEditOfficialTree: () => state.role === 'admin' || state.myWorkshopIds.has(state.activeWorkshopId),
   canCreateAnyCustomSkill: () => ['superuser', 'admin'].includes(state.role)
 };

@@ -1,7 +1,13 @@
-import { DOMAIN_I18N_KEYS, normalizeLang } from './config.js';
+import {
+  DOMAIN_I18N_KEYS,
+  UI_LOCALE_CODES,
+  getLanguageMeta,
+  normalizeLang
+} from './config.js';
 import { state } from './state.js';
 
 let dictionary = {};
+let fallbackEn = {};
 let fallbackDa = {};
 
 export async function loadTranslations(lang) {
@@ -17,22 +23,36 @@ export async function loadTranslations(lang) {
     }
   }
 
-  if (state.lang === 'da') {
-    dictionary = fallbackDa;
-  } else {
+  if (Object.keys(fallbackEn).length === 0) {
     try {
-      const res = await fetch(`./locales/${state.lang}.json`);
-      dictionary = res.ok ? await res.json() : fallbackDa;
+      const resEn = await fetch('./locales/en.json');
+      if (resEn.ok) fallbackEn = await resEn.json();
     } catch (e) {
-      dictionary = fallbackDa;
+      fallbackEn = fallbackDa;
     }
   }
 
+  if (state.lang === 'da') {
+    dictionary = fallbackDa;
+  } else if (state.lang === 'en') {
+    dictionary = fallbackEn;
+  } else if (UI_LOCALE_CODES.includes(state.lang)) {
+    try {
+      const res = await fetch(`./locales/${state.lang}.json`);
+      dictionary = res.ok ? await res.json() : fallbackEn;
+    } catch {
+      dictionary = fallbackEn;
+    }
+  } else {
+    dictionary = fallbackEn;
+  }
+
+  populateLanguageSelects();
   applyTranslations();
 }
 
 export function t(key) {
-  return dictionary[key] || fallbackDa[key] || key;
+  return dictionary[key] || fallbackEn[key] || fallbackDa[key] || key;
 }
 
 export function tf(key, vars = {}) {
@@ -49,7 +69,23 @@ export function getDomainLabel(domainKey) {
 }
 
 export function getDateLocale() {
-  return state.lang === 'en' ? 'en-GB' : 'da-DK';
+  return getLanguageMeta(state.lang).dateLocale;
+}
+
+export function populateLanguageSelects() {
+  const codes = [...new Set([...UI_LOCALE_CODES, ...(state.availableCatalogLangs || []), state.lang])];
+  const selectIds = ['userLangSelect', 'settingsLangSelect', 'authPrefLang'];
+  selectIds.forEach((id) => {
+    const sel = document.getElementById(id);
+    if (!sel) return;
+    sel.innerHTML = codes
+      .map((code) => {
+        const meta = getLanguageMeta(code);
+        return `<option value="${meta.code}">${meta.flag} ${meta.name}</option>`;
+      })
+      .join('');
+    sel.value = state.lang;
+  });
 }
 
 export function applyTranslations() {

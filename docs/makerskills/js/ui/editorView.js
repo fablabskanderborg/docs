@@ -3,20 +3,29 @@ import {
   DEFAULT_POINTS,
   DEFAULT_THRESHOLD,
   DOMAIN_MAP,
-  getPairedCategory,
+  DOMAIN_ORDER,
+  UI_LOCALE_CODES,
+  getLanguageMeta,
   normalizeLang
 } from '../config.js';
 import { state, roles } from '../state.js';
-import { t, tf } from '../i18n.js';
-import { esc, refreshIcons, sanitizeIcon, sortCategoriesConsistently } from '../utils.js';
-import { fetchCatalog, supabaseClient } from '../api.js';
-import { getThreshold } from '../engine/progression.js';
+import { getDomainLabel, populateLanguageSelects, t, tf } from '../i18n.js';
+import { esc, refreshIcons, sanitizeIcon } from '../utils.js';
+import {
+  createBranchInWorkshop,
+  fetchCatalog,
+  fetchWorkshopsAndBranches,
+  forkBranchToWorkshop,
+  supabaseClient,
+  updateBranchMetadata
+} from '../api.js';
+import { getBranchLocalizedTitle, getThreshold } from '../engine/progression.js';
 
 let isOpen = false;
 let baseline = null;
 let draft = null;
 let veLang = 'da';
-let veBranch = '';
+let veBranchId = '';
 let selectedKey = null;
 let connectMode = false;
 let connectSourceId = null;
@@ -24,51 +33,112 @@ let sortables = [];
 let onCatalogChanged = () => {};
 
 const skKey = (lang, id) => `${normalizeLang(lang)}::${id}`;
-const thKey = (lang, cat, lvl) => `${normalizeLang(lang)}::${cat}::${lvl}`;
+const thKey = (branchId, lang, lvl) => `${branchId}::${normalizeLang(lang)}::${lvl}`;
 const cnKey = (from, to) => `${from}=>${to}`;
-const otherLangOf = (lang) => (normalizeLang(lang) === 'en' ? 'da' : 'en');
 
-function syncStructuralToPairedLang(skill) {
+function getActiveWorkshop() {
+  return state.workshops.find((w) => w.id === state.activeWorkshopId) || state.workshops[0] || null;
+}
+
+function getDraftBranch(branchId) {
+  return draft?.branches?.[branchId] || null;
+}
+
+function isBranchEditable(branch) {
+  if (!branch) return false;
+  if (roles.isAdmin()) return true;
+  return branch.workshopId === state.activeWorkshopId && state.myWorkshopIds.has(state.activeWorkshopId);
+}
+
+function syncStructuralAcrossBranchLangs(skill) {
   if (!skill || !draft) return;
-  const pairedLang = otherLangOf(skill.lang);
-  const pk = skKey(pairedLang, skill.id);
-  const paired = draft.skills[pk];
-  if (!paired) return;
-  paired.level = parseInt(skill.level, 10) || 1;
-  paired.points = parseInt(skill.points, 10) || 0;
-  paired.svg = skill.svg || 'folder';
-  paired.requireProof = !!skill.requireProof;
-  paired.isOfficial = skill.isOfficial !== false;
+  Object.values(draft.skills).forEach((other) => {
+    if (other.id === skill.id && other.branchId === skill.branchId) {
+      other.level = parseInt(skill.level, 10) || 1;
+      other.points = parseInt(skill.points, 10) || 0;
+      other.svg = skill.svg || 'folder';
+      other.requireProof = !!skill.requireProof;
+      other.isOfficial = skill.isOfficial !== false;
+      other.archivedAt = skill.archivedAt || null;
+    }
+  });
 }
 
 export function initVisualEditor(cbs) {
   onCatalogChanged = cbs.onCatalogChanged;
 
   document.getElementById('veLangSelect').addEventListener('change', (e) => {
-    const nextLang = normalizeLang(e.target.value);
-    const prevBranch = veBranch;
+    veLang = normalizeLang(e.target.value);
     const prevSelectedSkill = selectedKey ? draft?.skills?.[selectedKey] : null;
-    veLang = nextLang;
-    veBranch = prevBranch ? getPairedCategory(prevBranch, veLang) : '';
     selectedKey = prevSelectedSkill && draft?.skills?.[skKey(veLang, prevSelectedSkill.id)]
       ? skKey(veLang, prevSelectedSkill.id)
       : null;
     connectSourceId = null;
     populateBranches();
+    syncBranchSettingsBar();
     renderBoard();
     renderInspector();
   });
 
+  document.getElementById('veAddLangBtn')?.addEventListener('click', handleAddLanguageToBranch);
+
   document.getElementById('veBranchSelect').addEventListener('change', (e) => {
-    veBranch = e.target.value;
+    veBranchId = e.target.value;
     selectedKey = null;
     connectSourceId = null;
+    populateEditorLanguages();
+    syncBranchSettingsBar();
     renderBoard();
     renderInspector();
     scrollBoardToBottom();
   });
 
   document.getElementById('veAddBranchBtn').addEventListener('click', addNewBranch);
+  document.getElementById('veBranchSettingsBtn')?.addEventListener('click', () => {
+    const bar = document.getElementById('veBranchSettingsBar');
+    if (!bar) return;
+    const nextShow = bar.style.display === 'none' || !bar.style.display;
+    bar.style.display = nextShow ? 'flex' : 'none';
+    if (nextShow) syncBranchSettingsBar();
+  });
+  document.getElementById('veCloseBranchSettingsBtn')?.addEventListener('click', () => {
+    document.getElementById('veBranchSettingsBar').style.display = 'none';
+  });
+
+  document.getElementById('veBranchTitleInput')?.addEventListener('input', (e) => {
+    const br = getDraftBranch(veBranchId);
+    if (!br || !isBranchEditable(br)) return;
+    if (!br.translations[veLang]) br.translations[veLang] = { title: '', description: '' };
+    br.translations[veLang].title = e.target.value;
+    Object.values(draft.skills).forEach((sk) => {
+      if (sk.branchId === veBranchId && normalizeLang(sk.lang) === veLang) {
+        sk.cat = e.target.value.trim() || sk.cat;
+      }
+    });
+    populateBranches();
+    updateDirtyUI();
+  });
+
+  document.getElementById('veBranchDomainSelect')?.addEventListener('change', (e) => {
+    const br = getDraftBranch(veBranchId);
+    if (!br || !isBranchEditable(br)) return;
+    br.domain = e.target.value;
+    Object.values(draft.skills).forEach((sk) => {
+      if (sk.branchId === veBranchId) sk.domain = br.domain;
+    });
+    updateDirtyUI();
+  });
+
+  document.getElementById('veBranchVisSelect')?.addEventListener('change', (e) => {
+    const br = getDraftBranch(veBranchId);
+    if (!br || !isBranchEditable(br)) return;
+    br.visibility = e.target.value;
+    updateDirtyUI();
+  });
+
+  document.getElementById('veForkHereBtn')?.addEventListener('click', handleForkCurrentBranch);
+  document.getElementById('veCopyMissingBtn')?.addEventListener('click', handleCopyMissingLangSkills);
+
   document.getElementById('veConnectModeBtn').addEventListener('click', () => toggleConnectMode());
   document.getElementById('veExitConnectBtn').addEventListener('click', () => toggleConnectMode(false));
   document.getElementById('vePushBtn').addEventListener('click', pushAllChanges);
@@ -87,25 +157,47 @@ export function hasUnsavedEditorChanges() {
   return isOpen && baseline && draft && computeDiff().totalChanges > 0;
 }
 
-export function openVisualEditor(preselectBranch = '', preselectSkillKey = null) {
+export function openVisualEditor(preselectBranchIdOrCat = '', preselectSkillKey = null) {
   if (!roles.canEditOfficialTree()) {
-    alert(t('ve_admin_only'));
+    alert(t('ve_no_editable_ws'));
     return;
   }
   baseline = buildSnapshot();
   draft = JSON.parse(JSON.stringify(baseline));
   veLang = normalizeLang(state.lang);
-  veBranch = preselectBranch || Array.from(state.expandedCategories)[0] || '';
+
+  const availBranches = getWorkshopDraftBranches();
+  const byId = availBranches.find((b) => b.id === preselectBranchIdOrCat);
+  const byTitle = availBranches.find((b) =>
+    Object.values(b.translations || {}).some((tr) => tr.title === preselectBranchIdOrCat)
+  );
+  const expandedFirst = Array.from(state.expandedCategories)[0];
+  const byExpanded = expandedFirst
+    ? availBranches.find((b) => Object.values(b.translations || {}).some((tr) => tr.title === expandedFirst))
+    : null;
+
+  veBranchId = byId?.id || byTitle?.id || byExpanded?.id || availBranches[0]?.id || '';
   selectedKey = preselectSkillKey;
   connectMode = false;
   connectSourceId = null;
   isOpen = true;
 
-  document.getElementById('veLangSelect').value = veLang;
+  const ws = getActiveWorkshop();
+  const wsBadge = document.getElementById('veWorkshopBadge');
+  if (wsBadge) wsBadge.textContent = ws ? `🏛️ ${ws.name} (${ws.code})` : '';
+
+  const domSel = document.getElementById('veBranchDomainSelect');
+  if (domSel) {
+    domSel.innerHTML = DOMAIN_ORDER.map((d) => `<option value="${esc(d)}">${esc(getDomainLabel(d))}</option>`).join('');
+  }
+
   document.getElementById('veConnectModeBtn').classList.remove('active');
   document.getElementById('veConnectBanner').style.display = 'none';
+  document.getElementById('veBranchSettingsBar').style.display = 'none';
 
+  populateEditorLanguages();
   populateBranches();
+  syncBranchSettingsBar();
   document.getElementById('visualEditorModal').style.display = 'flex';
   renderBoard();
   renderInspector();
@@ -115,7 +207,7 @@ export function openVisualEditor(preselectBranch = '', preselectSkillKey = null)
 
 export function openVisualEditorForSkill(skill) {
   if (!skill) return openVisualEditor();
-  openVisualEditor(skill.cat, skKey(skill.lang || state.lang, skill.id));
+  openVisualEditor(skill.branchId || skill.cat, skKey(skill.lang || state.lang, skill.id));
 }
 
 export function attemptCloseVisualEditor() {
@@ -142,24 +234,44 @@ function buildSnapshot() {
   state.allSkills.forEach((s) => {
     skills[skKey(s.lang, s.id)] = { ...s, level: Math.max(1, parseInt(s.level, 10) || 1) };
   });
-  const thresholds = { ...state.levelThresholds };
+
+  const branches = {};
+  state.branches.forEach((b) => {
+    branches[b.id] = JSON.parse(JSON.stringify(b));
+  });
+
+  const thresholds = {};
+  Object.entries(state.levelThresholds).forEach(([k, val]) => {
+    const parts = k.split('::');
+    if (parts.length === 3 && parts[0].includes('-')) {
+      thresholds[k] = val;
+    }
+  });
+
   const connections = [...new Set(state.skillConnections.map((c) => cnKey(c.from_skill_id, c.to_skill_id)))].sort();
-  return { skills, thresholds, connections };
+  return { skills, branches, thresholds, connections };
 }
 
 function normalizeSkill(s) {
   return JSON.stringify([
-    s.lang, s.id, s.cat, s.catTitle || '#', s.subCat || '',
+    s.lang, s.id, s.branchId || '', s.domain || '', s.cat, s.catTitle || '#', s.subCat || '',
     parseInt(s.level, 10) || 1, parseInt(s.points, 10) || 0,
     s.svg || 'folder', (s.shortDesc || '').trim(), (s.fullDesc || '').trim(),
     (s.guideUrl || '').trim(), (s.guideText || '').trim(), (s.infoText || '').trim(),
-    s.isOfficial !== false, !!s.requireProof
+    s.isOfficial !== false, !!s.requireProof, s.archivedAt || ''
   ]);
 }
 
 function computeDiff() {
   const upsertedSkills = [];
   const deletedSkills = [];
+  const updatedBranches = [];
+
+  Object.keys(draft.branches).forEach((bid) => {
+    if (JSON.stringify(draft.branches[bid]) !== JSON.stringify(baseline.branches[bid])) {
+      updatedBranches.push(draft.branches[bid]);
+    }
+  });
 
   Object.keys(draft.skills).forEach((k) => {
     if (!baseline.skills[k] || normalizeSkill(draft.skills[k]) !== normalizeSkill(baseline.skills[k])) {
@@ -173,11 +285,19 @@ function computeDiff() {
   const upsertedThresholds = [];
   const thKeys = new Set([...Object.keys(baseline.thresholds), ...Object.keys(draft.thresholds)]);
   thKeys.forEach((k) => {
-    const bVal = baseline.thresholds[k] ?? DEFAULT_THRESHOLD;
-    const dVal = draft.thresholds[k] ?? DEFAULT_THRESHOLD;
-    if (Number(bVal) !== Number(dVal)) {
-      const [lang, category, lvl] = k.split('::');
-      upsertedThresholds.push({ lang, category, level: parseInt(lvl, 10), threshold: Number(dVal) });
+    const bVal = baseline.thresholds[k];
+    const dVal = draft.thresholds[k];
+    if (dVal !== undefined && Number(bVal) !== Number(dVal)) {
+      const [branchId, lang, lvl] = k.split('::');
+      const br = draft.branches[branchId];
+      const catTitle = br ? getBranchLocalizedTitle(br, lang) : '';
+      upsertedThresholds.push({
+        branch_id: branchId,
+        lang,
+        category: catTitle,
+        level: parseInt(lvl, 10),
+        threshold: Number(dVal)
+      });
     }
   });
 
@@ -200,10 +320,10 @@ function computeDiff() {
   });
 
   const totalChanges =
-    upsertedSkills.length + deletedSkills.length + upsertedThresholds.length +
-    addedConnections.length + deletedConnections.length;
+    updatedBranches.length + upsertedSkills.length + deletedSkills.length +
+    upsertedThresholds.length + addedConnections.length + deletedConnections.length;
 
-  return { upsertedSkills, deletedSkills, upsertedThresholds, addedConnections, deletedConnections, totalChanges };
+  return { updatedBranches, upsertedSkills, deletedSkills, upsertedThresholds, addedConnections, deletedConnections, totalChanges };
 }
 
 function updateDirtyUI() {
@@ -218,32 +338,266 @@ function updateDirtyUI() {
   pushBtn.textContent = tf('ve_push_btn', { count: totalChanges });
 }
 
-function getDraftBranches(lang) {
-  const set = new Set();
-  Object.values(draft.skills).forEach((s) => { if (normalizeLang(s.lang) === lang && s.cat) set.add(s.cat); });
-  return sortCategoriesConsistently(Array.from(set));
+function getWorkshopDraftBranches() {
+  const all = Object.values(draft.branches);
+  const subIds = new Set(
+    state.subscriptions.filter((s) => s.workshopId === state.activeWorkshopId).map((s) => s.branchId)
+  );
+  const filtered = all.filter((b) => subIds.has(b.id) || b.workshopId === state.activeWorkshopId);
+  return (filtered.length > 0 ? filtered : all).sort((a, b) => (a.sortOrder ?? 100) - (b.sortOrder ?? 100));
+}
+
+function populateEditorLanguages() {
+  const sel = document.getElementById('veLangSelect');
+  if (!sel) return;
+  const br = getDraftBranch(veBranchId);
+  const langSet = new Set([...UI_LOCALE_CODES, ...(state.availableCatalogLangs || []), veLang]);
+  if (br) {
+    Object.keys(br.translations || {}).forEach((l) => langSet.add(l));
+    Object.values(draft.skills).forEach((s) => {
+      if (s.branchId === br.id) langSet.add(normalizeLang(s.lang));
+    });
+  }
+  sel.innerHTML = Array.from(langSet)
+    .map((code) => {
+      const meta = getLanguageMeta(code);
+      return `<option value="${meta.code}">${meta.flag} ${meta.name}</option>`;
+    })
+    .join('');
+  sel.value = veLang;
 }
 
 function populateBranches() {
   const sel = document.getElementById('veBranchSelect');
-  const branches = getDraftBranches(veLang);
+  const branches = getWorkshopDraftBranches();
   sel.innerHTML = branches.length
-    ? branches.map((b) => `<option value="${esc(b)}">${esc(b)}</option>`).join('')
+    ? branches
+        .map((b) => {
+          const title = getBranchLocalizedTitle(b, veLang);
+          const ownedTag = b.workshopId === state.activeWorkshopId ? '' : ` [${t('ws_badge_subscribed')}]`;
+          return `<option value="${esc(b.id)}">${esc(title)}${esc(ownedTag)}</option>`;
+        })
+        .join('')
     : `<option value="">${esc(t('ve_no_branches'))}</option>`;
-  veBranch = branches.includes(veBranch) ? veBranch : branches[0] || '';
-  sel.value = veBranch;
+  veBranchId = branches.some((b) => b.id === veBranchId) ? veBranchId : branches[0]?.id || '';
+  sel.value = veBranchId;
 }
 
-function addNewBranch() {
+function syncBranchSettingsBar() {
+  const br = getDraftBranch(veBranchId);
+  const roBanner = document.getElementById('veReadOnlyBanner');
+  const addBtn = document.getElementById('veAddBranchBtn');
+  const settingsBtn = document.getElementById('veBranchSettingsBtn');
+  const connBtn = document.getElementById('veConnectModeBtn');
+  const addLangBtn = document.getElementById('veAddLangBtn');
+
+  const canEditWs = roles.canEditActiveWorkshop();
+  if (addBtn) addBtn.style.display = canEditWs ? 'inline-flex' : 'none';
+
+  if (!br) {
+    if (roBanner) roBanner.style.display = 'none';
+    if (settingsBtn) settingsBtn.style.display = 'none';
+    if (connBtn) connBtn.style.display = 'none';
+    if (addLangBtn) addLangBtn.style.display = 'none';
+    return;
+  }
+
+  const editable = isBranchEditable(br);
+  if (roBanner) {
+    roBanner.style.display = editable ? 'none' : 'flex';
+    document.getElementById('veReadOnlyText').textContent = tf('ve_readonly_banner', {
+      ws: br.workshopName || t('ws_default_name')
+    });
+  }
+  if (settingsBtn) settingsBtn.style.display = editable ? 'inline-flex' : 'none';
+  if (connBtn) connBtn.style.display = editable ? 'inline-flex' : 'none';
+  if (addLangBtn) addLangBtn.style.display = editable ? 'inline-flex' : 'none';
+
+  const titleLbl = document.getElementById('veBranchTitleLbl');
+  const titleIn = document.getElementById('veBranchTitleInput');
+  const domSel = document.getElementById('veBranchDomainSelect');
+  const visSel = document.getElementById('veBranchVisSelect');
+
+  const meta = getLanguageMeta(veLang);
+  if (titleLbl) titleLbl.textContent = tf('ve_branch_title_lbl', { lang: `${meta.flag} ${meta.name}` });
+  if (titleIn) {
+    titleIn.value = br.translations?.[veLang]?.title || getBranchLocalizedTitle(br, veLang);
+    titleIn.disabled = !editable;
+  }
+  if (domSel) {
+    domSel.value = br.domain || '💻 Software';
+    domSel.disabled = !editable;
+  }
+  if (visSel) {
+    visSel.value = br.visibility || 'shared';
+    visSel.disabled = !editable;
+    const officialOpt = visSel.querySelector('option[value="official"]');
+    if (officialOpt) officialOpt.disabled = !roles.isAdmin();
+  }
+}
+
+async function handleAddLanguageToBranch() {
+  const br = getDraftBranch(veBranchId);
+  if (!br || !isBranchEditable(br)) return;
+
+  const raw = prompt(t('ve_prompt_lang_code'), 'is');
+  if (!raw) return;
+  const code = normalizeLang(raw);
+  if (!/^[a-z]{2,5}(-[a-z0-9]{2,5})?$/.test(code)) {
+    alert(t('ve_invalid_lang_code'));
+    return;
+  }
+
+  if (!state.availableCatalogLangs.includes(code)) {
+    state.availableCatalogLangs.push(code);
+    populateLanguageSelects();
+  }
+
+  if (!br.translations[code]) {
+    br.translations[code] = {
+      title: getBranchLocalizedTitle(br, veLang),
+      description: ''
+    };
+    updateDirtyUI();
+  }
+
+  veLang = code;
+  populateEditorLanguages();
+  populateBranches();
+  syncBranchSettingsBar();
+  renderBoard();
+  renderInspector();
+}
+
+function handleCopyMissingLangSkills() {
+  const br = getDraftBranch(veBranchId);
+  if (!br || !isBranchEditable(br)) return;
+
+  const allBranchSkills = Object.values(draft.skills).filter((s) => s.branchId === br.id && !s.archivedAt);
+  const byId = new Map();
+  allBranchSkills.forEach((s) => {
+    if (!byId.has(s.id)) byId.set(s.id, []);
+    byId.get(s.id).push(s);
+  });
+
+  const branchTitle = br.translations?.[veLang]?.title || getBranchLocalizedTitle(br, veLang);
+  let copied = 0;
+
+  byId.forEach((variants, skillId) => {
+    const existing = variants.find((v) => normalizeLang(v.lang) === veLang);
+    if (existing && existing.shortDesc) return;
+    const src =
+      variants.find((v) => normalizeLang(v.lang) === 'en' && v.shortDesc) ||
+      variants.find((v) => normalizeLang(v.lang) === br.defaultLang && v.shortDesc) ||
+      variants.find((v) => normalizeLang(v.lang) === 'da' && v.shortDesc) ||
+      variants[0];
+    if (!src) return;
+
+    draft.skills[skKey(veLang, skillId)] = {
+      ...src,
+      lang: veLang,
+      cat: branchTitle,
+      version: 1
+    };
+    copied++;
+  });
+
+  if (copied > 0) {
+    updateDirtyUI();
+    renderBoard();
+    alert(tf('ve_copied_missing_alert', { count: copied }));
+  }
+}
+
+async function handleForkCurrentBranch() {
+  if (!veBranchId || !state.activeWorkshopId) return;
+  const btn = document.getElementById('veForkHereBtn');
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = t('lib_btn_forking');
+  }
+  try {
+    const newBranchId = await forkBranchToWorkshop(veBranchId, state.activeWorkshopId);
+    const [catalog, wsData] = await Promise.all([
+      fetchCatalog(),
+      fetchWorkshopsAndBranches(state.user?.id || null)
+    ]);
+    state.allSkills = catalog.skills;
+    state.levelThresholds = catalog.thresholds;
+    state.skillConnections = catalog.connections;
+    state.workshops = wsData.workshops;
+    state.myWorkshopIds = wsData.myWorkshopIds;
+    state.branches = wsData.branches;
+    state.subscriptions = wsData.subscriptions;
+
+    baseline = buildSnapshot();
+    draft = JSON.parse(JSON.stringify(baseline));
+    veBranchId = newBranchId;
+    selectedKey = null;
+    populateEditorLanguages();
+    populateBranches();
+    syncBranchSettingsBar();
+    renderBoard();
+    renderInspector();
+    updateDirtyUI();
+    onCatalogChanged();
+  } catch (err) {
+    alert(`${t('lib_err_fork')} ${err.message}`);
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = t('ve_btn_fork_here');
+    }
+  }
+}
+
+async function addNewBranch() {
+  if (!roles.canEditActiveWorkshop()) {
+    alert(t('ve_no_editable_ws'));
+    return;
+  }
   const name = prompt(t('ve_prompt_branch'));
   if (!name?.trim()) return;
-  veBranch = name.trim();
-  addSkillAtLevel(1);
-  populateBranches();
-  document.getElementById('veBranchSelect').value = veBranch;
+
+  const domChoiceRaw = prompt(t('ve_prompt_branch_domain'), '1');
+  const domIdx = Math.max(1, Math.min(DOMAIN_ORDER.length, parseInt(domChoiceRaw, 10) || 1)) - 1;
+  const chosenDomain = DOMAIN_ORDER[domIdx] || '💻 Software';
+
+  try {
+    const created = await createBranchInWorkshop({
+      workshopId: state.activeWorkshopId,
+      domain: chosenDomain,
+      visibility: roles.isAdmin() ? 'official' : 'shared',
+      lang: veLang,
+      title: name.trim()
+    });
+
+    const wsData = await fetchWorkshopsAndBranches(state.user?.id || null);
+    state.workshops = wsData.workshops;
+    state.myWorkshopIds = wsData.myWorkshopIds;
+    state.branches = wsData.branches;
+    state.subscriptions = wsData.subscriptions;
+
+    const newBr = state.branches.find((b) => b.id === created.id);
+    if (newBr) {
+      baseline.branches[newBr.id] = JSON.parse(JSON.stringify(newBr));
+      draft.branches[newBr.id] = JSON.parse(JSON.stringify(newBr));
+    }
+
+    veBranchId = created.id;
+    populateEditorLanguages();
+    populateBranches();
+    syncBranchSettingsBar();
+    addSkillAtLevel(1);
+    onCatalogChanged();
+  } catch (err) {
+    alert(`${t('err_prefix')} ${err.message}`);
+  }
 }
 
 function toggleConnectMode(force) {
+  const br = getDraftBranch(veBranchId);
+  if (!isBranchEditable(br)) return;
   connectMode = typeof force === 'boolean' ? force : !connectMode;
   connectSourceId = null;
   document.getElementById('veConnectModeBtn').classList.toggle('active', connectMode);
@@ -253,7 +607,7 @@ function toggleConnectMode(force) {
 }
 
 function findDraftSkill(id, lang) {
-  return draft.skills[skKey(lang, id)] || Object.values(draft.skills).find((s) => s.id === id) || null;
+  return draft.skills[skKey(lang, id)] || Object.values(draft.skills).find((s) => s.id === id && !s.archivedAt) || null;
 }
 
 function getLevelsDesc(branchSkills) {
@@ -264,25 +618,68 @@ function getLevelsDesc(branchSkills) {
   return { levels, topLvl };
 }
 
+function updateTranslationStatusBar(br, activeBranchSkillsInLang) {
+  const bar = document.getElementById('veTranslationBar');
+  const textEl = document.getElementById('veLangProgressText');
+  const copyBtn = document.getElementById('veCopyMissingBtn');
+  if (!bar || !br) {
+    if (bar) bar.style.display = 'none';
+    return;
+  }
+
+  const allUniqueIds = new Set(
+    Object.values(draft.skills)
+      .filter((s) => s.branchId === br.id && !s.archivedAt)
+      .map((s) => s.id)
+  );
+  const totalUnique = allUniqueIds.size;
+  const doneInLang = activeBranchSkillsInLang.filter((s) => (s.shortDesc || '').trim().length > 0).length;
+  const missing = Math.max(0, totalUnique - doneInLang);
+
+  const meta = getLanguageMeta(veLang);
+  bar.style.display = 'flex';
+  textEl.textContent = tf('ve_lang_progress', {
+    lang: `${meta.flag} ${meta.name}`,
+    done: doneInLang,
+    total: totalUnique
+  });
+
+  if (copyBtn) {
+    if (missing > 0 && isBranchEditable(br)) {
+      copyBtn.style.display = 'inline-flex';
+      copyBtn.textContent = tf('ve_copy_missing_btn', { count: missing });
+    } else {
+      copyBtn.style.display = 'none';
+    }
+  }
+}
+
 function renderBoard() {
   const board = document.getElementById('veBoard');
   sortables.forEach((s) => s.destroy());
   sortables = [];
   board.innerHTML = '<svg class="ve-svg-overlay" id="veSvgOverlay"></svg>';
 
-  if (!veBranch) {
+  const br = getDraftBranch(veBranchId);
+  if (!br) {
     board.insertAdjacentHTML('beforeend', `<p style="padding:30px; color:var(--text-muted);">${esc(t('ve_select_branch_hint'))}</p>`);
     return;
   }
 
-  const branchSkills = Object.values(draft.skills).filter((s) => normalizeLang(s.lang) === veLang && s.cat === veBranch);
+  const editable = isBranchEditable(br);
+  const branchSkills = Object.values(draft.skills).filter(
+    (s) => s.branchId === br.id && normalizeLang(s.lang) === veLang && !s.archivedAt
+  );
+  updateTranslationStatusBar(br, branchSkills);
+
+  const branchTitle = getBranchLocalizedTitle(br, veLang);
   const branchIds = new Set(branchSkills.map((s) => s.id));
   const { levels, topLvl } = getLevelsDesc(branchSkills);
 
   levels.forEach((lvl) => {
     const lvlSkills = branchSkills.filter((s) => (parseInt(s.level, 10) || 1) === lvl);
     const totalPts = lvlSkills.reduce((sum, s) => sum + (parseInt(s.points, 10) || 0), 0);
-    const curTh = getThreshold(veLang, veBranch, lvl, draft.thresholds);
+    const curTh = getThreshold(veLang, branchTitle, lvl, draft.thresholds, br.id);
 
     const row = document.createElement('div');
     row.className = 've-level-row';
@@ -297,26 +694,26 @@ function renderBoard() {
           <div class="ve-threshold-row">
             <span>${esc(tf('ve_open_next', { next: lvl + 1 }))}</span>
             <div style="display:flex; align-items:center; gap:4px;">
-              <input type="number" min="0" step="5" class="ve-threshold-input" value="${curTh}"><span>pt</span>
+              <input type="number" min="0" step="5" class="ve-threshold-input" value="${curTh}" ${editable ? '' : 'disabled'}><span>pt</span>
             </div>
           </div>
           ${totalPts > 0 && curTh > totalPts ? `<div class="ve-threshold-warn">${esc(tf('ve_threshold_warn', { max: totalPts }))}</div>` : ''}
         ` : `<div class="ve-threshold-row" style="justify-content:center; color:var(--text-muted);">${esc(t('ve_top_level'))}</div>`}
       </div>
-      <button type="button" class="btn btn-sm btn-secondary" style="width:100%;">${esc(tf('ve_new_in_level', { lvl }))}</button>
+      ${editable ? `<button type="button" class="btn btn-sm btn-secondary" style="width:100%;">${esc(tf('ve_new_in_level', { lvl }))}</button>` : ''}
     `;
 
     meta.querySelector('.ve-threshold-input')?.addEventListener('change', (e) => {
+      if (!editable) return;
       const val = Math.max(0, parseInt(e.target.value, 10) || 0);
-      draft.thresholds[thKey(veLang, veBranch, lvl)] = val;
-      // Hold DA og EN tærskler 1-til-1 synkroniseret
-      const pairedLang = otherLangOf(veLang);
-      const pairedCat = getPairedCategory(veBranch, pairedLang);
-      draft.thresholds[thKey(pairedLang, pairedCat, lvl)] = val;
+      const langsInBr = new Set([...Object.keys(br.translations || {}), veLang]);
+      langsInBr.forEach((l) => {
+        draft.thresholds[thKey(br.id, l, lvl)] = val;
+      });
       updateDirtyUI();
       renderBoard();
     });
-    meta.querySelector('button').addEventListener('click', () => addSkillAtLevel(lvl));
+    meta.querySelector('button')?.addEventListener('click', () => addSkillAtLevel(lvl));
 
     const cardsWrap = document.createElement('div');
     cardsWrap.className = 've-row-cards';
@@ -333,6 +730,7 @@ function renderBoard() {
       card.dataset.skillKey = k;
       card.dataset.skillId = s.id;
       card.dataset.level = lvl;
+      if (!editable) card.style.cursor = 'pointer';
 
       const dotTitle = s.requireProof ? t('ve_requires_photo_title') : t('ve_has_guide_title');
       card.innerHTML = `
@@ -358,7 +756,7 @@ function renderBoard() {
     row.appendChild(cardsWrap);
     board.appendChild(row);
 
-    if (window.Sortable) {
+    if (window.Sortable && editable) {
       sortables.push(
         new window.Sortable(cardsWrap, {
           group: 've-levels',
@@ -369,7 +767,7 @@ function renderBoard() {
             const newLvl = parseInt(evt.to.dataset.level, 10) || 1;
             if (movedKey && draft.skills[movedKey]) {
               draft.skills[movedKey].level = newLvl;
-              syncStructuralToPairedLang(draft.skills[movedKey]);
+              syncStructuralAcrossBranchLangs(draft.skills[movedKey]);
               updateDirtyUI();
               renderBoard();
               if (selectedKey === movedKey) renderInspector();
@@ -385,7 +783,10 @@ function renderBoard() {
 }
 
 function handleCardClick(skill) {
-  if (connectMode) {
+  const br = getDraftBranch(veBranchId);
+  const editable = isBranchEditable(br);
+
+  if (connectMode && editable) {
     if (!connectSourceId) {
       connectSourceId = skill.id;
       document.getElementById('veConnectBannerText').textContent = tf('ve_connect_source', { title: skill.shortDesc });
@@ -418,6 +819,8 @@ function drawRedLines() {
   const board = document.getElementById('veBoard');
   if (!svg || !board) return;
 
+  const br = getDraftBranch(veBranchId);
+  const editable = isBranchEditable(br);
   const svgNS = 'http://www.w3.org/2000/svg';
   svg.innerHTML = '<defs><marker id="veRedArrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#ef4444" /></marker></defs>';
   const rect = board.getBoundingClientRect();
@@ -458,60 +861,84 @@ function drawRedLines() {
       }
     }
 
-    const hit = document.createElementNS(svgNS, 'path');
-    hit.setAttribute('d', d);
-    hit.setAttribute('class', 've-red-hit');
-    hit.addEventListener('click', () => {
-      if (confirm(t('ve_confirm_remove_conn'))) {
-        draft.connections = draft.connections.filter((c) => c !== cnKey(fromId, toId));
-        updateDirtyUI();
-        renderBoard();
-        renderInspector();
-      }
-    });
+    if (editable) {
+      const hit = document.createElementNS(svgNS, 'path');
+      hit.setAttribute('d', d);
+      hit.setAttribute('class', 've-red-hit');
+      hit.addEventListener('click', () => {
+        if (confirm(t('ve_confirm_remove_conn'))) {
+          draft.connections = draft.connections.filter((c) => c !== cnKey(fromId, toId));
+          updateDirtyUI();
+          renderBoard();
+          renderInspector();
+        }
+      });
+      svg.appendChild(hit);
+    }
 
     const line = document.createElementNS(svgNS, 'path');
     line.setAttribute('d', d);
     line.setAttribute('class', 've-red-line');
     line.setAttribute('marker-end', 'url(#veRedArrow)');
-
-    svg.appendChild(hit);
     svg.appendChild(line);
   });
 }
 
 function addSkillAtLevel(level) {
-  const defaultId = `${veBranch.slice(0, 3).toUpperCase().replace(/[^A-Z]/g, 'X')}_${Date.now().toString().slice(-4)}`;
-  const rawId = prompt(tf('ve_prompt_id', { branch: veBranch, lvl: level }), defaultId);
+  const br = getDraftBranch(veBranchId);
+  if (!br || !isBranchEditable(br)) return;
+
+  const ws = getActiveWorkshop();
+  const wsCode = (ws?.code || 'MST').toUpperCase();
+  const branchTitle = getBranchLocalizedTitle(br, veLang);
+  const brPrefix = branchTitle.slice(0, 3).toUpperCase().replace(/[^A-Z0-9]/g, 'X') || 'SKL';
+  const defaultId = `${wsCode}_${brPrefix}_${Date.now().toString().slice(-4)}`;
+
+  const rawId = prompt(tf('ve_prompt_id', { branch: branchTitle, lvl: level }), defaultId);
   if (!rawId?.trim()) return;
   const cleanId = rawId.trim().toUpperCase().replace(/\s+/g, '_');
   const k = skKey(veLang, cleanId);
   if (draft.skills[k]) return alert(t('ve_id_exists'));
 
   const title = prompt(t('ve_prompt_title'), t('ve_default_title')) || cleanId;
-  const sample = Object.values(draft.skills).find((s) => normalizeLang(s.lang) === veLang && s.cat === veBranch);
+  const sample = Object.values(draft.skills).find((s) => s.branchId === br.id && !s.archivedAt);
 
-  const newSkill = {
-    lang: veLang, id: cleanId, cat: veBranch, catTitle: '#', subCat: sample?.subCat || '',
-    level, points: DEFAULT_POINTS, svg: sample?.svg || 'star',
-    shortDesc: title.trim(), fullDesc: '', guideUrl: '', guideText: '', infoText: '',
-    isOfficial: true, requireProof: false, createdBy: state.user?.id || null, visibility: 'public', version: 1
+  const baseSkill = {
+    lang: veLang,
+    branchId: br.id,
+    domain: br.domain || '💻 Software',
+    id: cleanId,
+    cat: branchTitle,
+    catTitle: '#',
+    subCat: sample?.subCat || '',
+    level,
+    points: DEFAULT_POINTS,
+    svg: sample?.svg || 'star',
+    shortDesc: title.trim(),
+    fullDesc: '',
+    guideUrl: '',
+    guideText: '',
+    infoText: '',
+    isOfficial: true,
+    requireProof: false,
+    archivedAt: null,
+    createdBy: state.user?.id || null,
+    visibility: 'public',
+    version: 1
   };
-  draft.skills[k] = newSkill;
+  draft.skills[k] = baseSkill;
 
-  // Opret samtidig modsvarende sprog-udgave, så DA og EN forbliver 1-til-1
-  const pairedLang = otherLangOf(veLang);
-  const pk = skKey(pairedLang, cleanId);
-  if (!draft.skills[pk]) {
-    const pairedCat = getPairedCategory(veBranch, pairedLang);
-    const pairedSample = Object.values(draft.skills).find((s) => normalizeLang(s.lang) === pairedLang && s.cat === pairedCat);
-    draft.skills[pk] = {
-      ...newSkill,
-      lang: pairedLang,
-      cat: pairedCat,
-      subCat: pairedSample?.subCat || newSkill.subCat
-    };
-  }
+  const langsInBr = new Set([...Object.keys(br.translations || {}), 'da', 'en']);
+  langsInBr.forEach((l) => {
+    const lk = skKey(l, cleanId);
+    if (!draft.skills[lk]) {
+      draft.skills[lk] = {
+        ...baseSkill,
+        lang: l,
+        cat: getBranchLocalizedTitle(br, l)
+      };
+    }
+  });
 
   selectedKey = k;
   updateDirtyUI();
@@ -527,49 +954,59 @@ function renderInspector() {
   }
 
   const s = draft.skills[selectedKey];
-  const allBranches = getDraftBranches(veLang);
-  const { topLvl } = getLevelsDesc(Object.values(draft.skills).filter((x) => normalizeLang(x.lang) === veLang && x.cat === veBranch));
+  const br = getDraftBranch(veBranchId);
+  const editable = isBranchEditable(br);
+  const disAttr = editable ? '' : 'disabled';
+
+  const allBranches = getWorkshopDraftBranches();
+  const { topLvl } = getLevelsDesc(
+    Object.values(draft.skills).filter((x) => x.branchId === veBranchId && normalizeLang(x.lang) === veLang && !x.archivedAt)
+  );
   const outgoing = draft.connections.map((c) => c.split('=>')).filter(([f]) => f === s.id);
   const lvlPref = t('lvl_prefix');
 
   panel.innerHTML = `
     <h3><span>${esc(t('ve_edit_heading'))}</span><span style="font-size:0.75rem; color:var(--text-muted);">${esc(s.id)}</span></h3>
-    <div class="ve-field"><label>${esc(t('ve_lbl_title'))}</label><input type="text" id="veInTitle" value="${esc(s.shortDesc)}"></div>
+    <div class="ve-field"><label>${esc(t('ve_lbl_title'))}</label><input type="text" id="veInTitle" value="${esc(s.shortDesc)}" ${disAttr}></div>
     <div style="display:flex; gap:8px;">
       <div class="ve-field" style="flex:1;"><label>${esc(t('ve_lbl_level'))}</label>
-        <select id="veInLevel">${Array.from({ length: topLvl }, (_, i) => i + 1).map((l) => `<option value="${l}" ${s.level === l ? 'selected' : ''}>${esc(t('level'))} ${l}</option>`).join('')}</select>
+        <select id="veInLevel" ${disAttr}>${Array.from({ length: topLvl }, (_, i) => i + 1).map((l) => `<option value="${l}" ${s.level === l ? 'selected' : ''}>${esc(t('level'))} ${l}</option>`).join('')}</select>
       </div>
-      <div class="ve-field" style="flex:1;"><label>${esc(t('ve_lbl_points'))}</label><input type="number" id="veInPoints" min="0" step="5" value="${s.points}"></div>
+      <div class="ve-field" style="flex:1;"><label>${esc(t('ve_lbl_points'))}</label><input type="number" id="veInPoints" min="0" step="5" value="${s.points}" ${disAttr}></div>
     </div>
-    <div class="ve-field"><label>${esc(t('ve_lbl_desc'))}</label><textarea id="veInFull">${esc(s.fullDesc)}</textarea></div>
-    <div class="ve-field"><label>${esc(t('ve_lbl_guide_url'))}</label><input type="text" id="veInGuideUrl" value="${esc(s.guideUrl)}"></div>
-    <div class="ve-field"><label>${esc(t('ve_lbl_guide_text'))}</label><textarea id="veInGuideText">${esc(s.guideText)}</textarea></div>
-    <div class="ve-field"><label>${esc(t('ve_lbl_info'))}</label><textarea id="veInInfo">${esc(s.infoText)}</textarea></div>
+    <div class="ve-field"><label>${esc(t('ve_lbl_desc'))}</label><textarea id="veInFull" ${disAttr}>${esc(s.fullDesc)}</textarea></div>
+    <div class="ve-field"><label>${esc(t('ve_lbl_guide_url'))}</label><input type="text" id="veInGuideUrl" value="${esc(s.guideUrl)}" ${disAttr}></div>
+    <div class="ve-field"><label>${esc(t('ve_lbl_guide_text'))}</label><textarea id="veInGuideText" ${disAttr}>${esc(s.guideText)}</textarea></div>
+    <div class="ve-field"><label>${esc(t('ve_lbl_info'))}</label><textarea id="veInInfo" ${disAttr}>${esc(s.infoText)}</textarea></div>
     <div style="display:flex; gap:8px;">
-      <div class="ve-field" style="flex:1;"><label>${esc(t('ve_lbl_icon'))}</label><input type="text" id="veInSvg" value="${esc(s.svg)}"></div>
-      <div class="ve-field" style="flex:1;"><label>${esc(t('ve_lbl_badge'))}</label><input type="text" id="veInCatTitle" value="${esc(s.catTitle)}"></div>
+      <div class="ve-field" style="flex:1;"><label>${esc(t('ve_lbl_icon'))}</label><input type="text" id="veInSvg" value="${esc(s.svg)}" ${disAttr}></div>
+      <div class="ve-field" style="flex:1;"><label>${esc(t('ve_lbl_badge'))}</label><input type="text" id="veInCatTitle" value="${esc(s.catTitle)}" ${disAttr}></div>
     </div>
     <label style="display:flex; align-items:center; gap:8px; font-size:0.84rem; font-weight:700; cursor:pointer; background:var(--card-bg); padding:8px 10px; border-radius:6px; border:1px solid var(--inactive-border);">
-      <input type="checkbox" id="veInRequireProof" style="width:auto;" ${s.requireProof ? 'checked' : ''}>
+      <input type="checkbox" id="veInRequireProof" style="width:auto;" ${s.requireProof ? 'checked' : ''} ${disAttr}>
       <span>${esc(t('ve_lbl_req_proof'))}</span>
     </label>
-    <hr style="border:none; border-top:1px solid var(--inactive-border); width:100%;">
-    <div>
-      <strong style="color:var(--exception-red); font-size:0.86rem;">${esc(t('ve_red_conns'))}</strong>
-      <div id="veOutgoingList" style="margin:8px 0;"></div>
-      <div style="display:flex; flex-direction:column; gap:6px; background:var(--card-bg); padding:8px; border-radius:6px;">
-        <select id="veTargetBranchSel">${allBranches.map((b) => `<option value="${esc(b)}" ${b === veBranch ? 'selected' : ''}>${esc(b)}</option>`).join('')}</select>
-        <select id="veTargetSkillSel"></select>
-        <button type="button" class="btn btn-sm btn-red-outline" id="veAddConnBtn">${esc(t('ve_add_conn'))}</button>
+    ${editable ? `
+      <hr style="border:none; border-top:1px solid var(--inactive-border); width:100%;">
+      <div>
+        <strong style="color:var(--exception-red); font-size:0.86rem;">${esc(t('ve_red_conns'))}</strong>
+        <div id="veOutgoingList" style="margin:8px 0;"></div>
+        <div style="display:flex; flex-direction:column; gap:6px; background:var(--card-bg); padding:8px; border-radius:6px;">
+          <select id="veTargetBranchSel">${allBranches.map((b) => `<option value="${esc(b.id)}" ${b.id === veBranchId ? 'selected' : ''}>${esc(getBranchLocalizedTitle(b, veLang))}</option>`).join('')}</select>
+          <select id="veTargetSkillSel"></select>
+          <button type="button" class="btn btn-sm btn-red-outline" id="veAddConnBtn">${esc(t('ve_add_conn'))}</button>
+        </div>
       </div>
-    </div>
-    <button type="button" class="btn btn-danger" id="veDeleteSkillBtn" style="width:100%; margin-top:6px;">${esc(t('ve_delete_skill'))}</button>
+      <button type="button" class="btn btn-danger" id="veDeleteSkillBtn" style="width:100%; margin-top:6px;">${esc(t('ve_delete_skill'))}</button>
+    ` : ''}
   `;
 
-  const bind = (id, field, parse = (v) => v, rerenderBoard = false, syncPaired = false) => {
+  if (!editable) return;
+
+  const bind = (id, field, parse = (v) => v, rerenderBoard = false, syncAll = false) => {
     document.getElementById(id).addEventListener('input', (e) => {
       s[field] = parse(e.target.value);
-      if (syncPaired) syncStructuralToPairedLang(s);
+      if (syncAll) syncStructuralAcrossBranchLangs(s);
       updateDirtyUI();
       if (rerenderBoard) renderBoard();
     });
@@ -585,7 +1022,7 @@ function renderInspector() {
   bind('veInCatTitle', 'catTitle');
   document.getElementById('veInRequireProof').addEventListener('change', (e) => {
     s.requireProof = !!e.target.checked;
-    syncStructuralToPairedLang(s);
+    syncStructuralAcrossBranchLangs(s);
     updateDirtyUI();
     renderBoard();
   });
@@ -611,9 +1048,9 @@ function renderInspector() {
   });
 
   const populateTargetSkills = () => {
-    const tb = document.getElementById('veTargetBranchSel').value;
+    const tbId = document.getElementById('veTargetBranchSel').value;
     const cands = Object.values(draft.skills)
-      .filter((x) => normalizeLang(x.lang) === veLang && x.cat === tb && x.id !== s.id)
+      .filter((x) => x.branchId === tbId && normalizeLang(x.lang) === veLang && x.id !== s.id && !x.archivedAt)
       .sort((a, b) => a.level - b.level);
     document.getElementById('veTargetSkillSel').innerHTML = cands
       .map((c) => `<option value="${esc(c.id)}">${esc(lvlPref)}${c.level} • ${esc(c.shortDesc)}</option>`)
@@ -637,9 +1074,17 @@ function renderInspector() {
 
   document.getElementById('veDeleteSkillBtn').addEventListener('click', () => {
     if (!confirm(tf('ve_confirm_delete', { title: s.shortDesc }))) return;
-    delete draft.skills[selectedKey];
-    // Slet også den modsvarende sprog-række for at bevare 1-til-1 mellem DA og EN
-    delete draft.skills[skKey(otherLangOf(s.lang), s.id)];
+    const nowIso = new Date().toISOString();
+    Object.keys(draft.skills).forEach((k) => {
+      const item = draft.skills[k];
+      if (item.id === s.id && item.branchId === s.branchId) {
+        if (baseline.skills[k]) {
+          item.archivedAt = nowIso;
+        } else {
+          delete draft.skills[k];
+        }
+      }
+    });
     draft.connections = draft.connections.filter((c) => {
       const [f, to] = c.split('=>');
       return f !== s.id && to !== s.id;
@@ -660,27 +1105,40 @@ async function pushAllChanges() {
   btn.textContent = t('ve_pushing');
 
   try {
+    for (const br of diff.updatedBranches) {
+      await updateBranchMetadata(br.id, {
+        domain: br.domain,
+        visibility: br.visibility,
+        translations: br.translations
+      });
+    }
+
     if (diff.upsertedSkills.length) {
-      const payload = diff.upsertedSkills.map((s) => ({
-        id: s.id,
-        lang: normalizeLang(s.lang),
-        domain: DOMAIN_MAP[s.cat] || '💻 Software',
-        category: s.cat,
-        category_title: s.catTitle || '#',
-        subcategory: s.subCat || '',
-        level: parseInt(s.level, 10) || 1,
-        points: parseInt(s.points, 10) || 0,
-        svg_icon: sanitizeIcon(s.svg),
-        short_desc: (s.shortDesc || '').trim(),
-        full_desc: (s.fullDesc || '').trim(),
-        guide_url: (s.guideUrl || '').trim(),
-        guide_text: (s.guideText || '').trim(),
-        info_text: (s.infoText || '').trim(),
-        is_official: s.isOfficial !== false,
-        require_proof: !!s.requireProof,
-        version: (parseInt(s.version, 10) || 1) + (baseline.skills[skKey(s.lang, s.id)] ? 1 : 0),
-        updated_at: new Date().toISOString()
-      }));
+      const payload = diff.upsertedSkills.map((s) => {
+        const br = draft.branches[s.branchId];
+        return {
+          id: s.id,
+          lang: normalizeLang(s.lang),
+          branch_id: s.branchId || null,
+          domain: br?.domain || s.domain || DOMAIN_MAP[s.cat] || '💻 Software',
+          category: (br ? getBranchLocalizedTitle(br, s.lang) : s.cat) || s.cat,
+          category_title: s.catTitle || '#',
+          subcategory: s.subCat || '',
+          level: parseInt(s.level, 10) || 1,
+          points: parseInt(s.points, 10) || 0,
+          svg_icon: sanitizeIcon(s.svg),
+          short_desc: (s.shortDesc || '').trim(),
+          full_desc: (s.fullDesc || '').trim(),
+          guide_url: (s.guideUrl || '').trim(),
+          guide_text: (s.guideText || '').trim(),
+          info_text: (s.infoText || '').trim(),
+          is_official: s.isOfficial !== false,
+          require_proof: !!s.requireProof,
+          archived_at: s.archivedAt || null,
+          version: (parseInt(s.version, 10) || 1) + (baseline.skills[skKey(s.lang, s.id)] ? 1 : 0),
+          updated_at: new Date().toISOString()
+        };
+      });
       const { error } = await supabaseClient.from('skills').upsert(payload, { onConflict: 'id, lang' });
       if (error) throw error;
     }
@@ -693,7 +1151,7 @@ async function pushAllChanges() {
     if (diff.upsertedThresholds.length) {
       const { error } = await supabaseClient
         .from('skill_level_thresholds')
-        .upsert(diff.upsertedThresholds, { onConflict: 'lang, category, level' });
+        .upsert(diff.upsertedThresholds, { onConflict: 'branch_id, lang, level' });
       if (error) throw error;
     }
 
@@ -709,17 +1167,29 @@ async function pushAllChanges() {
       if (error) throw error;
     }
 
-    const catalog = await fetchCatalog();
+    const [catalog, wsData] = await Promise.all([
+      fetchCatalog(),
+      fetchWorkshopsAndBranches(state.user?.id || null)
+    ]);
     state.allSkills = catalog.skills;
     state.levelThresholds = catalog.thresholds;
     state.skillConnections = catalog.connections;
+    state.availableCatalogLangs = catalog.availableCatalogLangs;
+    state.workshops = wsData.workshops;
+    state.myWorkshopIds = wsData.myWorkshopIds;
+    state.branches = wsData.branches;
+    state.subscriptions = wsData.subscriptions;
+    populateLanguageSelects();
 
     baseline = buildSnapshot();
     draft = JSON.parse(JSON.stringify(baseline));
     updateDirtyUI();
+    populateEditorLanguages();
+    populateBranches();
+    syncBranchSettingsBar();
     renderBoard();
     renderInspector();
-    onCatalogChanged();
+    await onCatalogChanged();
     alert(tf('ve_saved_alert', { count: diff.totalChanges }));
   } catch (err) {
     alert(`${t('ve_save_err')} ${err.message}`);

@@ -122,7 +122,7 @@ export async function renderHexViewIntoContainer(
   container.innerHTML = '';
 
   const activeProofs = proofMap || state.userProofPaths;
-  const activeDomains = [...new Set(skillsList.map((s) => DOMAIN_MAP[s.cat] || '💻 Software'))];
+  const activeDomains = [...new Set(skillsList.map((s) => s.domain || DOMAIN_MAP[s.cat] || '💻 Software'))];
   const orderedDomains = DOMAIN_ORDER.filter((d) => activeDomains.includes(d));
   activeDomains.forEach((d) => {
     if (!orderedDomains.includes(d)) orderedDomains.push(d);
@@ -198,7 +198,7 @@ export async function renderHexViewIntoContainer(
   const currentCollapsedKeys = new Set();
 
   orderedDomains.forEach((domainName) => {
-    const domainSkills = skillsList.filter((s) => (DOMAIN_MAP[s.cat] || '💻 Software') === domainName);
+    const domainSkills = skillsList.filter((s) => (s.domain || DOMAIN_MAP[s.cat] || '💻 Software') === domainName);
     if (domainSkills.length === 0) return;
 
     const section = document.createElement('section');
@@ -220,7 +220,8 @@ export async function renderHexViewIntoContainer(
 
       const col = document.createElement('div');
       col.className = 'hex-column';
-      col.setAttribute('style', getBranchColorStyle(catName));
+      const catBranchId = catSkills[0]?.branchId || null;
+      col.setAttribute('style', getBranchColorStyle(catName, catBranchId));
 
       const catIcon = catSkills[0]?.svg || 'folder';
       const catDone = catSkills.filter((s) => isSkillAchieved(progressMap, s.id)).length;
@@ -243,7 +244,7 @@ export async function renderHexViewIntoContainer(
         </div>
       `;
       catHex.addEventListener('click', () => {
-        if (typeof onOpenBranchInfo === 'function') onOpenBranchInfo(catName);
+        if (typeof onOpenBranchInfo === 'function') onOpenBranchInfo(catName, catBranchId);
       });
       col.appendChild(catHex);
 
@@ -388,7 +389,7 @@ export function renderClassHexViewIntoContainer(
 ) {
   container.innerHTML = '';
   const totalStudents = classStats.totalStudents || 0;
-  const activeDomains = [...new Set(skillsList.map((s) => DOMAIN_MAP[s.cat] || '💻 Software'))];
+  const activeDomains = [...new Set(skillsList.map((s) => s.domain || DOMAIN_MAP[s.cat] || '💻 Software'))];
   const orderedDomains = DOMAIN_ORDER.filter((d) => activeDomains.includes(d));
   activeDomains.forEach((d) => {
     if (!orderedDomains.includes(d)) orderedDomains.push(d);
@@ -398,7 +399,7 @@ export function renderClassHexViewIntoContainer(
   gridWrap.className = 'hex-grid-wrapper';
 
   orderedDomains.forEach((domainName) => {
-    const domainSkills = skillsList.filter((s) => (DOMAIN_MAP[s.cat] || '💻 Software') === domainName);
+    const domainSkills = skillsList.filter((s) => (s.domain || DOMAIN_MAP[s.cat] || '💻 Software') === domainName);
     if (domainSkills.length === 0) return;
 
     const section = document.createElement('section');
@@ -418,7 +419,8 @@ export function renderClassHexViewIntoContainer(
       const catSkills = domainSkills.filter((s) => s.cat === catName).sort((a, b) => a.level - b.level);
       const col = document.createElement('div');
       col.className = 'hex-column';
-      col.setAttribute('style', getBranchColorStyle(catName));
+      const catBranchId = catSkills[0]?.branchId || null;
+      col.setAttribute('style', getBranchColorStyle(catName, catBranchId));
 
       const catIcon = catSkills[0]?.svg || 'folder';
       const allSkillsAllDone =

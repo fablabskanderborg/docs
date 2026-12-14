@@ -1,4 +1,4 @@
-import { DEFAULT_POINTS, DOMAIN_MAP } from '../config.js';
+import { DEFAULT_POINTS, DOMAIN_MAP, getLanguageMeta } from '../config.js';
 import { state, roles } from '../state.js';
 import { getDateLocale, t, tf } from '../i18n.js';
 import {
@@ -30,7 +30,8 @@ import {
   isSkillAchieved,
   isSkillInProgress,
   isSkillLockedByTeacherValidation,
-  isSkillPending
+  isSkillPending,
+  resolveWorkshopSkills
 } from '../engine/progression.js';
 
 function parseProofPaths(raw) {
@@ -233,12 +234,13 @@ export async function openSkillEnlargedModal(
   const achieved = isSkillAchieved(prog, skill.id);
   const pending = isSkillPending(prog, skill.id);
   const inProg = isSkillInProgress(prog, skill.id);
-  const requiresVal = doesCurrentContextRequireValidation(skill.cat);
+  const requiresVal = doesCurrentContextRequireValidation(skill.cat, skill.branchId);
   const locked = !isReadOnly && isSkillLockedByTeacherValidation(skill, achieved);
 
   document.getElementById('enlargedTitle').textContent = skill.shortDesc;
+  const fbBadge = skill.isFallbackLang ? ` • 🌐 ${tf('fallback_lang_badge', { lang: getLanguageMeta(skill.sourceLang).name })}` : '';
   document.getElementById('enlargedMeta').textContent =
-    `${skill.cat} • ${t('level')} ${skill.level} • ${skill.points ?? DEFAULT_POINTS} pt${!skill.isOfficial ? ` • ★ ${t('custom_badge')}` : ''}`;
+    `${skill.cat} • ${t('level')} ${skill.level} • ${skill.points ?? DEFAULT_POINTS} pt${!skill.isOfficial ? ` • ★ ${t('custom_badge')}` : ''}${fbBadge}`;
   document.getElementById('enlargedIcon').setAttribute('data-lucide', skill.svg || 'box');
 
   document.getElementById('enlargedAdminEditBtn').style.display = roles.canEditOfficialTree() ? 'inline-flex' : 'none';
@@ -332,7 +334,7 @@ export async function openSkillEnlargedModal(
 
 function renderConnectionsBox(skill, isReadOnly, prog, proofs) {
   const box = document.getElementById('enlargedConnectionsBox');
-  const langSkills = state.allSkills.filter((s) => (s.lang || 'da') === state.lang);
+  const langSkills = resolveWorkshopSkills(state.activeWorkshopId, state.lang, prog);
   const outConns = state.skillConnections.filter((c) => c.from_skill_id === skill.id);
   const inConns = state.skillConnections.filter((c) => c.to_skill_id === skill.id);
 
@@ -838,7 +840,7 @@ async function setSkillState(targetStatus, event) {
   const s = state.activeSkill;
   if (isSkillLockedByTeacherValidation(s, isSkillAchieved(state.userProgress, s.id))) return;
 
-  const langSkills = state.allSkills.filter((x) => (x.lang || 'da') === state.lang);
+  const langSkills = resolveWorkshopSkills(state.activeWorkshopId, state.lang, state.userProgress);
   const prevGlobalTitle = calculateGlobalTitle(langSkills, state.userProgress);
   const prevCatTitles = getUnlockedCategoryTitles(s.cat, langSkills, state.userProgress).map((x) => x.title);
 

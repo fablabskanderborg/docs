@@ -179,7 +179,7 @@ export async function renderMolecularIntoContainer(
 
   container.innerHTML = '';
   const activeProofs = proofMap || state.userProofPaths;
-  const activeDomains = [...new Set(skillsList.map((s) => DOMAIN_MAP[s.cat] || '💻 Software'))];
+  const activeDomains = [...new Set(skillsList.map((s) => s.domain || DOMAIN_MAP[s.cat] || '💻 Software'))];
   const orderedDomains = DOMAIN_ORDER.filter((d) => activeDomains.includes(d));
   if (orderedDomains.length === 0 && activeDomains.length > 0) orderedDomains.push(...activeDomains);
 
@@ -228,7 +228,7 @@ export async function renderMolecularIntoContainer(
 
   const domainNodes = [];
   orderedDomains.forEach((domainName, idx) => {
-    const domSkills = skillsList.filter((s) => (DOMAIN_MAP[s.cat] || '💻 Software') === domainName);
+    const domSkills = skillsList.filter((s) => (s.domain || DOMAIN_MAP[s.cat] || '💻 Software') === domainName);
     if (domSkills.length === 0) return;
 
     const frac = domCount === 1 ? 0.5 : idx / (domCount - 1);
@@ -530,7 +530,7 @@ export async function renderMolecularIntoContainer(
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = `mol-node category-node ${n.isExpanded ? 'active-cat' : ''} ${catDone === n.skills.length ? 'achieved' : ''}`;
-      btn.style.cssText = `width:${diameter}px; height:${diameter}px; left:${cx}px; top:${cy}px; ${getBranchColorStyle(n.catName)}`;
+      btn.style.cssText = `width:${diameter}px; height:${diameter}px; left:${cx}px; top:${cy}px; ${getBranchColorStyle(n.catName, n.skills?.[0]?.branchId || null)}`;
       btn.setAttribute('aria-expanded', String(n.isExpanded));
       btn.innerHTML = `
         <svg class="circle-svg" viewBox="0 0 100 100" aria-hidden="true">
@@ -558,7 +558,7 @@ export async function renderMolecularIntoContainer(
       btn.type = 'button';
       btn.className = `mol-node collapsed-tier-node achieved${isJustCollapsed ? ' mol-tier-pop' : ''}`;
       btn.dataset.batchKey = n.batchKey;
-      btn.style.cssText = `width:${diameter}px; height:${diameter}px; left:${cx}px; top:${cy}px; ${getBranchColorStyle(n.catName)}`;
+      btn.style.cssText = `width:${diameter}px; height:${diameter}px; left:${cx}px; top:${cy}px; ${getBranchColorStyle(n.catName, n.skills?.[0]?.branchId || null)}`;
       btn.setAttribute('aria-expanded', String(n.isExpanded));
       btn.innerHTML = `
         <svg class="circle-svg" viewBox="0 0 100 100" aria-hidden="true">
@@ -621,7 +621,7 @@ export async function renderMolecularIntoContainer(
         btn.dataset.batchMember = n.batchMemberKey;
         btn.style.setProperty('--stagger-idx', String(n.batchMemberIdx || 0));
       }
-      btn.style.cssText += `width:${diameter}px; height:${diameter}px; left:${cx}px; top:${cy}px; ${getBranchColorStyle(s.cat)}`;
+      btn.style.cssText += `width:${diameter}px; height:${diameter}px; left:${cx}px; top:${cy}px; ${getBranchColorStyle(s.cat, s.branchId || null)}`;
       btn.innerHTML = `
         <svg class="circle-svg" viewBox="0 0 100 100" aria-hidden="true">
           <circle class="circle-outer-ring" cx="50" cy="50" r="46" />
@@ -651,7 +651,7 @@ export function renderClassMolecularIntoContainer(
 ) {
   container.innerHTML = '';
   const totalStudents = classStats.totalStudents || 0;
-  const activeDomains = [...new Set(skillsList.map((s) => DOMAIN_MAP[s.cat] || '💻 Software'))];
+  const activeDomains = [...new Set(skillsList.map((s) => s.domain || DOMAIN_MAP[s.cat] || '💻 Software'))];
   const orderedDomains = DOMAIN_ORDER.filter((d) => activeDomains.includes(d));
   activeDomains.forEach((d) => {
     if (!orderedDomains.includes(d)) orderedDomains.push(d);
@@ -694,7 +694,7 @@ export function renderClassMolecularIntoContainer(
 
   const domainNodes = [];
   orderedDomains.forEach((domainName, idx) => {
-    const domSkills = skillsList.filter((s) => (DOMAIN_MAP[s.cat] || '💻 Software') === domainName);
+    const domSkills = skillsList.filter((s) => (s.domain || DOMAIN_MAP[s.cat] || '💻 Software') === domainName);
     if (domSkills.length === 0) return;
 
     const frac = domCount === 1 ? 0.5 : idx / (domCount - 1);
@@ -905,7 +905,7 @@ export function renderClassMolecularIntoContainer(
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = `mol-node category-node ${n.isExpanded ? 'active-cat' : ''} ${doneSkills === n.skills.length && n.skills.length > 0 ? 'achieved' : ''}`;
-      btn.style.cssText = `width:${diameter}px; height:${diameter}px; left:${cx}px; top:${cy}px; ${getBranchColorStyle(n.catName)}`;
+      btn.style.cssText = `width:${diameter}px; height:${diameter}px; left:${cx}px; top:${cy}px; ${getBranchColorStyle(n.catName, n.skills?.[0]?.branchId || null)}`;
       btn.innerHTML = `
         <svg class="circle-svg" viewBox="0 0 100 100" aria-hidden="true">
           <circle class="circle-outer-ring" cx="50" cy="50" r="46" />
