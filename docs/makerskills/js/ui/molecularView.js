@@ -16,6 +16,10 @@ function stripLeadingEmoji(label) {
   return String(label || '').replace(/^[^\w\sÆØÅæøå]+\s*/, '');
 }
 
+function prefersReducedMotion() {
+  return typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
 function getNodeRadius(n) {
   return n.r || Math.max(n.rx || 50, n.ry || 50);
 }
@@ -336,16 +340,20 @@ export async function renderMolecularIntoContainer(
             rowIdx++;
           }
 
+          const achievedSet = new Set(lvlObj.achievedSkills.map((x) => x.id));
           const skillsToRender = canCollapse
             ? (isExpanded ? [...lvlObj.achievedSkills, ...lvlObj.remainingSkills] : lvlObj.remainingSkills)
             : lvlObj.visibleSkills;
 
-          skillsToRender.forEach((s) => {
+          skillsToRender.forEach((s, sIdx) => {
             const nodeY = baseSkillY - rowIdx * skillRowGap;
+            const isTierMember = canCollapse && isExpanded && achievedSet.has(s.id);
             const sNode = {
               id: `SKILL_${s.id}`,
               type: 'skill',
               skill: s,
+              batchMemberKey: isTierMember ? batchKey : null,
+              batchMemberIdx: isTierMember ? sIdx : 0,
               x: colX,
               y: nodeY,
               r: skillRadius
@@ -545,9 +553,11 @@ export async function renderMolecularIntoContainer(
     }
 
     if (n.type === 'collapsed_tier') {
+      const isJustCollapsed = state.justCollapsedBatch === n.batchKey;
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = 'mol-node collapsed-tier-node achieved';
+      btn.className = `mol-node collapsed-tier-node achieved${isJustCollapsed ? ' mol-tier-pop' : ''}`;
+      btn.dataset.batchKey = n.batchKey;
       btn.style.cssText = `width:${diameter}px; height:${diameter}px; left:${cx}px; top:${cy}px; ${getBranchColorStyle(n.catName)}`;
       btn.setAttribute('aria-expanded', String(n.isExpanded));
       btn.innerHTML = `
@@ -562,8 +572,31 @@ export async function renderMolecularIntoContainer(
         </div>
       `;
       btn.addEventListener('click', () => {
-        state.manuallyExpandedBatches[n.batchKey] = !n.isExpanded;
-        onRequestRender();
+        if (btn.dataset.animating === '1') return;
+        if (n.isExpanded) {
+          const members = Array.from(canvasEl.querySelectorAll(`[data-batch-member="${CSS.escape(n.batchKey)}"]`));
+          if (members.length > 0 && !prefersReducedMotion()) {
+            btn.dataset.animating = '1';
+            members.forEach((el, idx) => {
+              el.style.setProperty('--stagger-idx', String(members.length - 1 - idx));
+              el.classList.remove('mol-tier-expanding');
+              el.classList.add('mol-tier-collapsing');
+            });
+            setTimeout(() => {
+              state.manuallyExpandedBatches[n.batchKey] = false;
+              state.justCollapsedBatch = n.batchKey;
+              onRequestRender();
+            }, 220);
+            return;
+          }
+          state.manuallyExpandedBatches[n.batchKey] = false;
+          state.justCollapsedBatch = n.batchKey;
+          onRequestRender();
+        } else {
+          state.manuallyExpandedBatches[n.batchKey] = true;
+          state.justExpandedBatch = n.batchKey;
+          onRequestRender();
+        }
       });
       canvasEl.appendChild(btn);
       return;
@@ -580,15 +613,21 @@ export async function renderMolecularIntoContainer(
       else if (pending) statusClass = 'pending';
       else if (inProg) statusClass = 'in-progress';
 
+      const isJustExpanded = n.batchMemberKey && state.justExpandedBatch === n.batchMemberKey;
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = `mol-node skill-node ${statusClass} ${!s.isOfficial ? 'custom-skill' : ''}`;
-      btn.style.cssText = `width:${diameter}px; height:${diameter}px; left:${cx}px; top:${cy}px; ${getBranchColorStyle(s.cat)}`;
+      btn.className = `mol-node skill-node ${statusClass} ${!s.isOfficial ? 'custom-skill' : ''}${isJustExpanded ? ' mol-tier-expanding' : ''}`;
+      if (n.batchMemberKey) {
+        btn.dataset.batchMember = n.batchMemberKey;
+        btn.style.setProperty('--stagger-idx', String(n.batchMemberIdx || 0));
+      }
+      btn.style.cssText += `width:${diameter}px; height:${diameter}px; left:${cx}px; top:${cy}px; ${getBranchColorStyle(s.cat)}`;
       btn.innerHTML = `
         <svg class="circle-svg" viewBox="0 0 100 100" aria-hidden="true">
           <circle class="circle-outer-ring" cx="50" cy="50" r="46" />
           <circle class="circle-inner-ring" cx="50" cy="50" r="40" />
         </svg>
+        ${achieved ? `<span class="mol-achieved-check" aria-hidden="true">✓</span>` : ''}
         <div class="circle-content">
           <div class="circle-text">${esc(s.shortDesc)}</div>
           <div class="circle-level">${esc(t('level'))} ${s.level} • ${s.points ?? DEFAULT_POINTS} pt</div>
@@ -600,6 +639,8 @@ export async function renderMolecularIntoContainer(
   });
 
   container.appendChild(canvasEl);
+  state.justExpandedBatch = null;
+  state.justCollapsedBatch = null;
 }
 
 export function renderClassMolecularIntoContainer(

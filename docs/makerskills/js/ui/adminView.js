@@ -250,6 +250,11 @@ export function initAdminView(callbacks) {
     closeAdminModal();
     cbs.onOpenEditor();
   });
+  document.getElementById('csvFileInput')?.addEventListener('change', (e) => {
+    const file = e.target.files?.[0];
+    const lbl = document.getElementById('csvFileNameDisplay');
+    if (lbl) lbl.textContent = file ? file.name : t('admin_no_file_chosen');
+  });
   document.getElementById('btnUploadCsv').addEventListener('click', handleCsvUpload);
   document.getElementById('btnExportCsv').addEventListener('click', handleExportSkillsCsv);
   document.getElementById('btnExportFeedbackCsv').addEventListener('click', handleExportFeedbackCsv);
@@ -328,6 +333,10 @@ export async function openAdminModal() {
   if (!roles.canManageClasses()) return;
   document.getElementById('adminRoleSubtitle').textContent = tf('admin_logged_in_as', { role: t(`role_${state.role}`) });
   document.getElementById('adminOnlyEditorCard').style.display = roles.canEditOfficialTree() ? 'block' : 'none';
+  const csvInput = document.getElementById('csvFileInput');
+  const csvLbl = document.getElementById('csvFileNameDisplay');
+  if (csvInput) csvInput.value = '';
+  if (csvLbl) csvLbl.textContent = t('admin_no_file_chosen');
   const usersCard = document.getElementById('adminOnlyUsersCard');
   if (usersCard) usersCard.style.display = roles.isAdmin() ? 'block' : 'none';
   hideAdminUserEditForm();
@@ -1336,6 +1345,8 @@ async function handleCsvUpload() {
   const catalog = await fetchCatalog();
   state.allSkills = catalog.skills;
   document.getElementById('csvFileInput').value = '';
+  const csvLblAfter = document.getElementById('csvFileNameDisplay');
+  if (csvLblAfter) csvLblAfter.textContent = t('admin_no_file_chosen');
   cbs.onAppChanged();
   alert(tf('admin_csv_synced', { count: rows.length }));
 }

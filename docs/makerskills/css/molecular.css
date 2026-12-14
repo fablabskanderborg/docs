@@ -601,16 +601,57 @@
 }
 .enlarged-circle-svg-wrap.is-hex-mode.achieved .hex-inner-frame { stroke: var(--active-achieved); }
 
-/* === ETAPE 2 (G): FLERFARVET GREN-TEMA I MOLEKYLÆR VISNING === */
-[data-theme="branch-colors"] .mol-node[style*="--branch-stroke"] .circle-outer-ring {
-  stroke: var(--branch-stroke);
+.mol-achieved-check {
+  display: none;
+  position: absolute;
+  top: 2px;
+  left: 6px;
+  width: 19px;
+  height: 19px;
+  border-radius: 50%;
+  background: var(--active-achieved);
+  color: var(--achieved-contrast-text);
+  font-size: 0.7rem;
+  font-weight: 900;
+  align-items: center;
+  justify-content: center;
+  z-index: 6;
+  pointer-events: none;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.55);
 }
-[data-theme="branch-colors"] .mol-node[style*="--branch-stroke"].achieved .circle-outer-ring {
-  stroke: var(--branch-stroke);
-  fill: var(--branch-fill);
+
+/* === FLERFARVET GREN-TEMA I MOLEKYLÆR VISNING === */
+[data-theme="branch-colors"] .mol-node.skill-node[style*="--branch-stroke"]:not(.achieved):not(.in-progress):not(.pending):not(.class-all):not(.class-partial) .circle-outer-ring {
+  stroke: color-mix(in srgb, var(--branch-stroke) 42%, #475569);
+  stroke-width: 2.4;
 }
-[data-theme="branch-colors"] .mol-node[style*="--branch-stroke"].achieved .circle-inner-ring {
+[data-theme="branch-colors"] .mol-node.skill-node[style*="--branch-stroke"]:not(.achieved):not(.in-progress):not(.pending):not(.class-all):not(.class-partial) .circle-inner-ring {
+  stroke: color-mix(in srgb, var(--branch-stroke) 26%, #334155);
+  stroke-dasharray: 4 3;
+}
+[data-theme="branch-colors"] .mol-node.skill-node[style*="--branch-stroke"]:not(.achieved):not(.in-progress):not(.pending) .circle-content {
+  opacity: 0.78;
+}
+[data-theme="branch-colors"] .mol-node[style*="--branch-stroke"].achieved .circle-outer-ring,
+[data-theme="branch-colors"] .mol-node[style*="--branch-stroke"].collapsed-tier-node .circle-outer-ring {
   stroke: var(--branch-stroke);
+  stroke-width: 4;
+  fill: color-mix(in srgb, var(--branch-stroke) 34%, #0b1120);
+  filter: drop-shadow(0 0 9px color-mix(in srgb, var(--branch-stroke) 60%, transparent));
+}
+[data-theme="branch-colors"] .mol-node[style*="--branch-stroke"].achieved .circle-inner-ring,
+[data-theme="branch-colors"] .mol-node[style*="--branch-stroke"].collapsed-tier-node .circle-inner-ring {
+  stroke: var(--branch-text, var(--branch-stroke));
+  stroke-width: 2;
+  fill: color-mix(in srgb, var(--branch-stroke) 22%, #0b1120);
+}
+[data-theme="branch-colors"] .mol-node[style*="--branch-stroke"].achieved .circle-text {
+  color: #ffffff;
+}
+[data-theme="branch-colors"] .mol-node[style*="--branch-stroke"].achieved .mol-achieved-check {
+  display: flex;
+  background: var(--branch-stroke);
+  color: #0b1120;
 }
 
 /* === ETAPE 2 (E): FOTOKRAV-ADVARSEL I MODAL === */
@@ -957,4 +998,59 @@
   max-width: 360px;
   z-index: 12;
   pointer-events: none;
+}
+
+/* === ANIMATIONER VED KOLLAPS & UDFOLDNING AF TRIN (MOLEKYLÆR) === */
+@keyframes molTierExpand {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -32%) scale(0.68);
+  }
+  70% {
+    opacity: 1;
+    transform: translate(-50%, -52%) scale(1.04);
+  }
+  100% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+
+@keyframes molTierCollapse {
+  0% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -30%) scale(0.65);
+  }
+}
+
+@keyframes molTierPop {
+  0% {
+    transform: translate(-50%, -50%) scale(0.84);
+  }
+  60% {
+    transform: translate(-50%, -50%) scale(1.08);
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+
+.mol-node.mol-tier-expanding {
+  opacity: 0;
+  animation: molTierExpand 0.3s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation-delay: calc(var(--stagger-idx, 0) * 42ms);
+}
+
+.mol-node.mol-tier-collapsing {
+  pointer-events: none;
+  animation: molTierCollapse 0.22s ease-in forwards;
+  animation-delay: calc(var(--stagger-idx, 0) * 26ms);
+}
+
+.mol-node.mol-tier-pop {
+  animation: molTierPop 0.32s cubic-bezier(0.22, 1, 0.36, 1);
 }

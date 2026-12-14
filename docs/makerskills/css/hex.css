@@ -456,14 +456,42 @@
   color: var(--text-muted);
 }
 
-/* === ETAPE 2 (G): FLERFARVET GREN-TEMA === */
-[data-theme="branch-colors"] .hex-column[style*="--branch-stroke"] .cat-hex-container .hex-outer-frame,
-[data-theme="branch-colors"] .hex-column[style*="--branch-stroke"] .hex-container:not(.active):not(.in-progress):not(.pending):not(.class-all):not(.class-partial) .hex-outer-frame {
-  stroke: var(--branch-stroke);
+/* Opnået flueben-badge (vises i Flerfarvet-temaet for tydelig skelnen) */
+.hex-achieved-check {
+  display: none;
+  position: absolute;
+  top: 4px;
+  left: 14px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--active-achieved);
+  color: var(--achieved-contrast-text);
+  font-size: 0.68rem;
+  font-weight: 900;
+  align-items: center;
+  justify-content: center;
+  z-index: 6;
+  pointer-events: none;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.55);
 }
-[data-theme="branch-colors"] .hex-column[style*="--branch-stroke"] .cat-hex-container .cat-big-icon,
-[data-theme="branch-colors"] .hex-column[style*="--branch-stroke"] .hex-container:not(.active):not(.in-progress):not(.pending) .hex-icon {
-  color: var(--branch-text, var(--branch-stroke));
+
+/* === FLERFARVET GREN-TEMA (Tydelig kontrast mellem ikke-opnået og opnået) === */
+[data-theme="branch-colors"] .hex-column[style*="--branch-stroke"] .hex-container:not(.active):not(.in-progress):not(.pending):not(.class-all):not(.class-partial):not(.cat-hex-container):not(.stacked-hex) .hex-outer-frame {
+  stroke: color-mix(in srgb, var(--branch-stroke) 42%, #475569);
+  stroke-width: 2.3;
+  fill: var(--card-bg);
+}
+[data-theme="branch-colors"] .hex-column[style*="--branch-stroke"] .hex-container:not(.active):not(.in-progress):not(.pending):not(.class-all):not(.class-partial):not(.cat-hex-container):not(.stacked-hex) .hex-inner-frame {
+  stroke: color-mix(in srgb, var(--branch-stroke) 26%, #334155);
+  stroke-dasharray: 4 3;
+  fill: var(--inner-bg);
+}
+[data-theme="branch-colors"] .hex-column[style*="--branch-stroke"] .hex-container:not(.active):not(.in-progress):not(.pending):not(.cat-hex-container):not(.stacked-hex) .hex-icon {
+  color: color-mix(in srgb, var(--branch-text, var(--branch-stroke)) 60%, #94a3b8);
+}
+[data-theme="branch-colors"] .hex-column[style*="--branch-stroke"] .hex-container:not(.active):not(.in-progress):not(.pending):not(.cat-hex-container):not(.stacked-hex) .hex-content {
+  opacity: 0.78;
 }
 [data-theme="branch-colors"] .hex-column[style*="--branch-stroke"] .hex-branch-pill {
   border-color: var(--branch-stroke);
@@ -475,18 +503,31 @@
 [data-theme="branch-colors"] .hex-column[style*="--branch-stroke"] .subcat-hex.completed .hex-outer-frame,
 [data-theme="branch-colors"] .hex-column[style*="--branch-stroke"] .cat-hex-container.completed .hex-outer-frame {
   stroke: var(--branch-stroke);
-  fill: var(--branch-fill);
-  filter: drop-shadow(0 0 9px color-mix(in srgb, var(--branch-stroke) 55%, transparent));
+  stroke-width: 3.8;
+  fill: color-mix(in srgb, var(--branch-stroke) 34%, #0b1120);
+  filter: drop-shadow(0 0 10px color-mix(in srgb, var(--branch-stroke) 65%, transparent));
 }
 [data-theme="branch-colors"] .hex-column[style*="--branch-stroke"] .hex-container.active .hex-inner-frame,
 [data-theme="branch-colors"] .hex-column[style*="--branch-stroke"] .subcat-hex.completed .hex-inner-frame,
 [data-theme="branch-colors"] .hex-column[style*="--branch-stroke"] .cat-hex-container.completed .hex-inner-frame {
-  stroke: var(--branch-stroke);
+  stroke: var(--branch-text, var(--branch-stroke));
+  stroke-width: 2;
+  stroke-dasharray: none;
+  fill: color-mix(in srgb, var(--branch-stroke) 22%, #0b1120);
 }
 [data-theme="branch-colors"] .hex-column[style*="--branch-stroke"] .hex-container.active .hex-icon,
 [data-theme="branch-colors"] .hex-column[style*="--branch-stroke"] .subcat-hex.completed .hex-icon,
 [data-theme="branch-colors"] .hex-column[style*="--branch-stroke"] .cat-hex-container.completed .cat-big-icon {
   color: var(--branch-text, var(--branch-stroke));
+}
+[data-theme="branch-colors"] .hex-column[style*="--branch-stroke"] .hex-container.active .hex-text {
+  color: #ffffff;
+  font-weight: 800;
+}
+[data-theme="branch-colors"] .hex-column[style*="--branch-stroke"] .hex-container.active .hex-achieved-check {
+  display: flex;
+  background: var(--branch-stroke);
+  color: #0b1120;
 }
 
 /* === ETAPE 3 (I): INVERTEREDE FARVER PÅ NEDERSTE GREN-SEKSKANTER === */
@@ -607,7 +648,7 @@
 /* Flerfarvet gren-tema: samlet_gren i grenens egen farve */
 [data-theme="branch-colors"] .hex-column[style*="--branch-stroke"] .stacked-hex .stacked-strip,
 [data-theme="branch-colors"] .hex-column[style*="--branch-stroke"] .stacked-hex .stacked-center {
-  fill: var(--branch-fill);
+  fill: color-mix(in srgb, var(--branch-stroke) 32%, #0b1120);
   stroke: var(--branch-stroke);
 }
 [data-theme="branch-colors"] .hex-column[style*="--branch-stroke"] .stacked-hex.completed .stacked-hex-svg {
@@ -823,4 +864,78 @@
     order: -2;
     margin-top: 6px;
   }
+}
+
+/* === ANIMATIONER VED KOLLAPS & UDFOLDNING AF TRIN (6-KANT) === */
+@keyframes hexTierExpand {
+  0% {
+    opacity: 0;
+    transform: translateY(30px) scale(0.7);
+  }
+  70% {
+    opacity: 1;
+    transform: translateY(-3px) scale(1.03);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes hexTierCollapse {
+  0% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(28px) scale(0.66);
+  }
+}
+
+@keyframes hexStackedPop {
+  0% {
+    transform: scale(0.84);
+  }
+  55% {
+    transform: scale(1.08);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes hexStackedAutoCollapse {
+  0% {
+    opacity: 0.3;
+    transform: translateY(-24px) scale(1.14);
+  }
+  65% {
+    opacity: 1;
+    transform: translateY(3px) scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.hex-container.hex-tier-expanding {
+  opacity: 0;
+  animation: hexTierExpand 0.3s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation-delay: calc(var(--stagger-idx, 0) * 42ms);
+}
+
+.hex-container.hex-tier-collapsing {
+  pointer-events: none;
+  animation: hexTierCollapse 0.22s ease-in forwards;
+  animation-delay: calc(var(--stagger-idx, 0) * 26ms);
+}
+
+.hex-container.hex-stacked-pop {
+  animation: hexStackedPop 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.hex-container.hex-stacked-auto-collapse {
+  animation: hexStackedAutoCollapse 0.44s cubic-bezier(0.22, 1, 0.36, 1);
 }

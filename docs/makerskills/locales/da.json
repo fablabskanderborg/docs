@@ -474,5 +474,7 @@
   "print_col_desc": "Beskrivelse",
   "print_col_pts": "Pt",
   "csv_yes": "Ja",
-  "csv_no": "Nej"
+  "csv_no": "Nej",
+  "admin_choose_file": "📄 Vælg fil",
+  "admin_no_file_chosen": "Ingen fil valgt"
 }

@@ -637,9 +637,13 @@
               <button type="button" class="btn btn-success" id="btnOpenVisualEditorFromAdmin" data-i18n="admin_btn_open_ve">🚀 Åbn Visuel Gren-Editor</button>
             </div>
             <div style="background:var(--card-bg); padding:10px; border-radius:6px; border:1px solid var(--inactive-border); margin:12px 0;">
-              <label for="csvFileInput" style="font-size:0.82rem; font-weight:700; color:var(--accent-primary); display:block; margin-bottom:6px;" data-i18n="admin_lbl_upload_csv">📤 Upload CSV til Supabase:</label>
-              <div style="display:flex; gap:8px;">
-                <input type="file" id="csvFileInput" accept=".csv">
+              <span id="csvFileUploadLabel" style="font-size:0.82rem; font-weight:700; color:var(--accent-primary); display:block; margin-bottom:6px;" data-i18n="admin_lbl_upload_csv">📤 Upload CSV til Supabase:</span>
+              <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+                <label for="csvFileInput" class="btn btn-sm btn-secondary" style="cursor:pointer; white-space:nowrap;">
+                  <span data-i18n="admin_choose_file">📄 Vælg fil</span>
+                  <input type="file" id="csvFileInput" accept=".csv" class="sr-only" aria-labelledby="csvFileUploadLabel">
+                </label>
+                <span id="csvFileNameDisplay" style="font-size:0.82rem; color:var(--text-muted); flex:1; min-width:110px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" data-i18n="admin_no_file_chosen">Ingen fil valgt</span>
                 <button type="button" class="btn" id="btnUploadCsv" style="white-space:nowrap;" data-i18n="admin_btn_upload">Upload</button>
               </div>
             </div>

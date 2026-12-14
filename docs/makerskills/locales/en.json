@@ -474,5 +474,7 @@
   "print_col_desc": "Description",
   "print_col_pts": "Pts",
   "csv_yes": "Yes",
-  "csv_no": "No"
+  "csv_no": "No",
+  "admin_choose_file": "📄 Choose file",
+  "admin_no_file_chosen": "No file chosen"
 }

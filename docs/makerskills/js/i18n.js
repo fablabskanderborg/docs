@@ -62,6 +62,10 @@ export function applyTranslations() {
   if (authLangSel) authLangSel.value = state.lang;
 
   document.querySelectorAll('[data-i18n]').forEach((el) => {
+    if (el.id === 'csvFileNameDisplay') {
+      const csvInput = document.getElementById('csvFileInput');
+      if (csvInput?.files?.length) return;
+    }
     const key = el.getAttribute('data-i18n');
     el.textContent = t(key);
   });

@@ -35,6 +35,41 @@ function getFoldText(isExpanded) {
   return isExpanded ? t('fold_hide') : t('fold_show');
 }
 
+function prefersReducedMotion() {
+  return typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+function attachBatchToggleHandler(collapsedBtn, col, batchKey, isExpanded, onRequestRender) {
+  collapsedBtn.addEventListener('click', () => {
+    if (collapsedBtn.dataset.animating === '1') return;
+
+    if (isExpanded) {
+      const members = Array.from(col.querySelectorAll(`[data-batch-member="${CSS.escape(batchKey)}"]`));
+      if (members.length > 0 && !prefersReducedMotion()) {
+        collapsedBtn.dataset.animating = '1';
+        members.forEach((el, idx) => {
+          el.style.setProperty('--stagger-idx', String(members.length - 1 - idx));
+          el.classList.remove('hex-tier-expanding');
+          el.classList.add('hex-tier-collapsing');
+        });
+        setTimeout(() => {
+          state.manuallyExpandedBatches[batchKey] = false;
+          state.justCollapsedBatch = batchKey;
+          onRequestRender();
+        }, 230);
+        return;
+      }
+      state.manuallyExpandedBatches[batchKey] = false;
+      state.justCollapsedBatch = batchKey;
+      onRequestRender();
+    } else {
+      state.manuallyExpandedBatches[batchKey] = true;
+      state.justExpandedBatch = batchKey;
+      onRequestRender();
+    }
+  });
+}
+
 function createSkillHexButton(skill, progressMap, activeProofs, isReadOnly, onOpenSkill) {
   const achieved = isSkillAchieved(progressMap, skill.id);
   const pending = isSkillPending(progressMap, skill.id);
@@ -63,6 +98,7 @@ function createSkillHexButton(skill, progressMap, activeProofs, isReadOnly, onOp
       <div class="hex-text">${esc(skill.shortDesc)}</div>
       <div class="hex-level">${skill.level}</div>
     </div>
+    ${achieved ? `<span class="hex-achieved-check" aria-hidden="true">✓</span>` : ''}
     ${!skill.isOfficial ? `<span class="hex-custom-star" title="${esc(t('custom_badge'))}">★</span>` : ''}
     ${hasPhoto ? `<span class="hex-mini-badge" aria-hidden="true">📷</span>` : ''}
   `;
@@ -159,6 +195,7 @@ export async function renderHexViewIntoContainer(
 
   const gridWrap = document.createElement('div');
   gridWrap.className = 'hex-grid-wrapper';
+  const currentCollapsedKeys = new Set();
 
   orderedDomains.forEach((domainName) => {
     const domainSkills = skillsList.filter((s) => (DOMAIN_MAP[s.cat] || '💻 Software') === domainName);
@@ -243,13 +280,17 @@ export async function renderHexViewIntoContainer(
         const batchKey = `hex_${catName}_lvl_${lvlObj.level}`;
 
         if (lvlObj.isThresholdMet && lvlObj.achievedSkills.length > 0) {
+          currentCollapsedKeys.add(batchKey);
           const isExpanded = !!state.manuallyExpandedBatches[batchKey];
           const groupLabel = `${t('level')} ${lvlObj.level}`;
           const countLabel = `${lvlObj.achievedSkills.length}/${lvlObj.skills.length}`;
+          const isAutoCollapsed = !isReadOnly && state.knownCollapsedBatchesReady && !state.knownCollapsedBatches.has(batchKey) && !isExpanded;
+          const isJustCollapsed = state.justCollapsedBatch === batchKey;
 
           const collapsedBtn = document.createElement('button');
           collapsedBtn.type = 'button';
-          collapsedBtn.className = `hex-container subcat-hex stacked-hex completed ${lvlObj.isAllAchieved ? 'all-done' : 'partial-done'}`;
+          collapsedBtn.className = `hex-container subcat-hex stacked-hex completed ${lvlObj.isAllAchieved ? 'all-done' : 'partial-done'}${isJustCollapsed ? ' hex-stacked-pop' : ''}${isAutoCollapsed ? ' hex-stacked-auto-collapse' : ''}`;
+          collapsedBtn.dataset.batchKey = batchKey;
           collapsedBtn.setAttribute('aria-expanded', String(isExpanded));
           collapsedBtn.setAttribute(
             'aria-label',
@@ -267,15 +308,17 @@ export async function renderHexViewIntoContainer(
               <div class="subcat-fold-label">${esc(getFoldText(isExpanded))}</div>
             </div>
           `;
-          collapsedBtn.addEventListener('click', () => {
-            state.manuallyExpandedBatches[batchKey] = !isExpanded;
-            onRequestRender();
-          });
+          attachBatchToggleHandler(collapsedBtn, col, batchKey, isExpanded, onRequestRender);
           col.appendChild(collapsedBtn);
 
           if (isExpanded) {
-            lvlObj.achievedSkills.forEach((s) => {
-              col.appendChild(createSkillHexButton(s, progressMap, activeProofs, isReadOnly, onOpenSkill));
+            const isJustExpanded = state.justExpandedBatch === batchKey;
+            lvlObj.achievedSkills.forEach((s, idx) => {
+              const memberBtn = createSkillHexButton(s, progressMap, activeProofs, isReadOnly, onOpenSkill);
+              memberBtn.dataset.batchMember = batchKey;
+              memberBtn.style.setProperty('--stagger-idx', String(idx));
+              if (isJustExpanded) memberBtn.classList.add('hex-tier-expanding');
+              col.appendChild(memberBtn);
             });
           }
 
@@ -297,6 +340,13 @@ export async function renderHexViewIntoContainer(
   });
 
   container.appendChild(gridWrap);
+
+  if (!isReadOnly) {
+    state.knownCollapsedBatches = currentCollapsedKeys;
+    state.knownCollapsedBatchesReady = true;
+  }
+  state.justExpandedBatch = null;
+  state.justCollapsedBatch = null;
 }
 
 function createClassSkillHexButton(skill, stat, totalStudents, onSelectSkill) {
@@ -411,10 +461,12 @@ export function renderClassHexViewIntoContainer(
 
         if (levelAllStudentsDone) {
           const isExpanded = !!state.manuallyExpandedBatches[batchKey];
+          const isJustCollapsed = state.justCollapsedBatch === batchKey;
 
           const collapsedBtn = document.createElement('button');
           collapsedBtn.type = 'button';
-          collapsedBtn.className = 'hex-container subcat-hex stacked-hex completed all-done';
+          collapsedBtn.className = `hex-container subcat-hex stacked-hex completed all-done${isJustCollapsed ? ' hex-stacked-pop' : ''}`;
+          collapsedBtn.dataset.batchKey = batchKey;
           collapsedBtn.setAttribute('aria-expanded', String(isExpanded));
           collapsedBtn.innerHTML = `
             ${STACKED_HEX_SVG}
@@ -423,15 +475,17 @@ export function renderClassHexViewIntoContainer(
               <div class="subcat-fold-label">${esc(getFoldText(isExpanded))}</div>
             </div>
           `;
-          collapsedBtn.addEventListener('click', () => {
-            state.manuallyExpandedBatches[batchKey] = !isExpanded;
-            onRequestRender();
-          });
+          attachBatchToggleHandler(collapsedBtn, col, batchKey, isExpanded, onRequestRender);
           col.appendChild(collapsedBtn);
 
           if (isExpanded) {
-            lvlSkills.forEach((s) => {
-              col.appendChild(createClassSkillHexButton(s, classStats.bySkill[s.id], totalStudents, onSelectSkill));
+            const isJustExpanded = state.justExpandedBatch === batchKey;
+            lvlSkills.forEach((s, idx) => {
+              const memberBtn = createClassSkillHexButton(s, classStats.bySkill[s.id], totalStudents, onSelectSkill);
+              memberBtn.dataset.batchMember = batchKey;
+              memberBtn.style.setProperty('--stagger-idx', String(idx));
+              if (isJustExpanded) memberBtn.classList.add('hex-tier-expanding');
+              col.appendChild(memberBtn);
             });
           }
         } else {
@@ -449,4 +503,6 @@ export function renderClassHexViewIntoContainer(
   });
 
   container.appendChild(gridWrap);
+  state.justExpandedBatch = null;
+  state.justCollapsedBatch = null;
 }

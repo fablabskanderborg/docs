@@ -40,6 +40,10 @@ export const state = {
   expandedDomains: new Set(),
   expandedCategories: new Set(),
   manuallyExpandedBatches: {},
+  justExpandedBatch: null,
+  justCollapsedBatch: null,
+  knownCollapsedBatches: new Set(),
+  knownCollapsedBatchesReady: false,
 
   studentViewExpandedDomains: new Set(),
   studentViewExpandedCategories: new Set(),
