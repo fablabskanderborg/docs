@@ -60,6 +60,15 @@ import {
 } from './ui/adminView.js';
 
 let tutStep = 0;
+let isPasswordRecoveryFlow =
+  window.location.hash.includes('type=recovery') ||
+  new URLSearchParams(window.location.search).get('type') === 'recovery';
+
+function closeResetPasswordModal() {
+  isPasswordRecoveryFlow = false;
+  const el = document.getElementById('resetPasswordModal');
+  if (el) el.style.display = 'none';
+}
 
 function safeParseJson(key, fallback) {
   try {
@@ -375,8 +384,14 @@ async function hydrateLoggedInUser(user) {
 
   updateRoleButtons();
   updateViewFilterOptions();
-  if (classes.length === 0 && !localStorage.getItem('ms_hide_join_prompt')) {
-    setTimeout(() => { document.getElementById('joinPromptModal').style.display = 'flex'; }, 700);
+  if (classes.length === 0 && !localStorage.getItem('ms_hide_join_prompt') && !isPasswordRecoveryFlow) {
+    setTimeout(() => {
+      const resetModal = document.getElementById('resetPasswordModal');
+      const resetOpen = resetModal && resetModal.style.display === 'flex';
+      if (!isPasswordRecoveryFlow && !resetOpen) {
+        document.getElementById('joinPromptModal').style.display = 'flex';
+      }
+    }, 700);
   }
 }
 
@@ -695,9 +710,7 @@ function wireEvents() {
     }
   });
 
-  document.getElementById('btnCancelResetPwd')?.addEventListener('click', () => {
-    document.getElementById('resetPasswordModal').style.display = 'none';
-  });
+  document.getElementById('btnCancelResetPwd')?.addEventListener('click', closeResetPasswordModal);
 
   document.getElementById('resetPasswordForm')?.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -706,7 +719,7 @@ function wireEvents() {
     try {
       await updateUserPassword(pwd);
       document.getElementById('newPasswordInput').value = '';
-      document.getElementById('resetPasswordModal').style.display = 'none';
+      closeResetPasswordModal();
       alert(t('alert_pwd_updated'));
     } catch (err) {
       alert(`${t('err_update_pwd')} ${err.message}`);
@@ -740,7 +753,7 @@ function wireEvents() {
     ['settingsModal', () => { document.getElementById('settingsModal').style.display = 'none'; }],
     ['teamModal', () => { document.getElementById('teamModal').style.display = 'none'; }],
     ['authModal', () => { document.getElementById('authModal').style.display = 'none'; }],
-    ['resetPasswordModal', () => { document.getElementById('resetPasswordModal').style.display = 'none'; }],
+    ['resetPasswordModal', closeResetPasswordModal],
     ['joinPromptModal', () => { document.getElementById('joinPromptModal').style.display = 'none'; }],
     ['bonusHistoryModal', () => { document.getElementById('bonusHistoryModal').style.display = 'none'; }],
     ['branchInfoModal', () => { document.getElementById('branchInfoModal').style.display = 'none'; }],
@@ -770,7 +783,8 @@ function wireEvents() {
     if (document.getElementById('customSkillModal').style.display === 'flex') return closeCustomSkillModal();
     if (document.getElementById('visualEditorModal').style.display === 'flex') return attemptCloseVisualEditor();
     if (document.getElementById('adminModal').style.display === 'flex') return closeAdminModal();
-    ['settingsModal', 'teamModal', 'authModal', 'resetPasswordModal', 'joinPromptModal', 'bonusHistoryModal', 'branchInfoModal', 'titleSplash'].forEach((id) => {
+    closeResetPasswordModal();
+    ['settingsModal', 'teamModal', 'authModal', 'joinPromptModal', 'bonusHistoryModal', 'branchInfoModal', 'titleSplash'].forEach((id) => {
       const el = document.getElementById(id);
       if (el) el.style.display = 'none';
     });
@@ -805,14 +819,21 @@ window.addEventListener('DOMContentLoaded', async () => {
   if (supabaseClient) {
     supabaseClient.auth.onAuthStateChange((event) => {
       if (event === 'PASSWORD_RECOVERY') {
+        isPasswordRecoveryFlow = true;
+        const joinEl = document.getElementById('joinPromptModal');
+        if (joinEl) joinEl.style.display = 'none';
         document.getElementById('resetPasswordModal').style.display = 'flex';
       }
     });
   }
   await initData();
 
-  if (!localStorage.getItem('ms_hasSeenTutorial')) {
-    setTimeout(startTutorial, 500);
+  if (!localStorage.getItem('ms_hasSeenTutorial') && !isPasswordRecoveryFlow) {
+    setTimeout(() => {
+      const resetModal = document.getElementById('resetPasswordModal');
+      const resetOpen = resetModal && resetModal.style.display === 'flex';
+      if (!isPasswordRecoveryFlow && !resetOpen) startTutorial();
+    }, 500);
   }
 });
 
