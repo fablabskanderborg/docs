@@ -1370,3 +1370,50 @@ label input[type="file"].sr-only,
     padding: 12px;
   }
 }
+
+
+/* A / B / C Rang-badges til maskiner & software */
+.machine-rank-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 900;
+  line-height: 1;
+  background: var(--accent-primary);
+  color: var(--accent-contrast-text);
+  flex-shrink: 0;
+}
+.machine-rank-pill.rank-a {
+  background: var(--active-achieved);
+  color: var(--achieved-contrast-text);
+}
+.machine-rank-pill.rank-b {
+  background: var(--in-progress-color);
+  color: var(--in-progress-contrast-text);
+}
+.machine-rank-pill.rank-c {
+  background: var(--pending-btn-bg);
+  color: #ffffff;
+}
+.machine-rank-pill.rank-d,
+.machine-rank-pill.rank-e {
+  background: var(--card-bg);
+  color: var(--text-main);
+  border: 1.5px solid var(--inactive-border);
+}
+
+.machine-role-badge.tertiary {
+  background: var(--pending-fill);
+  color: var(--pending-color);
+  border: 1px solid var(--pending-color);
+}
+.machine-role-badge.unlocked {
+  background: var(--achieved-fill);
+  color: var(--active-achieved);
+  border: 1px solid var(--active-achieved);
+}

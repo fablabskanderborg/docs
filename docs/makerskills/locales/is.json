@@ -559,7 +559,7 @@
   "ve_guide_empty": "Engar leiðbeiningar ennþá. Smelltu á \"➕ Bæta við leiðbeiningu\".",
   "ve_guide_uploading": "Hleð upp skrá...",
   "admin_loc_machines_heading": "⚙️ Vélar í þessari grein (Aðalvél & Aukavél)",
-  "admin_loc_machines_desc": "Veldu hvaða vélar verkstæðið hefur í þessari grein. Aðalvél er strax aðgengileg; áskoranir aukavéla opnast þegar aðalvél nær völdu þrepi.",
+  "admin_loc_machines_desc": "Veldu vélar/hugbúnað fyrir þessa grein og flokkaðu (A = Aðal, B = Auka, C = Þriðja o.s.frv.). Allar A-einingar eru opnar frá upphafi; B/C opnast eftir valið A-þrep.",
   "admin_btn_new_machine": "➕ Skrá vél í vélaskrá",
   "admin_btn_add_loc_machine": "➕ Bæta við grein",
   "admin_select_machine_opt": "— Veldu vél úr skrá —",
@@ -586,5 +586,13 @@
   "branch_secondary_unlocked": "Aukavél (opin ✓)",
   "aria_location_select": "Veldu staðsetningu verkstæðis",
   "loc_auto_option": "📍 Staðsetning: Sjálfvirkt",
-  "skill_machine_badge": "⚙️ {name}"
+  "skill_machine_badge": "⚙️ {name}",
+  "rank_role_A": "Aðal",
+  "rank_role_B": "Auka",
+  "rank_role_C": "Þriðja",
+  "rank_role_other": "Stig {rank}",
+  "admin_lbl_rank": "Flokkur:",
+  "branch_rank_unlocked": "({rank}) {role} (opið ✓)",
+  "branch_rank_locked": "({rank}) {role} (opnast eftir A-þrep {lvl})",
+  "branch_rank_primary": "⭐ ({rank}) {role}"
 }

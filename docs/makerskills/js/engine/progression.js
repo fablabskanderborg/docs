@@ -64,8 +64,14 @@ export function getActiveLocation(overrideLocationId = null) {
   return state.locations.length === 1 ? state.locations[0] : null;
 }
 
+function rankSortWeight(rankLabel, isPrimary) {
+  const r = String(rankLabel || (isPrimary ? 'A' : 'B')).trim().toUpperCase();
+  if (r.length === 1 && r >= 'A' && r <= 'Z') return r.charCodeAt(0) - 65;
+  return isPrimary ? 0 : 99;
+}
+
 export function getLocationBranchMachines(location, catName, branchId = null) {
-  if (!location) return { primary: null, secondaries: [], all: [] };
+  if (!location) return { primaries: [], primary: null, secondaries: [], all: [] };
   const canonical = getCanonicalCategory(catName);
   const rawList =
     (branchId && location.branchMachinesById?.[branchId]) ||
@@ -75,34 +81,66 @@ export function getLocationBranchMachines(location, catName, branchId = null) {
     [];
 
   if (!rawList || rawList.length === 0) {
-    return { primary: null, secondaries: [], all: [] };
+    return { primaries: [], primary: null, secondaries: [], all: [] };
   }
 
   const enriched = rawList
-    .map((entry) => ({
-      ...entry,
-      machine: getMachineById(entry.machineId)
-    }))
-    .filter((entry) => entry.machine);
+    .map((entry) => {
+      const rankLabel = String(entry.rankLabel || (entry.isPrimary ? 'A' : 'B')).trim().toUpperCase() || 'A';
+      const isPrimary = !!entry.isPrimary || rankLabel === 'A';
+      const parsedUnlock = parseInt(entry.unlockAfterPrimaryLevel, 10);
+      const unlockAfterPrimaryLevel = isPrimary
+        ? 0
+        : (Number.isFinite(parsedUnlock) ? Math.max(0, parsedUnlock) : 1);
+      return {
+        ...entry,
+        rankLabel,
+        isPrimary,
+        unlockAfterPrimaryLevel,
+        machine: getMachineById(entry.machineId)
+      };
+    })
+    .filter((entry) => entry.machine)
+    .sort((a, b) => {
+      const rw = rankSortWeight(a.rankLabel, a.isPrimary) - rankSortWeight(b.rankLabel, b.isPrimary);
+      if (rw !== 0) return rw;
+      const sw = (a.sortOrder ?? 100) - (b.sortOrder ?? 100);
+      if (sw !== 0) return sw;
+      return (a.machine.name || '').localeCompare(b.machine.name || '');
+    });
 
   if (enriched.length === 0) {
-    return { primary: null, secondaries: [], all: [] };
+    return { primaries: [], primary: null, secondaries: [], all: [] };
   }
 
-  const primary = enriched.find((e) => e.isPrimary) || enriched[0];
-  const secondaries = enriched.filter((e) => e.machineId !== primary.machineId);
-  return { primary, secondaries, all: [primary, ...secondaries] };
+  let primaries = enriched.filter((e) => e.isPrimary || e.rankLabel === 'A');
+  if (primaries.length === 0) primaries = [enriched[0]];
+  const primaryIdSet = new Set(primaries.map((e) => e.machineId));
+  const secondaries = enriched.filter((e) => !primaryIdSet.has(e.machineId));
+  return {
+    primaries,
+    primary: primaries[0],
+    secondaries,
+    all: [...primaries, ...secondaries]
+  };
 }
 
-// Beregn højeste gennemførte trin på den primære maskine (generelle + primær-maskine udfordringer)
+export function getMachineRankInBranch(location, catName, branchId, machineId) {
+  if (!location || !machineId) return null;
+  const { all } = getLocationBranchMachines(location, catName, branchId);
+  const found = all.find((e) => e.machineId === machineId);
+  return found ? found.rankLabel : null;
+}
+
+// Beregn højeste gennemførte trin på rang A (generelle + alle rang A-enheders udfordringer)
 export function getCompletedPrimaryLevel(catName, catSkills, progressMap, location = null) {
   const loc = location ?? getActiveLocation();
   const branchId = catSkills[0]?.branchId || null;
-  const { primary } = getLocationBranchMachines(loc, catName, branchId);
-  const primaryId = primary?.machineId || null;
+  const { primaries } = getLocationBranchMachines(loc, catName, branchId);
+  const primaryIds = new Set(primaries.map((p) => p.machineId));
 
   const primaryScoped = catSkills.filter(
-    (s) => s.isOfficial && (!s.machineId || (primaryId && s.machineId === primaryId))
+    (s) => s.isOfficial && (!s.machineId || primaryIds.has(s.machineId))
   );
   if (primaryScoped.length === 0) return 0;
 
@@ -139,25 +177,28 @@ export function getCompletedPrimaryLevel(catName, catSkills, progressMap, locati
 export function getUnlockedMachineIdsForBranch(catName, catSkills, progressMap, location = null) {
   const loc = location ?? getActiveLocation();
   const branchId = catSkills[0]?.branchId || null;
-  const { primary, secondaries, all } = getLocationBranchMachines(loc, catName, branchId);
+  const { primaries, secondaries, all } = getLocationBranchMachines(loc, catName, branchId);
 
   if (all.length === 0) {
-    return { configured: false, primaryId: null, unlockedIds: new Set(), completedPrimaryLevel: 0 };
+    return { configured: false, primaryId: null, primaryIds: new Set(), unlockedIds: new Set(), completedPrimaryLevel: 0 };
   }
 
   const completedPrimaryLevel = getCompletedPrimaryLevel(catName, catSkills, progressMap, loc);
-  const unlockedIds = new Set([primary.machineId]);
+  const primaryIds = new Set(primaries.map((p) => p.machineId));
+  const unlockedIds = new Set(primaryIds);
 
   secondaries.forEach((sec) => {
-    const reqLvl = parseInt(sec.unlockAfterPrimaryLevel, 10) || 1;
-    if (completedPrimaryLevel >= reqLvl) {
+    const parsedLvl = parseInt(sec.unlockAfterPrimaryLevel, 10);
+    const reqLvl = Number.isFinite(parsedLvl) ? Math.max(0, parsedLvl) : 1;
+    if (reqLvl === 0 || completedPrimaryLevel >= reqLvl) {
       unlockedIds.add(sec.machineId);
     }
   });
 
   return {
     configured: true,
-    primaryId: primary.machineId,
+    primaryId: primaries[0]?.machineId || null,
+    primaryIds,
     unlockedIds,
     completedPrimaryLevel
   };
@@ -276,11 +317,15 @@ export function getVisibleGuidesForSkill(skill, progressMap = state.userProgress
     return branchInfo.unlockedIds.has(g.machineId);
   });
 
-  // Sortér så primær/specifik maskines vejledninger vises øverst, ellers sortOrder
+  const branchMachines = getLocationBranchMachines(loc, skill.cat, skill.branchId || null);
+  const rankOrderMap = new Map();
+  branchMachines.all.forEach((e, idx) => rankOrderMap.set(e.machineId, idx));
+
+  // Sortér så rang A-vejledninger vises først, derefter B, C og til sidst generelle
   return filtered.sort((a, b) => {
-    const aSpec = a.machineId ? 0 : 1;
-    const bSpec = b.machineId ? 0 : 1;
-    if (aSpec !== bSpec) return aSpec - bSpec;
+    const aRank = a.machineId ? (rankOrderMap.has(a.machineId) ? rankOrderMap.get(a.machineId) : 50) : 100;
+    const bRank = b.machineId ? (rankOrderMap.has(b.machineId) ? rankOrderMap.get(b.machineId) : 50) : 100;
+    if (aRank !== bRank) return aRank - bRank;
     return (a.sortOrder ?? 100) - (b.sortOrder ?? 100);
   });
 }

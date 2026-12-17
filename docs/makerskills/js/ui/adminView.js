@@ -2205,25 +2205,75 @@ function renderLocationBranchMachinesUI() {
     return;
   }
 
+  const rankChoices = [
+    ['A', `A – ${t('rank_role_A')}`],
+    ['B', `B – ${t('rank_role_B')}`],
+    ['C', `C – ${t('rank_role_C')}`],
+    ['D', tf('rank_role_other', { rank: 'D' })],
+    ['E', tf('rank_role_other', { rank: 'E' })]
+  ];
+  const getRankRoleName = (rk) => {
+    if (rk === 'A') return t('rank_role_A');
+    if (rk === 'B') return t('rank_role_B');
+    if (rk === 'C') return t('rank_role_C');
+    return tf('rank_role_other', { rank: rk });
+  };
+
   listEl.innerHTML = '';
   all.forEach((entry) => {
     const m = entry.machine;
+    const rk = entry.rankLabel || (entry.isPrimary ? 'A' : 'B');
+    const isPrim = rk === 'A' || entry.isPrimary;
     const row = document.createElement('div');
     row.className = 'student-row';
     row.style.marginBottom = '6px';
 
     const left = document.createElement('div');
+    left.style.cssText = 'display:flex; align-items:center; gap:6px; flex-wrap:wrap;';
     left.innerHTML = `
+      <span class="machine-rank-pill rank-${esc(rk.toLowerCase())}">${esc(rk)}</span>
       <strong>⚙️ ${esc(m.name)}</strong>
-      <span class="machine-role-badge ${entry.isPrimary ? 'primary' : 'secondary'}">
-        ${esc(entry.isPrimary ? t('admin_machine_primary_badge') : t('admin_machine_secondary_badge'))}
+      <span class="machine-role-badge ${isPrim ? 'primary' : (rk === 'C' ? 'tertiary' : 'secondary')}">
+        ${esc(isPrim ? `⭐ (${rk}) ${getRankRoleName(rk)}` : `(${rk}) ${getRankRoleName(rk)}`)}
       </span>
     `;
 
     const right = document.createElement('div');
     right.style.cssText = 'display:flex; align-items:center; gap:6px; flex-wrap:wrap;';
 
-    if (!entry.isPrimary) {
+    const rankLbl = document.createElement('label');
+    rankLbl.style.cssText = 'display:inline-flex; align-items:center; gap:4px; font-size:0.76rem; color:var(--text-muted);';
+    rankLbl.innerHTML = `<span>${esc(t('admin_lbl_rank'))}</span>`;
+    const rankSel = document.createElement('select');
+    rankSel.style.cssText = 'width:auto; min-height:32px; padding:3px 7px; font-size:0.78rem;';
+    rankSel.innerHTML = rankChoices
+      .map(([val, lblText]) => `<option value="${val}" ${rk === val ? 'selected' : ''}>${esc(lblText)}</option>`)
+      .join('');
+    rankSel.addEventListener('change', async () => {
+      const nextRank = rankSel.value;
+      const nextIsPrimary = nextRank === 'A';
+      const nextUnlock = nextIsPrimary ? 0 : (entry.unlockAfterPrimaryLevel > 0 ? entry.unlockAfterPrimaryLevel : 2);
+      try {
+        await saveLocationBranchMachine({
+          locationId: loc.id,
+          branchId,
+          category: cat,
+          machineId: entry.machineId,
+          rankLabel: nextRank,
+          isPrimary: nextIsPrimary,
+          unlockAfterPrimaryLevel: nextUnlock
+        });
+        state.locations = await fetchLocations();
+        renderLocationBranchMachinesUI();
+        cbs.onAppChanged();
+      } catch (err) {
+        alert(`${t('err_prefix')} ${err.message}`);
+      }
+    });
+    rankLbl.appendChild(rankSel);
+    right.appendChild(rankLbl);
+
+    if (!isPrim) {
       const lbl = document.createElement('label');
       lbl.style.cssText = 'display:inline-flex; align-items:center; gap:4px; font-size:0.76rem; color:var(--text-muted);';
       lbl.innerHTML = `<span>${esc(t('admin_lbl_unlock_level'))}</span>`;
@@ -2231,17 +2281,20 @@ function renderLocationBranchMachinesUI() {
       lvlIn.type = 'number';
       lvlIn.min = '0';
       lvlIn.max = '20';
-      lvlIn.value = String(entry.unlockAfterPrimaryLevel ?? 1);
+      lvlIn.value = String(entry.unlockAfterPrimaryLevel ?? 2);
       lvlIn.style.cssText = 'width:58px; padding:4px 6px; font-size:0.8rem; text-align:center;';
       lvlIn.addEventListener('change', async () => {
+        const parsed = parseInt(lvlIn.value, 10);
+        const safeLvl = Number.isFinite(parsed) ? Math.max(0, parsed) : 0;
         try {
           await saveLocationBranchMachine({
             locationId: loc.id,
             branchId,
             category: cat,
             machineId: entry.machineId,
+            rankLabel: rk,
             isPrimary: false,
-            unlockAfterPrimaryLevel: parseInt(lvlIn.value, 10) || 1
+            unlockAfterPrimaryLevel: safeLvl
           });
           state.locations = await fetchLocations();
           renderLocationBranchMachinesUI();
@@ -2252,29 +2305,6 @@ function renderLocationBranchMachinesUI() {
       });
       lbl.appendChild(lvlIn);
       right.appendChild(lbl);
-
-      const primBtn = document.createElement('button');
-      primBtn.type = 'button';
-      primBtn.className = 'btn btn-sm btn-secondary';
-      primBtn.textContent = t('admin_btn_make_primary');
-      primBtn.addEventListener('click', async () => {
-        try {
-          await saveLocationBranchMachine({
-            locationId: loc.id,
-            branchId,
-            category: cat,
-            machineId: entry.machineId,
-            isPrimary: true,
-            unlockAfterPrimaryLevel: 0
-          });
-          state.locations = await fetchLocations();
-          renderLocationBranchMachinesUI();
-          cbs.onAppChanged();
-        } catch (err) {
-          alert(`${t('err_prefix')} ${err.message}`);
-        }
-      });
-      right.appendChild(primBtn);
     }
 
     const delBtn = document.createElement('button');
@@ -2336,7 +2366,10 @@ async function handleAddLocationBranchMachine() {
 
   const loc = state.locations.find((l) => l.id === locId);
   const existing = getLocationBranchMachines(loc, cat, branchId).all;
-  const isFirst = existing.length === 0;
+  const usedRanks = new Set(existing.map((e) => e.rankLabel));
+  const rankPool = ['A', 'B', 'C', 'D', 'E'];
+  const nextRank = rankPool.find((r) => !usedRanks.has(r)) || 'B';
+  const isFirst = nextRank === 'A';
 
   try {
     await saveLocationBranchMachine({
@@ -2344,6 +2377,7 @@ async function handleAddLocationBranchMachine() {
       branchId,
       category: cat,
       machineId,
+      rankLabel: nextRank,
       isPrimary: isFirst,
       unlockAfterPrimaryLevel: isFirst ? 0 : 2
     });

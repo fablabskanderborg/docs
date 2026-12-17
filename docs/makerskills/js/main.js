@@ -1087,20 +1087,34 @@ function openBranchInfoModal(catName, branchId = null) {
   let html = '';
 
   if (branchMachines.all.length > 0) {
+    const getRankRoleName = (rk) => {
+      if (rk === 'A') return t('rank_role_A');
+      if (rk === 'B') return t('rank_role_B');
+      if (rk === 'C') return t('rank_role_C');
+      return tf('rank_role_other', { rank: rk });
+    };
     html += `<div style="display:flex; flex-direction:column; gap:8px; margin:8px 0 12px 0;">`;
     branchMachines.all.forEach((entry) => {
       const m = entry.machine;
+      const rk = entry.rankLabel || (entry.isPrimary ? 'A' : 'B');
+      const roleName = getRankRoleName(rk);
       const isUnlocked = entry.isPrimary || unlockInfo.unlockedIds.has(entry.machineId);
       const roleText = entry.isPrimary
-        ? t('branch_primary_machine')
+        ? tf('branch_rank_primary', { rank: rk, role: roleName })
         : (isUnlocked
-            ? t('branch_secondary_unlocked')
-            : tf('branch_secondary_machine', { lvl: entry.unlockAfterPrimaryLevel }));
+            ? tf('branch_rank_unlocked', { rank: rk, role: roleName })
+            : tf('branch_rank_locked', { rank: rk, role: roleName, lvl: entry.unlockAfterPrimaryLevel }));
+      const badgeCls = entry.isPrimary
+        ? 'primary'
+        : (isUnlocked ? 'unlocked' : (rk === 'C' ? 'tertiary' : 'secondary'));
       html += `
         <div style="background:var(--inner-bg); border:1.5px solid ${entry.isPrimary ? 'var(--accent-primary)' : 'var(--inactive-border)'}; border-radius:8px; padding:10px 12px;">
           <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
-            <strong style="color:var(--text-main);">⚙️ ${esc(m.name)}</strong>
-            <span class="machine-role-badge ${entry.isPrimary ? 'primary' : 'secondary'}">${esc(roleText)}</span>
+            <strong style="color:var(--text-main); display:inline-flex; align-items:center; gap:6px;">
+              <span class="machine-rank-pill rank-${esc(rk.toLowerCase())}">${esc(rk)}</span>
+              <span>⚙️ ${esc(m.name)}</span>
+            </strong>
+            <span class="machine-role-badge ${badgeCls}">${esc(roleText)}</span>
           </div>
           ${m.imageUrl && /^https?:\/\//i.test(m.imageUrl) ? `<img src="${esc(m.imageUrl)}" alt="${esc(m.name)}" class="branch-info-hero" style="max-height:160px;">` : ''}
           ${m.description ? `<p style="font-size:0.84rem; color:var(--text-muted); margin:6px 0 0 0;">${esc(m.description)}</p>` : ''}

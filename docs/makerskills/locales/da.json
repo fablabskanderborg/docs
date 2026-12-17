@@ -559,7 +559,7 @@
   "ve_guide_empty": "Ingen vejledninger tilføjet endnu. Klik \"➕ Tilføj vejledning\".",
   "ve_guide_uploading": "Uploader fil...",
   "admin_loc_machines_heading": "⚙️ Maskiner i denne gren (Primær & Sekundær)",
-  "admin_loc_machines_desc": "Vælg hvilke maskiner værkstedet har i denne gren. Primær maskine vises med det samme; sekundære maskiners særlige udfordringer vises først, når primær maskine er fuldført på valgt trin.",
+  "admin_loc_machines_desc": "Vælg hvilke maskiner/programmer værkstedet har i denne gren og tildel rang (A = Primær, B = Sekundær, C = Tertiær osv.). Alle rang A-enheder er åbne fra start; rang B/C låses op efter det valgte trin på A.",
   "admin_btn_new_machine": "➕ Opret maskine i katalog",
   "admin_btn_add_loc_machine": "➕ Tilføj til gren",
   "admin_select_machine_opt": "— Vælg maskine fra katalog —",
@@ -586,5 +586,13 @@
   "branch_secondary_unlocked": "Sekundær maskine (låst op ✓)",
   "aria_location_select": "Vælg værkstedslokation",
   "loc_auto_option": "📍 Lokation: Automatisk",
-  "skill_machine_badge": "⚙️ {name}"
+  "skill_machine_badge": "⚙️ {name}",
+  "rank_role_A": "Primær",
+  "rank_role_B": "Sekundær",
+  "rank_role_C": "Tertiær",
+  "rank_role_other": "Rang {rank}",
+  "admin_lbl_rank": "Rang:",
+  "branch_rank_unlocked": "({rank}) {role} (låst op ✓)",
+  "branch_rank_locked": "({rank}) {role} (låses op efter A-trin {lvl})",
+  "branch_rank_primary": "⭐ ({rank}) {role}"
 }

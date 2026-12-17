@@ -29,6 +29,7 @@ import {
   findNextRelevantSkill,
   getActiveLocation,
   getMachineById,
+  getMachineRankInBranch,
   getUnlockedCategoryTitles,
   getVisibleGuidesForSkill,
   isSkillAchieved,
@@ -69,6 +70,13 @@ let activeGuideViewerState = {
   activeIdx: 0,
   lightBg: true
 };
+
+function formatMachineLabel(machine, skill) {
+  if (!machine) return '';
+  const loc = getActiveLocation();
+  const rank = skill ? getMachineRankInBranch(loc, skill.cat, skill.branchId || null, machine.id) : null;
+  return rank ? `(${rank}) ${machine.name}` : machine.name;
+}
 
 function getGuideTypeLabel(type) {
   const map = {
@@ -347,7 +355,7 @@ function renderGuideViewerNav() {
     btn.innerHTML = `
       <span>${esc(getGuideTypeLabel(g.guideType))}</span>
       <strong>${esc(g.title || `${t('tab_guide')} ${idx + 1}`)}</strong>
-      ${machine ? `<span class="guide-mini-tag">⚙️ ${esc(machine.name)}</span>` : ''}
+      ${machine ? `<span class="guide-mini-tag">⚙️ ${esc(formatMachineLabel(machine, activeGuideViewerState.skill))}</span>` : ''}
       ${usage ? `<span class="guide-used-dot" title="${esc(t('guide_used_badge'))}">✓</span>` : ''}
     `;
     btn.addEventListener('click', () => selectGuideInViewer(idx));
@@ -371,7 +379,7 @@ function renderGuideViewerActiveItem() {
   if (metaBadges) {
     metaBadges.innerHTML = `
       <span class="guide-meta-pill">${esc(getGuideTypeLabel(g.guideType))}</span>
-      ${machine ? `<span class="guide-meta-pill machine">${esc(tf('guide_machine_badge', { name: machine.name }))}</span>` : `<span class="guide-meta-pill">${esc(t('guide_all_machines'))}</span>`}
+      ${machine ? `<span class="guide-meta-pill machine">${esc(tf('guide_machine_badge', { name: formatMachineLabel(machine, skill) }))}</span>` : `<span class="guide-meta-pill">${esc(t('guide_all_machines'))}</span>`}
       ${usage ? `<span class="guide-meta-pill used">${esc(t('guide_viewer_logged'))} (${usage.viewCount}×)</span>` : ''}
     `;
   }
@@ -453,7 +461,7 @@ export async function openSkillEnlargedModal(
 
   document.getElementById('enlargedTitle').textContent = skill.shortDesc;
   const fbBadge = skill.isFallbackLang ? ` • 🌐 ${tf('fallback_lang_badge', { lang: getLanguageMeta(skill.sourceLang).name })}` : '';
-  const machBadge = skillMachine ? ` • ⚙️ ${skillMachine.name}` : '';
+  const machBadge = skillMachine ? ` • ⚙️ ${formatMachineLabel(skillMachine, skill)}` : '';
   document.getElementById('enlargedMeta').textContent =
     `${skill.cat} • ${t('level')} ${skill.level} • ${skill.points ?? DEFAULT_POINTS} pt${machBadge}${!skill.isOfficial ? ` • ★ ${t('custom_badge')}` : ''}${fbBadge}`;
   document.getElementById('enlargedIcon').setAttribute('data-lucide', skill.svg || 'box');
@@ -643,7 +651,7 @@ async function switchSkillTab(tabName) {
           }
         </div>
         <div class="guide-item-title">${esc(g.title || g.url || t('tab_guide'))}</div>
-        ${machine ? `<div class="guide-item-machine">${esc(tf('guide_machine_badge', { name: machine.name }))}</div>` : ''}
+        ${machine ? `<div class="guide-item-machine">${esc(tf('guide_machine_badge', { name: formatMachineLabel(machine, skill) }))}</div>` : ''}
       `;
       card.addEventListener('click', () => openGuideViewerModal(skill, guides, idx));
       listWrap.appendChild(card);
@@ -783,7 +791,7 @@ function buildFeedbackFormElement(skill, existing, onDone) {
       const isSelected = draft.used_guide_ids.includes(g.id);
       btn.setAttribute('aria-pressed', String(isSelected));
       const m = g.machineId ? getMachineById(g.machineId) : null;
-      const label = `${isSelected ? '✓ ' : ''}${g.title || getGuideTypeLabel(g.guideType)}${m ? ` (${m.name})` : ''}`;
+      const label = `${isSelected ? '✓ ' : ''}${g.title || getGuideTypeLabel(g.guideType)}${m ? ` (${formatMachineLabel(m, skill)})` : ''}`;
       btn.textContent = label;
       btn.addEventListener('click', () => {
         const idx = draft.used_guide_ids.indexOf(g.id);
@@ -791,7 +799,7 @@ function buildFeedbackFormElement(skill, existing, onDone) {
         else draft.used_guide_ids.push(g.id);
         const nowSel = draft.used_guide_ids.includes(g.id);
         btn.setAttribute('aria-pressed', String(nowSel));
-        btn.textContent = `${nowSel ? '✓ ' : ''}${g.title || getGuideTypeLabel(g.guideType)}${m ? ` (${m.name})` : ''}`;
+        btn.textContent = `${nowSel ? '✓ ' : ''}${g.title || getGuideTypeLabel(g.guideType)}${m ? ` (${formatMachineLabel(m, skill)})` : ''}`;
       });
       gRow.appendChild(btn);
     });

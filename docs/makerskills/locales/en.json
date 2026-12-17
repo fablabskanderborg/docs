@@ -559,7 +559,7 @@
   "ve_guide_empty": "No guides added yet. Click \"➕ Add guide\".",
   "ve_guide_uploading": "Uploading file...",
   "admin_loc_machines_heading": "⚙️ Machines in this branch (Primary & Secondary)",
-  "admin_loc_machines_desc": "Select which machines the workshop has for this branch. The primary machine is available immediately; secondary machine challenges appear once the primary machine reaches the chosen level.",
+  "admin_loc_machines_desc": "Select which machines/software the workshop has for this branch and assign a rank (A = Primary, B = Secondary, C = Tertiary, etc.). All Rank A items are open from the start; Rank B/C unlock after the chosen Rank A level.",
   "admin_btn_new_machine": "➕ Create machine in catalog",
   "admin_btn_add_loc_machine": "➕ Add to branch",
   "admin_select_machine_opt": "— Select machine from catalog —",
@@ -586,5 +586,13 @@
   "branch_secondary_unlocked": "Secondary machine (unlocked ✓)",
   "aria_location_select": "Select workshop location",
   "loc_auto_option": "📍 Location: Automatic",
-  "skill_machine_badge": "⚙️ {name}"
+  "skill_machine_badge": "⚙️ {name}",
+  "rank_role_A": "Primary",
+  "rank_role_B": "Secondary",
+  "rank_role_C": "Tertiary",
+  "rank_role_other": "Rank {rank}",
+  "admin_lbl_rank": "Rank:",
+  "branch_rank_unlocked": "({rank}) {role} (unlocked ✓)",
+  "branch_rank_locked": "({rank}) {role} (unlocks after A level {lvl})",
+  "branch_rank_primary": "⭐ ({rank}) {role}"
 }

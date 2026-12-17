@@ -368,39 +368,65 @@ export async function deleteMachine(machineId) {
   if (error) throw error;
 }
 
+function rankToDefaultSortOrder(rankLabel) {
+  const clean = String(rankLabel || 'A').trim().toUpperCase();
+  if (clean.length === 1 && clean >= 'A' && clean <= 'Z') {
+    return (clean.charCodeAt(0) - 64) * 10;
+  }
+  return 100;
+}
+
 export async function saveLocationBranchMachine({
   locationId,
   branchId = null,
   category,
   machineId,
+  rankLabel = null,
   isPrimary = false,
-  unlockAfterPrimaryLevel = 1,
-  sortOrder = 100
+  unlockAfterPrimaryLevel = null,
+  sortOrder = null
 }) {
   const canonicalCat = getCanonicalCategory(category);
-  if (isPrimary) {
-    await supabaseClient
-      .from('location_branch_machines')
-      .update({ is_primary: false, updated_at: new Date().toISOString() })
-      .match({ location_id: locationId, category: canonicalCat });
-  }
+  const cleanRank = String(rankLabel || (isPrimary ? 'A' : 'B')).trim().toUpperCase() || 'A';
+  const effectivePrimary = cleanRank === 'A' || !!isPrimary;
+  const parsedUnlock = parseInt(unlockAfterPrimaryLevel, 10);
+  const effectiveUnlock = effectivePrimary
+    ? 0
+    : (Number.isFinite(parsedUnlock) ? Math.max(0, parsedUnlock) : 2);
+  const parsedSort = parseInt(sortOrder, 10);
+  const effectiveSort = Number.isFinite(parsedSort) ? parsedSort : rankToDefaultSortOrder(cleanRank);
 
   const payload = {
     location_id: locationId,
     branch_id: branchId || null,
     category: canonicalCat,
     machine_id: machineId,
-    is_primary: !!isPrimary,
-    unlock_after_primary_level: Math.max(0, parseInt(unlockAfterPrimaryLevel, 10) || 1),
-    sort_order: parseInt(sortOrder, 10) || 100,
+    rank_label: cleanRank,
+    is_primary: effectivePrimary,
+    unlock_after_primary_level: effectiveUnlock,
+    sort_order: effectiveSort,
     updated_at: new Date().toISOString()
   };
 
-  const { data, error } = await supabaseClient
+  let { data, error } = await supabaseClient
     .from('location_branch_machines')
     .upsert(payload, { onConflict: 'location_id, category, machine_id' })
     .select()
     .single();
+
+  // Fallback hvis rank_label kolonnen ikke er oprettet endnu
+  if (error && /rank_label/i.test(error.message || '')) {
+    const fallbackPayload = { ...payload };
+    delete fallbackPayload.rank_label;
+    const retry = await supabaseClient
+      .from('location_branch_machines')
+      .upsert(fallbackPayload, { onConflict: 'location_id, category, machine_id' })
+      .select()
+      .single();
+    data = retry.data;
+    error = retry.error;
+  }
+
   if (error) throw error;
   return data;
 }
@@ -964,14 +990,22 @@ export async function fetchLocations() {
   const machinesByLocBranch = new Map();
   if (!lbmRes?.error) {
     (lbmRes?.data || []).forEach((row) => {
+      const rawRank = String(row.rank_label || '').trim().toUpperCase();
+      const rankLabel = rawRank || (row.is_primary ? 'A' : 'B');
+      const isPrimary = !!row.is_primary || rankLabel === 'A';
+      const parsedUnlock = parseInt(row.unlock_after_primary_level, 10);
+      const unlockAfterPrimaryLevel = isPrimary
+        ? 0
+        : (Number.isFinite(parsedUnlock) ? Math.max(0, parsedUnlock) : 1);
       const entry = {
         id: row.id,
         locationId: row.location_id,
         branchId: row.branch_id || null,
         category: getCanonicalCategory(row.category),
         machineId: row.machine_id,
-        isPrimary: !!row.is_primary,
-        unlockAfterPrimaryLevel: parseInt(row.unlock_after_primary_level, 10) || 1,
+        rankLabel,
+        isPrimary,
+        unlockAfterPrimaryLevel,
         sortOrder: parseInt(row.sort_order, 10) || 100
       };
       if (!machinesByLocCat.has(row.location_id)) machinesByLocCat.set(row.location_id, {});
