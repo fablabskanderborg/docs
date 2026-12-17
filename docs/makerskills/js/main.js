@@ -64,6 +64,24 @@ let isPasswordRecoveryFlow =
   window.location.hash.includes('type=recovery') ||
   new URLSearchParams(window.location.search).get('type') === 'recovery';
 
+function getInitialDeepLinkParams() {
+  const params = new URLSearchParams(window.location.search);
+  const skillId = (params.get('skill') || params.get('challenge') || '').trim();
+  const langRaw = (params.get('lang') || '').trim();
+  const tabRaw = (params.get('tab') || '').trim().toLowerCase();
+  const workshopId = (params.get('workshop') || '').trim();
+  const validTabs = ['desc', 'guide', 'info', 'proof', 'feedback'];
+  return {
+    skillId,
+    lang: langRaw ? normalizeLang(langRaw) : null,
+    tab: validTabs.includes(tabRaw) ? tabRaw : 'desc',
+    workshopId: workshopId || null
+  };
+}
+
+const initialDeepLink = getInitialDeepLinkParams();
+const hasInitialSkillDeepLink = Boolean(initialDeepLink.skillId);
+
 function closeResetPasswordModal() {
   isPasswordRecoveryFlow = false;
   const el = document.getElementById('resetPasswordModal');
@@ -384,11 +402,18 @@ async function hydrateLoggedInUser(user) {
 
   updateRoleButtons();
   updateViewFilterOptions();
-  if (classes.length === 0 && !localStorage.getItem('ms_hide_join_prompt') && !isPasswordRecoveryFlow) {
+  if (
+    classes.length === 0 &&
+    !localStorage.getItem('ms_hide_join_prompt') &&
+    !isPasswordRecoveryFlow &&
+    !hasInitialSkillDeepLink
+  ) {
     setTimeout(() => {
       const resetModal = document.getElementById('resetPasswordModal');
       const resetOpen = resetModal && resetModal.style.display === 'flex';
-      if (!isPasswordRecoveryFlow && !resetOpen) {
+      const skillModal = document.getElementById('enlargedHexModal');
+      const skillOpen = skillModal && skillModal.style.display === 'flex';
+      if (!isPasswordRecoveryFlow && !resetOpen && !skillOpen) {
         document.getElementById('joinPromptModal').style.display = 'flex';
       }
     }, 700);
@@ -458,6 +483,91 @@ async function initData() {
 
   updateViewFilterOptions();
   await renderApp();
+}
+
+async function openSkillFromDeepLink(deepLink) {
+  if (!deepLink?.skillId || isPasswordRecoveryFlow) return false;
+
+  let needsRender = false;
+
+  if (
+    deepLink.workshopId &&
+    state.workshops.some((w) => w.id === deepLink.workshopId) &&
+    state.activeWorkshopId !== deepLink.workshopId
+  ) {
+    state.activeWorkshopId = deepLink.workshopId;
+    updateWorkshopSelectorOptions();
+    needsRender = true;
+  }
+
+  if (deepLink.lang && state.lang !== deepLink.lang) {
+    await loadTranslations(deepLink.lang);
+    updateViewFilterOptions();
+    needsRender = true;
+  }
+
+  const targetLower = deepLink.skillId.toLowerCase();
+  let foundSkill = resolveWorkshopSkills(state.activeWorkshopId, state.lang, state.userProgress).find(
+    (s) => s.id.toLowerCase() === targetLower
+  );
+
+  if (!foundSkill && state.workshops.length > 0) {
+    const orderedWorkshops = [
+      ...state.workshops.filter((w) => w.is_default || w.id === DEFAULT_WORKSHOP_ID),
+      ...state.workshops.filter((w) => !w.is_default && w.id !== DEFAULT_WORKSHOP_ID)
+    ];
+    for (const ws of orderedWorkshops) {
+      if (ws.id === state.activeWorkshopId) continue;
+      const match = resolveWorkshopSkills(ws.id, state.lang, state.userProgress).find(
+        (s) => s.id.toLowerCase() === targetLower
+      );
+      if (match) {
+        state.activeWorkshopId = ws.id;
+        updateWorkshopSelectorOptions();
+        foundSkill = match;
+        needsRender = true;
+        break;
+      }
+    }
+  }
+
+  if (!foundSkill) {
+    const variants = state.allSkills.filter((s) => s.id.toLowerCase() === targetLower);
+    if (variants.length > 0) {
+      foundSkill =
+        variants.find((v) => normalizeLang(v.lang) === state.lang && v.shortDesc) ||
+        variants.find((v) => normalizeLang(v.lang) === 'en' && v.shortDesc) ||
+        variants.find((v) => normalizeLang(v.lang) === 'da' && v.shortDesc) ||
+        variants[0];
+    }
+  }
+
+  if (!foundSkill) {
+    if (needsRender) await renderApp();
+    return false;
+  }
+
+  const { available } = getFilteredSkills();
+  if (!available.some((s) => s.id.toLowerCase() === targetLower) && state.selectedViewFilter !== 'ALL') {
+    state.selectedViewFilter = 'ALL';
+    updateViewFilterOptions();
+    needsRender = true;
+  }
+
+  const dom = foundSkill.domain || DOMAIN_MAP[foundSkill.cat] || '💻 Software';
+  state.expandedDomains.add(dom);
+  state.expandedCategories.add(foundSkill.cat);
+
+  await renderApp();
+  await openSkillEnlargedModal(
+    foundSkill,
+    null,
+    false,
+    state.userProgress,
+    state.userProofPaths,
+    deepLink.tab
+  );
+  return true;
 }
 
 async function handleAuthSubmit(e) {
@@ -827,12 +937,15 @@ window.addEventListener('DOMContentLoaded', async () => {
     });
   }
   await initData();
+  const openedDeepLink = await openSkillFromDeepLink(initialDeepLink);
 
-  if (!localStorage.getItem('ms_hasSeenTutorial') && !isPasswordRecoveryFlow) {
+  if (!localStorage.getItem('ms_hasSeenTutorial') && !isPasswordRecoveryFlow && !openedDeepLink) {
     setTimeout(() => {
       const resetModal = document.getElementById('resetPasswordModal');
       const resetOpen = resetModal && resetModal.style.display === 'flex';
-      if (!isPasswordRecoveryFlow && !resetOpen) startTutorial();
+      const skillModal = document.getElementById('enlargedHexModal');
+      const skillOpen = skillModal && skillModal.style.display === 'flex';
+      if (!isPasswordRecoveryFlow && !resetOpen && !skillOpen) startTutorial();
     }, 500);
   }
 });
