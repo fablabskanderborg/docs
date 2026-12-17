@@ -20,7 +20,14 @@ import {
   updateBranchMetadata,
   uploadGuideMedia
 } from '../api.js';
-import { getBranchLocalizedTitle, getMachineById, getThreshold } from '../engine/progression.js';
+import {
+  getActiveLocation,
+  getBranchLocalizedTitle,
+  getLocationBranchMachines,
+  getMachineById,
+  getMachineRankInBranch,
+  getThreshold
+} from '../engine/progression.js';
 
 let isOpen = false;
 let baseline = null;
@@ -77,14 +84,61 @@ function syncStructuralAcrossBranchLangs(skill) {
   });
 }
 
+function getEditorBranchTitleForLoc(br) {
+  if (!br) return '';
+  return getBranchLocalizedTitle(br, veLang) || getBranchLocalizedTitle(br, 'da') || '';
+}
+
+function formatEditorMachineLabel(machine, br, loc = null) {
+  if (!machine) return '';
+  const activeLoc = loc ?? getActiveLocation();
+  const branchTitle = getEditorBranchTitleForLoc(br);
+  const rank =
+    machine.rankLabel ||
+    (activeLoc && br ? getMachineRankInBranch(activeLoc, branchTitle, br.id, machine.id) : null);
+  return rank ? `(${rank}) ${machine.name}` : machine.name;
+}
+
 function getBranchMachinesForEditor(br) {
-  if (!br) return state.machines;
+  const activeLoc = getActiveLocation();
+  if (!br) {
+    return state.machines.map((m) => ({ ...m, rankLabel: null, displayName: m.name }));
+  }
+
+  const branchTitle = getEditorBranchTitleForLoc(br);
+  const locMachines = activeLoc ? getLocationBranchMachines(activeLoc, branchTitle, br.id) : { all: [] };
+  const rankMap = new Map();
+  const orderMap = new Map();
+  locMachines.all.forEach((entry, idx) => {
+    rankMap.set(entry.machineId, entry.rankLabel || (entry.isPrimary ? 'A' : 'B'));
+    orderMap.set(entry.machineId, idx);
+  });
+
   const titles = Object.values(br.translations || {}).map((tr) => getCanonicalCategory(tr.title));
   const canonSet = new Set(titles.filter(Boolean));
   const matched = state.machines.filter(
-    (m) => (m.branchId && m.branchId === br.id) || canonSet.has(getCanonicalCategory(m.category))
+    (m) =>
+      rankMap.has(m.id) ||
+      (m.branchId && m.branchId === br.id) ||
+      canonSet.has(getCanonicalCategory(m.category))
   );
-  return matched.length > 0 ? matched : state.machines;
+  const pool = matched.length > 0 ? matched : state.machines;
+
+  return pool
+    .map((m) => {
+      const rankLabel = rankMap.get(m.id) || null;
+      return {
+        ...m,
+        rankLabel,
+        displayName: rankLabel ? `(${rankLabel}) ${m.name}` : m.name
+      };
+    })
+    .sort((a, b) => {
+      const oa = orderMap.has(a.id) ? orderMap.get(a.id) : 1000;
+      const ob = orderMap.has(b.id) ? orderMap.get(b.id) : 1000;
+      if (oa !== ob) return oa - ob;
+      return (a.name || '').localeCompare(b.name || '');
+    });
 }
 
 export function initVisualEditor(cbs) {
@@ -809,7 +863,7 @@ function renderBoard() {
         <i data-lucide="${esc(s.svg)}" style="width:20px; height:20px; color:var(--accent-primary);"></i>
         <div class="ve-card-title">${esc(s.shortDesc)}${!s.isOfficial ? ' ★' : ''}</div>
         <div class="ve-card-id">${esc(s.id)}</div>
-        ${mach ? `<div class="ve-card-machine-pill">⚙️ ${esc(mach.name)}</div>` : ''}
+        ${mach ? `<div class="ve-card-machine-pill">⚙️ ${esc(formatEditorMachineLabel(mach, br))}</div>` : ''}
         ${crossOut.length ? `<div class="ve-card-links">${crossOut.map(([, toId]) => {
           const trg = findDraftSkill(toId, veLang);
           return `<span class="ve-link-chip">↗ ${esc(trg ? `${trg.cat}: ${trg.shortDesc}` : toId)}</span>`;
@@ -1070,7 +1124,7 @@ function renderGuidesBuilderInInspector(container, skill, br, editable) {
 
     const machOptions = `<option value="">${esc(t('guide_all_machines'))}</option>` +
       branchMachines
-        .map((m) => `<option value="${esc(m.id)}" ${g.machineId === m.id ? 'selected' : ''}>⚙️ ${esc(m.name)}</option>`)
+        .map((m) => `<option value="${esc(m.id)}" ${g.machineId === m.id ? 'selected' : ''}>⚙️ ${esc(m.displayName)}</option>`)
         .join('');
 
     box.innerHTML = `
@@ -1211,7 +1265,7 @@ function renderInspector() {
       <label>${esc(t('ve_lbl_machine'))}</label>
       <select id="veInMachine" ${disAttr}>
         <option value="">${esc(t('guide_all_machines'))}</option>
-        ${branchMachines.map((m) => `<option value="${esc(m.id)}" ${s.machineId === m.id ? 'selected' : ''}>⚙️ ${esc(m.name)}</option>`).join('')}
+        ${branchMachines.map((m) => `<option value="${esc(m.id)}" ${s.machineId === m.id ? 'selected' : ''}>⚙️ ${esc(m.displayName)}</option>`).join('')}
       </select>
     </div>
     <div class="ve-field"><label>${esc(t('ve_lbl_desc'))}</label><textarea id="veInFull" ${disAttr}>${esc(s.fullDesc)}</textarea></div>
