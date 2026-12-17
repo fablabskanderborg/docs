@@ -10,7 +10,15 @@ import {
 } from '../config.js';
 import { state, roles } from '../state.js';
 import { getDomainLabel, populateLanguageSelects, t, tf } from '../i18n.js';
-import { esc, refreshIcons, sanitizeIcon } from '../utils.js';
+import {
+  esc,
+  extractUrlFromInput,
+  formatSecondsToTime,
+  parseYouTubeMedia,
+  refreshIcons,
+  sanitizeIcon,
+  setYouTubeClipRange
+} from '../utils.js';
 import {
   createBranchInWorkshop,
   fetchCatalog,
@@ -1127,6 +1135,11 @@ function renderGuidesBuilderInInspector(container, skill, br, editable) {
         .map((m) => `<option value="${esc(m.id)}" ${g.machineId === m.id ? 'selected' : ''}>⚙️ ${esc(m.displayName)}</option>`)
         .join('');
 
+    const ytInfo = parseYouTubeMedia(g.url);
+    const startVal = ytInfo?.start !== null && ytInfo?.start > 0 ? formatSecondsToTime(ytInfo.start) : '';
+    const endVal = ytInfo?.end !== null && ytInfo?.end > 0 ? formatSecondsToTime(ytInfo.end) : '';
+    const showClipRow = g.guideType === 'video' || !!ytInfo;
+
     box.innerHTML = `
       <div class="ve-guide-item-head">
         <span style="font-weight:800; font-size:0.76rem; color:var(--accent-primary);">#${idx + 1}</span>
@@ -1150,6 +1163,18 @@ function renderGuidesBuilderInInspector(container, skill, br, editable) {
         <select class="ve-g-machine" ${disAttr}>${machOptions}</select>
       </div>
       <input type="text" class="ve-g-url" value="${esc(g.url)}" placeholder="${esc(t('ve_guide_url_ph'))}" ${disAttr}>
+      ${showClipRow ? `
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px;">
+          <div>
+            <label style="font-size:0.7rem; color:var(--text-muted); display:block; margin-bottom:2px;">${esc(t('ve_guide_start_lbl'))}</label>
+            <input type="text" class="ve-g-start" value="${esc(startVal)}" placeholder="${esc(t('ve_guide_start_ph'))}" ${disAttr}>
+          </div>
+          <div>
+            <label style="font-size:0.7rem; color:var(--text-muted); display:block; margin-bottom:2px;">${esc(t('ve_guide_end_lbl'))}</label>
+            <input type="text" class="ve-g-end" value="${esc(endVal)}" placeholder="${esc(t('ve_guide_end_ph'))}" ${disAttr}>
+          </div>
+        </div>
+      ` : ''}
       ${editable ? `
         <div style="display:flex; gap:6px; align-items:center;">
           <label class="btn btn-sm btn-secondary" style="cursor:pointer; min-height:30px; padding:3px 8px; font-size:0.74rem;">
@@ -1170,15 +1195,63 @@ function renderGuidesBuilderInInspector(container, skill, br, editable) {
       box.querySelector('.ve-g-type').addEventListener('change', (e) => {
         g.guideType = e.target.value;
         updateDirtyUI();
+        renderGuidesBuilderInInspector(container, skill, br, editable);
       });
       box.querySelector('.ve-g-machine').addEventListener('change', (e) => {
         g.machineId = e.target.value || null;
         updateDirtyUI();
       });
-      box.querySelector('.ve-g-url').addEventListener('input', (e) => {
-        g.url = e.target.value;
+
+      const urlInput = box.querySelector('.ve-g-url');
+      const normalizePastedGuideUrl = () => {
+        const raw = urlInput.value;
+        const cleaned = extractUrlFromInput(raw);
+        const yt = parseYouTubeMedia(cleaned);
+        let changedStructure = false;
+
+        if (yt) {
+          g.url = yt.canonicalUrl;
+          if (g.guideType === 'url') {
+            g.guideType = 'video';
+            changedStructure = true;
+          }
+          if (raw !== g.url) changedStructure = true;
+        } else if (cleaned !== raw) {
+          g.url = cleaned;
+          if (/<iframe\b/i.test(raw) && g.guideType === 'url') {
+            g.guideType = 'video';
+          }
+          changedStructure = true;
+        } else {
+          g.url = raw;
+        }
+
         updateDirtyUI();
+        if (changedStructure) {
+          renderGuidesBuilderInInspector(container, skill, br, editable);
+        }
+      };
+
+      urlInput.addEventListener('input', (e) => {
+        if (/<iframe\b/i.test(e.target.value)) {
+          normalizePastedGuideUrl();
+        } else {
+          g.url = e.target.value;
+          updateDirtyUI();
+        }
       });
+      urlInput.addEventListener('change', normalizePastedGuideUrl);
+
+      const startInput = box.querySelector('.ve-g-start');
+      const endInput = box.querySelector('.ve-g-end');
+      const syncClipRangeToUrl = () => {
+        if (!parseYouTubeMedia(g.url)) return;
+        g.url = setYouTubeClipRange(g.url, startInput?.value || '', endInput?.value || '');
+        urlInput.value = g.url;
+        updateDirtyUI();
+      };
+      startInput?.addEventListener('change', syncClipRangeToUrl);
+      endInput?.addEventListener('change', syncClipRangeToUrl);
       box.querySelector('.ve-g-content').addEventListener('input', (e) => {
         g.content = e.target.value;
         updateDirtyUI();
@@ -1455,7 +1528,7 @@ async function pushAllChanges() {
         lang: normalizeLang(g.lang),
         title: (g.title || '').trim(),
         guide_type: g.guideType || 'url',
-        url: (g.url || '').trim(),
+        url: (parseYouTubeMedia(g.url)?.canonicalUrl || extractUrlFromInput(g.url) || '').trim(),
         content: (g.content || '').trim(),
         machine_id: g.machineId || null,
         sort_order: parseInt(g.sortOrder, 10) || 100,

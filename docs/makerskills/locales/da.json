@@ -553,7 +553,7 @@
   "ve_guides_heading": "📘 Vejledningselementer (URL, Video, Billede, SVG)",
   "ve_btn_add_guide": "➕ Tilføj vejledning",
   "ve_guide_title_ph": "Titel (f.eks. Videoguide: Isæt folie)",
-  "ve_guide_url_ph": "URL (YouTube, webside, JPG/PNG eller SVG)",
+  "ve_guide_url_ph": "URL eller <iframe ...> embed-kode (YouTube, webside, billede, SVG)",
   "ve_guide_content_ph": "Forklarende tekst / trin (valgfri)",
   "ve_guide_upload_media": "📷 Upload billede / SVG",
   "ve_guide_empty": "Ingen vejledninger tilføjet endnu. Klik \"➕ Tilføj vejledning\".",
@@ -594,5 +594,13 @@
   "admin_lbl_rank": "Rang:",
   "branch_rank_unlocked": "({rank}) {role} (låst op ✓)",
   "branch_rank_locked": "({rank}) {role} (låses op efter A-trin {lvl})",
-  "branch_rank_primary": "⭐ ({rank}) {role}"
+  "branch_rank_primary": "⭐ ({rank}) {role}",
+  "guide_viewer_play_to_log": "▶ Afspil mindst {sec} sek for at registrere",
+  "guide_viewer_open_link_to_log": "🔗 Åbn linket i mindst {sec} sek for at registrere",
+  "guide_viewer_countdown": "⏱ Registreres om {sec} sek…",
+  "guide_clip_badge": "✂️ Klip {range}",
+  "ve_guide_start_lbl": "Starttid (sek eller mm:ss)",
+  "ve_guide_end_lbl": "Sluttid (sek eller mm:ss)",
+  "ve_guide_start_ph": "F.eks. 2:11 eller 131",
+  "ve_guide_end_ph": "F.eks. 4:15 eller 255"
 }

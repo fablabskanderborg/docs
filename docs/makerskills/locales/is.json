@@ -553,7 +553,7 @@
   "ve_guides_heading": "📘 Leiðbeiningaatriði (URL, Myndband, Mynd, SVG)",
   "ve_btn_add_guide": "➕ Bæta við leiðbeiningu",
   "ve_guide_title_ph": "Titill (t.d. Myndband: Setja filmu í)",
-  "ve_guide_url_ph": "URL (YouTube, vefsíða, JPG/PNG eða SVG)",
+  "ve_guide_url_ph": "URL eða <iframe ...> kóði (YouTube, vefsíða, mynd, SVG)",
   "ve_guide_content_ph": "Útskýringartexti / skref (valfrjálst)",
   "ve_guide_upload_media": "📷 Hlaða upp mynd / SVG",
   "ve_guide_empty": "Engar leiðbeiningar ennþá. Smelltu á \"➕ Bæta við leiðbeiningu\".",
@@ -594,5 +594,13 @@
   "admin_lbl_rank": "Flokkur:",
   "branch_rank_unlocked": "({rank}) {role} (opið ✓)",
   "branch_rank_locked": "({rank}) {role} (opnast eftir A-þrep {lvl})",
-  "branch_rank_primary": "⭐ ({rank}) {role}"
+  "branch_rank_primary": "⭐ ({rank}) {role}",
+  "guide_viewer_play_to_log": "▶ Spilaðu í a.m.k. {sec} sek til að skrá",
+  "guide_viewer_open_link_to_log": "🔗 Opnaðu tengil í a.m.k. {sec} sek til að skrá",
+  "guide_viewer_countdown": "⏱ Skráist eftir {sec} sek…",
+  "guide_clip_badge": "✂️ Bútur {range}",
+  "ve_guide_start_lbl": "Byrjun (sek eða mm:ss)",
+  "ve_guide_end_lbl": "Endir (sek eða mm:ss)",
+  "ve_guide_start_ph": "T.d. 2:11 eða 131",
+  "ve_guide_end_ph": "T.d. 4:15 eða 255"
 }

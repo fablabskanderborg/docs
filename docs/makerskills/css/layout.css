@@ -1417,3 +1417,19 @@ label input[type="file"].sr-only,
   color: var(--active-achieved);
   border: 1px solid var(--active-achieved);
 }
+
+
+/* Vejlednings-klip og 10-sekunders registreringstæller */
+.guide-meta-pill.clip {
+  border-color: var(--accent-primary);
+  color: var(--accent-primary);
+}
+.guide-meta-pill.pending-use {
+  border-color: var(--inactive-border);
+  color: var(--text-muted);
+}
+.guide-meta-pill.counting {
+  border-color: var(--in-progress-color);
+  background: var(--in-progress-fill);
+  color: var(--in-progress-color);
+}

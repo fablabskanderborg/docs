@@ -553,7 +553,7 @@
   "ve_guides_heading": "📘 Guide Items (URL, Video, Image, SVG)",
   "ve_btn_add_guide": "➕ Add guide",
   "ve_guide_title_ph": "Title (e.g. Video guide: Load vinyl)",
-  "ve_guide_url_ph": "URL (YouTube, webpage, JPG/PNG or SVG)",
+  "ve_guide_url_ph": "URL or <iframe ...> embed code (YouTube, webpage, image, SVG)",
   "ve_guide_content_ph": "Explanatory text / steps (optional)",
   "ve_guide_upload_media": "📷 Upload image / SVG",
   "ve_guide_empty": "No guides added yet. Click \"➕ Add guide\".",
@@ -594,5 +594,13 @@
   "admin_lbl_rank": "Rank:",
   "branch_rank_unlocked": "({rank}) {role} (unlocked ✓)",
   "branch_rank_locked": "({rank}) {role} (unlocks after A level {lvl})",
-  "branch_rank_primary": "⭐ ({rank}) {role}"
+  "branch_rank_primary": "⭐ ({rank}) {role}",
+  "guide_viewer_play_to_log": "▶ Play at least {sec}s to count as used",
+  "guide_viewer_open_link_to_log": "🔗 Open link for at least {sec}s to count",
+  "guide_viewer_countdown": "⏱ Counting in {sec}s…",
+  "guide_clip_badge": "✂️ Clip {range}",
+  "ve_guide_start_lbl": "Start time (sec or mm:ss)",
+  "ve_guide_end_lbl": "End time (sec or mm:ss)",
+  "ve_guide_start_ph": "E.g. 2:11 or 131",
+  "ve_guide_end_ph": "E.g. 4:15 or 255"
 }

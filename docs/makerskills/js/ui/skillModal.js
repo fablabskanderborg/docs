@@ -4,7 +4,10 @@ import { getDateLocale, t, tf } from '../i18n.js';
 import {
   compressImageToBlob,
   esc,
+  extractUrlFromInput,
   fireSideConfetti,
+  formatSecondsToTime,
+  parseYouTubeMedia,
   refreshIcons
 } from '../utils.js';
 import {
@@ -89,38 +92,370 @@ function getGuideTypeLabel(type) {
   return map[type] || t('guide_type_url');
 }
 
-function buildVideoEmbedHtml(rawUrl) {
-  const u = String(rawUrl || '').trim();
-  if (!u) return '';
-  if (u.includes('youtube.com') || u.includes('youtu.be')) {
-    let vidId = '';
-    if (u.includes('shorts/')) {
-      vidId = u.split('shorts/')[1]?.split(/[?&#/]/)[0] || '';
-    } else if (u.includes('v=')) {
-      vidId = u.split('v=')[1]?.split(/[?&#/]/)[0] || '';
-    } else if (u.includes('embed/')) {
-      vidId = u.split('embed/')[1]?.split(/[?&#/]/)[0] || '';
-    } else {
-      vidId = u.split('/').pop()?.split(/[?&#]/)[0] || '';
-    }
-    vidId = vidId.replace(/[^a-zA-Z0-9_-]/g, '');
-    if (vidId) {
-      return `<div class="guide-video-frame"><iframe src="https://www.youtube.com/embed/${vidId}?rel=0" title="${esc(t('video_guide_title'))}" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen" allowfullscreen></iframe></div>`;
-    }
+const GUIDE_MIN_ENGAGEMENT_SEC = 10;
+
+let ytApiPromise = null;
+function loadYouTubeIframeApi() {
+  if (typeof window === 'undefined') return Promise.resolve(null);
+  if (window.YT && typeof window.YT.Player === 'function') {
+    return Promise.resolve(window.YT);
   }
-  if (u.includes('vimeo.com')) {
-    const match = u.match(/vimeo\.com\/(?:video\/)?(\d+)/);
+  if (ytApiPromise) return ytApiPromise;
+  ytApiPromise = new Promise((resolve) => {
+    const prevReady = window.onYouTubeIframeAPIReady;
+    window.onYouTubeIframeAPIReady = () => {
+      if (typeof prevReady === 'function') prevReady();
+      resolve(window.YT);
+    };
+    if (!document.querySelector('script[src*="youtube.com/iframe_api"]')) {
+      const tag = document.createElement('script');
+      tag.src = 'https://www.youtube.com/iframe_api';
+      tag.async = true;
+      tag.onerror = () => resolve(null);
+      document.head.appendChild(tag);
+    }
+    setTimeout(() => resolve(window.YT?.Player ? window.YT : null), 4500);
+  });
+  return ytApiPromise;
+}
+
+let guideEngagement = {
+  token: 0,
+  intervalId: null,
+  ytPlayer: null,
+  cleanupFns: [],
+  elapsedMs: 0,
+  requiredSec: GUIDE_MIN_ENGAGEMENT_SEC,
+  mode: 'dwell',
+  isActivePlaying: false,
+  externalOpenedAt: null,
+  loggedThisSession: false,
+  skill: null,
+  guide: null
+};
+
+function stopGuideEngagementTracker() {
+  guideEngagement.token++;
+  if (guideEngagement.intervalId) {
+    clearInterval(guideEngagement.intervalId);
+    guideEngagement.intervalId = null;
+  }
+  if (guideEngagement.ytPlayer) {
+    try { guideEngagement.ytPlayer.destroy(); } catch {}
+    guideEngagement.ytPlayer = null;
+  }
+  guideEngagement.cleanupFns.forEach((fn) => {
+    try { fn(); } catch {}
+  });
+  guideEngagement.cleanupFns = [];
+  guideEngagement.isActivePlaying = false;
+  guideEngagement.externalOpenedAt = null;
+}
+
+function updateGuideUsageStatusPill() {
+  const pill = document.getElementById('guideUsageStatusPill');
+  if (!pill) return;
+  const g = guideEngagement.guide || activeGuideViewerState.guides?.[activeGuideViewerState.activeIdx];
+  if (!g) {
+    pill.style.display = 'none';
+    return;
+  }
+
+  const usage = state.userGuideUsage[g.id];
+  if (usage && (guideEngagement.loggedThisSession || !state.activeSkillReadOnly)) {
+    pill.className = 'guide-meta-pill used';
+    pill.textContent = `${t('guide_viewer_logged')} (${usage.viewCount}×)`;
+    pill.style.display = 'inline-flex';
+    return;
+  }
+
+  if (state.activeSkillReadOnly) {
+    pill.style.display = 'none';
+    return;
+  }
+
+  const req = guideEngagement.requiredSec || GUIDE_MIN_ENGAGEMENT_SEC;
+  const remaining = Math.max(1, Math.ceil((req * 1000 - guideEngagement.elapsedMs) / 1000));
+
+  if ((guideEngagement.mode === 'youtube' || guideEngagement.mode === 'html5_video') && !guideEngagement.isActivePlaying && guideEngagement.elapsedMs === 0) {
+    pill.className = 'guide-meta-pill pending-use';
+    pill.textContent = tf('guide_viewer_play_to_log', { sec: req });
+    pill.style.display = 'inline-flex';
+    return;
+  }
+
+  if (guideEngagement.mode === 'external_url' && !guideEngagement.externalOpenedAt) {
+    pill.className = 'guide-meta-pill pending-use';
+    pill.textContent = tf('guide_viewer_open_link_to_log', { sec: req });
+    pill.style.display = 'inline-flex';
+    return;
+  }
+
+  pill.className = 'guide-meta-pill counting';
+  pill.textContent = tf('guide_viewer_countdown', { sec: remaining });
+  pill.style.display = 'inline-flex';
+}
+
+async function completeGuideEngagement(token) {
+  if (token !== guideEngagement.token || guideEngagement.loggedThisSession) return;
+  guideEngagement.loggedThisSession = true;
+  if (guideEngagement.intervalId) {
+    clearInterval(guideEngagement.intervalId);
+    guideEngagement.intervalId = null;
+  }
+  const { skill, guide } = guideEngagement;
+  if (!skill || !guide || state.activeSkillReadOnly) return;
+
+  const loc = getActiveLocation();
+  await logSkillGuideUsage({
+    skillId: skill.id,
+    guideId: guide.id,
+    locationId: loc?.id || null,
+    machineId: guide.machineId || skill.machineId || null
+  }).catch(() => {});
+
+  if (token !== guideEngagement.token) return;
+  updateGuideUsageStatusPill();
+  renderGuideViewerNav();
+}
+
+function buildVideoEmbedInfo(rawUrl) {
+  const cleanUrl = extractUrlFromInput(rawUrl);
+  if (!cleanUrl) return null;
+
+  const yt = parseYouTubeMedia(cleanUrl);
+  if (yt) {
+    const clipLen = yt.start !== null && yt.end !== null && yt.end > yt.start ? yt.end - yt.start : null;
+    const clipRangeLabel =
+      yt.start !== null && yt.end !== null
+        ? `${formatSecondsToTime(yt.start)} – ${formatSecondsToTime(yt.end)}`
+        : yt.start !== null && yt.start > 0
+          ? `${formatSecondsToTime(yt.start)} →`
+          : yt.end !== null
+            ? `0:00 – ${formatSecondsToTime(yt.end)}`
+            : '';
+
+    return {
+      kind: 'youtube',
+      yt,
+      clipLen,
+      clipRangeLabel,
+      externalUrl: yt.watchUrl,
+      html: `<div class="guide-video-frame"><iframe id="guideYouTubeIframe" src="${esc(yt.embedUrl)}" title="${esc(t('video_guide_title'))}" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe></div>`
+    };
+  }
+
+  if (cleanUrl.includes('vimeo.com')) {
+    const match = cleanUrl.match(/vimeo\.com\/(?:video\/)?(\d+)/);
     if (match?.[1]) {
-      return `<div class="guide-video-frame"><iframe src="https://player.vimeo.com/video/${match[1]}" title="${esc(t('video_guide_title'))}" frameborder="0" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen></iframe></div>`;
+      const embedSrc = `https://player.vimeo.com/video/${match[1]}`;
+      return {
+        kind: 'iframe',
+        clipLen: null,
+        clipRangeLabel: '',
+        externalUrl: cleanUrl,
+        html: `<div class="guide-video-frame"><iframe src="${esc(embedSrc)}" title="${esc(t('video_guide_title'))}" frameborder="0" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen></iframe></div>`
+      };
     }
   }
-  if (/^https?:\/\//i.test(u) && /\.(mp4|webm|ogg)(\?.*)?$/i.test(u)) {
-    return `<div class="guide-video-frame"><video controls playsinline src="${esc(u)}" style="width:100%; height:100%; background:#000;"></video></div>`;
+
+  if (/^https?:\/\//i.test(cleanUrl) && /\.(mp4|webm|ogg)(\?.*)?$/i.test(cleanUrl)) {
+    return {
+      kind: 'html5_video',
+      clipLen: null,
+      clipRangeLabel: '',
+      externalUrl: cleanUrl,
+      html: `<div class="guide-video-frame"><video id="guideHtml5Video" controls playsinline src="${esc(cleanUrl)}" style="width:100%; height:100%; background:#000;"></video></div>`
+    };
   }
-  if (/^https?:\/\//i.test(u)) {
-    return `<div class="guide-video-frame"><iframe src="${esc(u)}" title="${esc(t('video_guide_title'))}" frameborder="0" allowfullscreen></iframe></div>`;
+
+  if (/^https?:\/\//i.test(cleanUrl)) {
+    return {
+      kind: 'iframe',
+      clipLen: null,
+      clipRangeLabel: '',
+      externalUrl: cleanUrl,
+      html: `<div class="guide-video-frame"><iframe src="${esc(cleanUrl)}" title="${esc(t('video_guide_title'))}" frameborder="0" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe></div>`
+    };
   }
-  return '';
+
+  return null;
+}
+
+function startGuideEngagementTracker(skill, guide, embedInfo) {
+  stopGuideEngagementTracker();
+  const token = guideEngagement.token;
+
+  let mode = 'dwell';
+  let requiredSec = GUIDE_MIN_ENGAGEMENT_SEC;
+
+  if (embedInfo?.kind === 'youtube') {
+    mode = 'youtube';
+    if (embedInfo.clipLen && embedInfo.clipLen > 0) {
+      requiredSec = Math.max(3, Math.min(GUIDE_MIN_ENGAGEMENT_SEC, Math.floor(embedInfo.clipLen)));
+    }
+  } else if (embedInfo?.kind === 'html5_video') {
+    mode = 'html5_video';
+  } else if (guide.guideType === 'url' && !embedInfo) {
+    mode = 'external_url';
+  } else {
+    mode = 'dwell';
+  }
+
+  guideEngagement.skill = skill;
+  guideEngagement.guide = guide;
+  guideEngagement.mode = mode;
+  guideEngagement.requiredSec = requiredSec;
+  guideEngagement.elapsedMs = 0;
+  guideEngagement.isActivePlaying = false;
+  guideEngagement.externalOpenedAt = null;
+  guideEngagement.loggedThisSession = false;
+
+  updateGuideUsageStatusPill();
+  if (state.activeSkillReadOnly) return;
+
+  const tickStepMs = 250;
+  const runTick = () => {
+    if (token !== guideEngagement.token || guideEngagement.loggedThisSession) return;
+    const modal = document.getElementById('guideViewerModal');
+    if (!modal || modal.style.display !== 'flex') {
+      stopGuideEngagementTracker();
+      return;
+    }
+
+    if (mode === 'external_url') {
+      if (guideEngagement.externalOpenedAt) {
+        guideEngagement.elapsedMs = Date.now() - guideEngagement.externalOpenedAt;
+        if (guideEngagement.elapsedMs >= requiredSec * 1000) {
+          completeGuideEngagement(token);
+          return;
+        }
+        updateGuideUsageStatusPill();
+      }
+      return;
+    }
+
+    if (document.visibilityState !== 'visible') return;
+
+    if (mode === 'youtube' || mode === 'html5_video') {
+      if (!guideEngagement.isActivePlaying) return;
+    }
+
+    guideEngagement.elapsedMs += tickStepMs;
+    if (guideEngagement.elapsedMs >= requiredSec * 1000) {
+      completeGuideEngagement(token);
+      return;
+    }
+    updateGuideUsageStatusPill();
+  };
+
+  guideEngagement.intervalId = setInterval(runTick, tickStepMs);
+
+  if (mode === 'youtube') {
+    const iframeEl = document.getElementById('guideYouTubeIframe');
+    let ytApiConnected = false;
+
+    // Fallback hvis YouTube IFrame API blokeres (f.eks. adblocker/skolefirewall):
+    // registrér aktiv interaktion når brugeren klikker ind i YouTube-rammen
+    const onWindowBlur = () => {
+      if (token !== guideEngagement.token || ytApiConnected) return;
+      if (iframeEl && document.activeElement === iframeEl) {
+        guideEngagement.isActivePlaying = true;
+        updateGuideUsageStatusPill();
+      }
+    };
+    window.addEventListener('blur', onWindowBlur);
+    guideEngagement.cleanupFns.push(() => window.removeEventListener('blur', onWindowBlur));
+
+    loadYouTubeIframeApi().then((YT) => {
+      if (token !== guideEngagement.token || !YT?.Player || !document.getElementById('guideYouTubeIframe')) return;
+      try {
+        guideEngagement.ytPlayer = new YT.Player('guideYouTubeIframe', {
+          events: {
+            onReady: () => {
+              if (token !== guideEngagement.token) return;
+              ytApiConnected = true;
+            },
+            onStateChange: (ev) => {
+              if (token !== guideEngagement.token) return;
+              ytApiConnected = true;
+              const playing = ev.data === YT.PlayerState.PLAYING;
+              const ended = ev.data === YT.PlayerState.ENDED;
+              guideEngagement.isActivePlaying = playing;
+              if (ended && guideEngagement.elapsedMs >= 2000) {
+                completeGuideEngagement(token);
+                return;
+              }
+              updateGuideUsageStatusPill();
+            }
+          }
+        });
+      } catch {
+        // Fallback via blur-listener tager over
+      }
+    });
+  } else if (mode === 'html5_video') {
+    const videoEl = document.getElementById('guideHtml5Video');
+    if (videoEl) {
+      const onPlay = () => {
+        if (token !== guideEngagement.token) return;
+        if (Number.isFinite(videoEl.duration) && videoEl.duration > 0 && videoEl.duration < guideEngagement.requiredSec) {
+          guideEngagement.requiredSec = Math.max(2, Math.floor(videoEl.duration));
+        }
+        guideEngagement.isActivePlaying = true;
+        updateGuideUsageStatusPill();
+      };
+      const onPause = () => {
+        if (token !== guideEngagement.token) return;
+        guideEngagement.isActivePlaying = false;
+        updateGuideUsageStatusPill();
+      };
+      const onEnded = () => {
+        if (token !== guideEngagement.token) return;
+        guideEngagement.isActivePlaying = false;
+        if (guideEngagement.elapsedMs >= 2000) {
+          completeGuideEngagement(token);
+        }
+      };
+      videoEl.addEventListener('play', onPlay);
+      videoEl.addEventListener('pause', onPause);
+      videoEl.addEventListener('ended', onEnded);
+      guideEngagement.cleanupFns.push(() => {
+        videoEl.removeEventListener('play', onPlay);
+        videoEl.removeEventListener('pause', onPause);
+        videoEl.removeEventListener('ended', onEnded);
+      });
+    }
+  } else if (mode === 'external_url') {
+    const markExternalClicked = () => {
+      if (token !== guideEngagement.token) return;
+      if (!guideEngagement.externalOpenedAt) {
+        guideEngagement.externalOpenedAt = Date.now();
+        updateGuideUsageStatusPill();
+      }
+    };
+    const onReturnCheck = () => {
+      if (token !== guideEngagement.token || !guideEngagement.externalOpenedAt) return;
+      guideEngagement.elapsedMs = Date.now() - guideEngagement.externalOpenedAt;
+      if (guideEngagement.elapsedMs >= guideEngagement.requiredSec * 1000) {
+        completeGuideEngagement(token);
+      } else {
+        updateGuideUsageStatusPill();
+      }
+    };
+    const extBtn = document.getElementById('guideViewerExternalLink');
+    const cardLink = document.getElementById('guideViewerCardExternalBtn');
+    extBtn?.addEventListener('click', markExternalClicked);
+    cardLink?.addEventListener('click', markExternalClicked);
+    window.addEventListener('focus', onReturnCheck);
+    document.addEventListener('visibilitychange', onReturnCheck);
+    guideEngagement.cleanupFns.push(() => {
+      extBtn?.removeEventListener('click', markExternalClicked);
+      cardLink?.removeEventListener('click', markExternalClicked);
+      window.removeEventListener('focus', onReturnCheck);
+      document.removeEventListener('visibilitychange', onReturnCheck);
+    });
+  }
 }
 
 function updateFooterBonusDisplayNow() {
@@ -234,7 +569,11 @@ export function initSkillModal(cbs) {
   document.getElementById('btnCloseGuideViewer')?.addEventListener('click', closeGuideViewerModal);
   document.getElementById('btnGuideToggleBg')?.addEventListener('click', () => {
     activeGuideViewerState.lightBg = !activeGuideViewerState.lightBg;
-    renderGuideViewerActiveItem();
+    const canvas = document.querySelector('#guideViewerStage .guide-image-canvas');
+    if (canvas) {
+      canvas.classList.toggle('guide-media-bg-light', activeGuideViewerState.lightBg);
+      canvas.classList.toggle('guide-media-bg-dark', !activeGuideViewerState.lightBg);
+    }
   });
 
   document.querySelectorAll('.skill-tab-btn').forEach((btn) => {
@@ -287,6 +626,7 @@ export function initSkillModal(cbs) {
 }
 
 export function closeGuideViewerModal() {
+  stopGuideEngagementTracker();
   const modal = document.getElementById('guideViewerModal');
   if (!modal) return;
   modal.style.display = 'none';
@@ -318,18 +658,9 @@ async function selectGuideInViewer(idx) {
   activeGuideViewerState.activeIdx = idx;
   const g = guides[idx];
 
-  const loc = getActiveLocation();
-  if (!state.activeSkillReadOnly) {
-    await logSkillGuideUsage({
-      skillId: skill.id,
-      guideId: g.id,
-      locationId: loc?.id || null,
-      machineId: g.machineId || skill.machineId || null
-    }).catch(() => {});
-  }
-
   renderGuideViewerNav();
-  renderGuideViewerActiveItem();
+  const embedInfo = renderGuideViewerActiveItem();
+  startGuideEngagementTracker(skill, g, embedInfo);
 }
 
 function renderGuideViewerNav() {
@@ -366,8 +697,16 @@ function renderGuideViewerNav() {
 function renderGuideViewerActiveItem() {
   const { skill, guides, activeIdx, lightBg } = activeGuideViewerState;
   const g = guides[activeIdx];
-  if (!g) return;
+  if (!g) return null;
 
+  const cleanUrl = extractUrlFromInput(g.url);
+  const isPastedIframe = /<iframe\b/i.test(String(g.url || ''));
+  const ytMatch = parseYouTubeMedia(cleanUrl);
+  const shouldEmbedVideo =
+    (g.guideType === 'video' && !!cleanUrl) ||
+    (g.guideType === 'url' && (!!ytMatch || isPastedIframe || /vimeo\.com|\.(mp4|webm|ogg)(\?.*)?$/i.test(cleanUrl)));
+
+  const embedInfo = shouldEmbedVideo ? buildVideoEmbedInfo(g.url) : null;
   const machine = g.machineId ? getMachineById(g.machineId) : null;
   const usage = state.userGuideUsage[g.id];
 
@@ -377,10 +716,14 @@ function renderGuideViewerActiveItem() {
 
   const metaBadges = document.getElementById('guideViewerMetaBadges');
   if (metaBadges) {
+    const clipBadge = embedInfo?.clipRangeLabel
+      ? `<span class="guide-meta-pill clip">${esc(tf('guide_clip_badge', { range: embedInfo.clipRangeLabel }))}</span>`
+      : '';
     metaBadges.innerHTML = `
       <span class="guide-meta-pill">${esc(getGuideTypeLabel(g.guideType))}</span>
+      ${clipBadge}
       ${machine ? `<span class="guide-meta-pill machine">${esc(tf('guide_machine_badge', { name: formatMachineLabel(machine, skill) }))}</span>` : `<span class="guide-meta-pill">${esc(t('guide_all_machines'))}</span>`}
-      ${usage ? `<span class="guide-meta-pill used">${esc(t('guide_viewer_logged'))} (${usage.viewCount}×)</span>` : ''}
+      <span id="guideUsageStatusPill" class="guide-meta-pill ${usage ? 'used' : 'pending-use'}">${usage ? `${esc(t('guide_viewer_logged'))} (${usage.viewCount}×)` : ''}</span>
     `;
   }
 
@@ -389,10 +732,11 @@ function renderGuideViewerActiveItem() {
     toggleBgBtn.style.display = (g.guideType === 'image_vector' || g.guideType === 'image_raster') ? 'inline-flex' : 'none';
   }
 
+  const externalHref = embedInfo?.externalUrl || cleanUrl;
   const extLink = document.getElementById('guideViewerExternalLink');
   if (extLink) {
-    if (g.url && /^https?:\/\//i.test(g.url)) {
-      extLink.href = g.url;
+    if (externalHref && /^https?:\/\//i.test(externalHref)) {
+      extLink.href = externalHref;
       extLink.style.display = 'inline-flex';
     } else {
       extLink.style.display = 'none';
@@ -403,22 +747,22 @@ function renderGuideViewerActiveItem() {
   stage.innerHTML = '';
 
   let mediaMarkup = '';
-  if (g.guideType === 'video' && g.url) {
-    mediaMarkup = buildVideoEmbedHtml(g.url);
-  } else if ((g.guideType === 'image_raster' || g.guideType === 'image_vector') && g.url) {
+  if (embedInfo) {
+    mediaMarkup = embedInfo.html;
+  } else if ((g.guideType === 'image_raster' || g.guideType === 'image_vector') && cleanUrl) {
     const bgCls = lightBg ? 'guide-media-bg-light' : 'guide-media-bg-dark';
     const isVec = g.guideType === 'image_vector';
     mediaMarkup = `
       <div class="guide-image-canvas ${bgCls}">
-        <img src="${esc(g.url)}" alt="${esc(g.title || t('guide_img_alt'))}" class="${isVec ? 'guide-vector-img' : 'guide-raster-img'}">
+        <img src="${esc(cleanUrl)}" alt="${esc(g.title || t('guide_img_alt'))}" class="${isVec ? 'guide-vector-img' : 'guide-raster-img'}">
       </div>
     `;
-  } else if (g.guideType === 'url' && g.url && /^https?:\/\//i.test(g.url)) {
+  } else if (g.guideType === 'url' && cleanUrl && /^https?:\/\//i.test(cleanUrl)) {
     mediaMarkup = `
       <div class="guide-url-card">
-        <div class="guide-url-address">${esc(g.url)}</div>
+        <div class="guide-url-address">${esc(cleanUrl)}</div>
         <p style="margin:6px 0 14px 0; color:var(--text-muted); font-size:0.9rem;">${esc(t('guide_viewer_no_preview'))}</p>
-        <a href="${esc(g.url)}" target="_blank" rel="noopener" class="btn">${esc(t('guide_viewer_open_external'))}</a>
+        <a id="guideViewerCardExternalBtn" href="${esc(cleanUrl)}" target="_blank" rel="noopener" class="btn">${esc(t('guide_viewer_open_external'))}</a>
       </div>
     `;
   }
@@ -429,6 +773,7 @@ function renderGuideViewerActiveItem() {
 
   stage.innerHTML = `${mediaMarkup}${contentMarkup}`;
   refreshIcons();
+  return embedInfo;
 }
 
 export function closeEnlargedHexModal() {
