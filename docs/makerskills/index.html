@@ -28,6 +28,9 @@
       <label for="workshopSelect" class="sr-only" data-i18n="aria_workshop_select">Vælg værksted</label>
       <select id="workshopSelect" class="lang-select" style="display:none; max-width:210px;" aria-label="Vælg værksted" data-i18n-aria-label="aria_workshop_select"></select>
 
+      <label for="locationSelect" class="sr-only" data-i18n="aria_location_select">Vælg værkstedslokation</label>
+      <select id="locationSelect" class="lang-select" style="display:none; max-width:210px;" aria-label="Vælg værkstedslokation" data-i18n-aria-label="aria_location_select"></select>
+
       <label for="userLangSelect" class="sr-only" data-i18n="pref_lang">Sprog</label>
       <select id="userLangSelect" class="lang-select">
         <option value="da">🇩🇰 Dansk</option>
@@ -233,6 +236,32 @@
     </div>
   </div>
 
+  <!-- STOR VEJLEDNINGS-POPUP (fylder det meste af skærmen; klik bagved lukker) -->
+  <div class="guide-viewer-modal" id="guideViewerModal" role="dialog" aria-modal="true" aria-labelledby="guideViewerTitle">
+    <div class="guide-viewer-sheet">
+      <div class="guide-viewer-header">
+        <div class="guide-viewer-heading-wrap">
+          <div class="guide-viewer-skill-sub" id="guideViewerSkillTitle"></div>
+          <h2 class="guide-viewer-title" id="guideViewerTitle">Vejledning</h2>
+          <div class="guide-viewer-meta-badges" id="guideViewerMetaBadges"></div>
+        </div>
+        <div class="guide-viewer-header-actions">
+          <button type="button" class="btn btn-sm btn-secondary" id="btnGuideToggleBg" style="display:none;" data-i18n="guide_viewer_toggle_bg">🌗 Skift baggrund (lys/mørk)</button>
+          <a href="#" target="_blank" rel="noopener" class="btn btn-sm btn-secondary" id="guideViewerExternalLink" style="display:none; text-decoration:none;" data-i18n="guide_viewer_open_external">🔗 Åbn i ny fane</a>
+          <button type="button" class="btn btn-sm" id="btnCloseGuideViewer" data-i18n="ve_close_btn">✕ Luk</button>
+        </div>
+      </div>
+
+      <div class="guide-viewer-nav" id="guideViewerNav" style="display:none;" role="tablist" aria-label="Vejledninger"></div>
+
+      <div class="guide-viewer-stage" id="guideViewerStage"></div>
+
+      <div class="guide-viewer-footer">
+        <span data-i18n="guide_viewer_close_hint">Klik bagved eller tryk Esc for at lukke</span>
+      </div>
+    </div>
+  </div>
+
   <!-- OPRET EGEN UDFORDRING MODAL -->
   <div class="modal" id="customSkillModal" role="dialog" aria-modal="true" aria-labelledby="customModalTitle">
     <div class="modal-box">
@@ -419,6 +448,7 @@
           <button type="button" class="view-mode-btn" id="btnStudentViewTree" aria-pressed="true" data-i18n="student_tree_tab">🌳 Elevtræ</button>
           <button type="button" class="view-mode-btn" id="btnStudentViewHistory" aria-pressed="false"><span data-i18n="history_tab">📅 Historik</span> (<span id="studentTodayCount">0</span> <span data-i18n="today_short">i dag</span>)</button>
           <button type="button" class="view-mode-btn" id="btnStudentViewMentors" aria-pressed="false" data-i18n="student_mentorships_tab">🤝 Giv det videre</button>
+          <button type="button" class="view-mode-btn" id="btnStudentViewGuides" aria-pressed="false" data-i18n="student_guides_tab">📘 Brugte vejledninger</button>
         </div>
         <button type="button" class="btn btn-sm btn-pending" id="btnApproveAllPending" style="display:none;">
           <span data-i18n="approve_all_pending">✓ Godkend alle afventende</span> (<span id="pendingApproveCount">0</span>)
@@ -668,6 +698,18 @@
             </p>
             <div id="adminCustomSkillsList"></div>
           </div>
+
+          <div class="admin-card" id="adminGuideEvalCard">
+            <h3 data-i18n="admin_card_guide_eval">📊 Vejledningsevaluering (Brug &amp; Feedback)</h3>
+            <p style="font-size:0.82rem; color:var(--text-muted); margin-top:0;" data-i18n="admin_card_guide_eval_desc">
+              Se hvilke vejledningselementer der bruges mest, og hvordan brugerne vurderer dem i deres feedback.
+            </p>
+            <div class="toolbar-btns">
+              <button type="button" class="btn btn-sm btn-secondary" id="btnRefreshGuideEval" data-i18n="admin_btn_refresh_guide_eval">🔄 Opdatér evaluering</button>
+              <button type="button" class="btn btn-sm btn-secondary" id="btnExportGuideEvalCsv" data-i18n="admin_btn_export_guide_eval_csv">📥 Eksporter Evaluering (CSV)</button>
+            </div>
+            <div id="adminGuideEvalList" style="max-height:280px; overflow-y:auto;"></div>
+          </div>
         </div>
 
         <div>
@@ -842,6 +884,18 @@
                   <button type="button" class="btn btn-sm btn-success" id="btnSaveLocationBranch" data-i18n="admin_btn_save_branch_equip">💾 Gem gren-udstyr</button>
                 </div>
                 <div id="locBranchStatus" style="font-size:0.8rem; font-weight:700; color:var(--active-achieved);"></div>
+
+                <hr style="border:none; border-top:1px dashed var(--inactive-border); margin:6px 0;">
+                <strong style="font-size:0.84rem; color:var(--accent-primary);" data-i18n="admin_loc_machines_heading">⚙️ Maskiner i denne gren (Primær &amp; Sekundær)</strong>
+                <p style="font-size:0.78rem; color:var(--text-muted); margin:0;" data-i18n="admin_loc_machines_desc">
+                  Vælg hvilke maskiner værkstedet har i denne gren. Primær maskine vises med det samme; sekundære maskiners særlige udfordringer vises først, når primær maskine er fuldført på valgt trin.
+                </p>
+                <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+                  <select id="locAddMachineSelect" style="flex:1; min-width:160px;"></select>
+                  <button type="button" class="btn btn-sm btn-success" id="btnAddLocBranchMachine" data-i18n="admin_btn_add_loc_machine">➕ Tilføj til gren</button>
+                  <button type="button" class="btn btn-sm btn-secondary" id="btnNewCatalogMachine" data-i18n="admin_btn_new_machine">➕ Opret maskine i katalog</button>
+                </div>
+                <div id="locBranchMachinesList"></div>
               </div>
             </div>
           </div>

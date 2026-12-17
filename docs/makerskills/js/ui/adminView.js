@@ -31,6 +31,11 @@ import {
   fetchClassOverviewData,
   fetchEnrolledClasses,
   fetchFeedbackSummary,
+  fetchGuideEvaluationSummary,
+  fetchStudentGuideUsage,
+  removeLocationBranchMachine,
+  saveLocationBranchMachine,
+  saveMachine,
   fetchLocations,
   fetchMentorshipHistory,
   fetchWorkshopsAndBranches,
@@ -49,6 +54,8 @@ import {
 import {
   calculateGlobalTitle,
   getBranchLocalizedTitle,
+  getLocationBranchMachines,
+  getMachineById,
   isSkillAchieved,
   isSkillInProgress,
   isSkillPending,
@@ -317,6 +324,14 @@ export function initAdminView(callbacks) {
     studentOverlayTab = 'mentors';
     renderStudentTreeOverlay();
   });
+  document.getElementById('btnStudentViewGuides')?.addEventListener('click', () => {
+    studentOverlayTab = 'guides';
+    renderStudentTreeOverlay();
+  });
+  document.getElementById('btnRefreshGuideEval')?.addEventListener('click', renderGuideEvaluationPanel);
+  document.getElementById('btnExportGuideEvalCsv')?.addEventListener('click', handleExportGuideEvaluationCsv);
+  document.getElementById('btnNewCatalogMachine')?.addEventListener('click', handleCreateCatalogMachine);
+  document.getElementById('btnAddLocBranchMachine')?.addEventListener('click', handleAddLocationBranchMachine);
 
   document.getElementById('btnCloseClassOverview').addEventListener('click', closeClassOverviewModal);
   document.getElementById('btnClassViewTree').addEventListener('click', () => {
@@ -410,6 +425,7 @@ async function renderAdminContent() {
   renderCustomSkillsForStaff();
   renderLocationAdminPanel();
   await renderManagedClasses();
+  await renderGuideEvaluationPanel();
   if (roles.isAdmin()) {
     await renderAdminStaffList();
   }
@@ -1436,6 +1452,7 @@ export async function renderStudentTreeOverlay() {
   document.getElementById('btnStudentViewTree').setAttribute('aria-pressed', String(studentOverlayTab === 'tree'));
   document.getElementById('btnStudentViewHistory').setAttribute('aria-pressed', String(studentOverlayTab === 'history'));
   document.getElementById('btnStudentViewMentors')?.setAttribute('aria-pressed', String(studentOverlayTab === 'mentors'));
+  document.getElementById('btnStudentViewGuides')?.setAttribute('aria-pressed', String(studentOverlayTab === 'guides'));
 
   const approveBtn = document.getElementById('btnApproveAllPending');
   approveBtn.style.display = pending.length > 0 ? 'inline-flex' : 'none';
@@ -1452,6 +1469,10 @@ export async function renderStudentTreeOverlay() {
     treeContainer.style.display = 'none';
     histContainer.style.display = 'flex';
     await renderStudentMentorshipPanel(histContainer, stu);
+  } else if (studentOverlayTab === 'guides') {
+    treeContainer.style.display = 'none';
+    histContainer.style.display = 'flex';
+    await renderStudentGuidesPanel(histContainer, stu);
   } else {
     histContainer.style.display = 'none';
     treeContainer.style.display = 'flex';
@@ -2019,6 +2040,7 @@ function syncLocationBranchFields() {
   document.getElementById('locBranchEquipDesc').value = item.description || '';
   document.getElementById('locBranchEquipImgUrl').value = item.imageUrl || '';
   document.getElementById('locBranchStatus').textContent = '';
+  renderLocationBranchMachinesUI();
 }
 
 async function handleNewLocation() {
@@ -2136,4 +2158,334 @@ async function handleSaveLocationBranch() {
   } catch (err) {
     statusEl.textContent = `${t('err_prefix')} ${err.message}`;
   }
+}
+
+
+// ============================================================================
+// MASKINKATALOG, PRIMÆR/SEKUNDÆR MASKINE PR. LOKATION & VEJLEDNINGSEVALUERING
+// ============================================================================
+function getMachinesForCanonicalCategory(catName, branchId = null) {
+  const canon = getCanonicalCategory(catName);
+  const matching = state.machines.filter(
+    (m) => (branchId && m.branchId === branchId) || getCanonicalCategory(m.category) === canon
+  );
+  return matching;
+}
+
+function renderLocationBranchMachinesUI() {
+  const listEl = document.getElementById('locBranchMachinesList');
+  const selEl = document.getElementById('locAddMachineSelect');
+  const newBtn = document.getElementById('btnNewCatalogMachine');
+  if (!listEl || !selEl) return;
+
+  if (newBtn) newBtn.style.display = roles.canManageMachines() ? 'inline-flex' : 'none';
+
+  const locId = document.getElementById('adminLocationSelect')?.value;
+  const branchSel = document.getElementById('locBranchSelect');
+  const cat = branchSel?.value || '';
+  const branchId = branchSel?.selectedOptions?.[0]?.dataset?.branchId || null;
+  const loc = state.locations.find((l) => l.id === locId);
+
+  const catMachines = getMachinesForCanonicalCategory(cat, branchId);
+  const pool = catMachines.length > 0 ? catMachines : state.machines;
+  selEl.innerHTML =
+    `<option value="">${esc(t('admin_select_machine_opt'))}</option>` +
+    pool
+      .map((m) => `<option value="${esc(m.id)}">⚙️ ${esc(m.name)}${getCanonicalCategory(m.category) !== getCanonicalCategory(cat) ? ` (${esc(m.category)})` : ''}</option>`)
+      .join('');
+
+  if (!loc || !cat) {
+    listEl.innerHTML = '';
+    return;
+  }
+
+  const { all } = getLocationBranchMachines(loc, cat, branchId);
+  if (all.length === 0) {
+    listEl.innerHTML = `<div style="font-size:0.78rem; color:var(--text-muted); font-style:italic; padding:4px 0;">${esc(t('admin_no_loc_machines'))}</div>`;
+    return;
+  }
+
+  listEl.innerHTML = '';
+  all.forEach((entry) => {
+    const m = entry.machine;
+    const row = document.createElement('div');
+    row.className = 'student-row';
+    row.style.marginBottom = '6px';
+
+    const left = document.createElement('div');
+    left.innerHTML = `
+      <strong>⚙️ ${esc(m.name)}</strong>
+      <span class="machine-role-badge ${entry.isPrimary ? 'primary' : 'secondary'}">
+        ${esc(entry.isPrimary ? t('admin_machine_primary_badge') : t('admin_machine_secondary_badge'))}
+      </span>
+    `;
+
+    const right = document.createElement('div');
+    right.style.cssText = 'display:flex; align-items:center; gap:6px; flex-wrap:wrap;';
+
+    if (!entry.isPrimary) {
+      const lbl = document.createElement('label');
+      lbl.style.cssText = 'display:inline-flex; align-items:center; gap:4px; font-size:0.76rem; color:var(--text-muted);';
+      lbl.innerHTML = `<span>${esc(t('admin_lbl_unlock_level'))}</span>`;
+      const lvlIn = document.createElement('input');
+      lvlIn.type = 'number';
+      lvlIn.min = '0';
+      lvlIn.max = '20';
+      lvlIn.value = String(entry.unlockAfterPrimaryLevel ?? 1);
+      lvlIn.style.cssText = 'width:58px; padding:4px 6px; font-size:0.8rem; text-align:center;';
+      lvlIn.addEventListener('change', async () => {
+        try {
+          await saveLocationBranchMachine({
+            locationId: loc.id,
+            branchId,
+            category: cat,
+            machineId: entry.machineId,
+            isPrimary: false,
+            unlockAfterPrimaryLevel: parseInt(lvlIn.value, 10) || 1
+          });
+          state.locations = await fetchLocations();
+          renderLocationBranchMachinesUI();
+          cbs.onAppChanged();
+        } catch (err) {
+          alert(`${t('err_prefix')} ${err.message}`);
+        }
+      });
+      lbl.appendChild(lvlIn);
+      right.appendChild(lbl);
+
+      const primBtn = document.createElement('button');
+      primBtn.type = 'button';
+      primBtn.className = 'btn btn-sm btn-secondary';
+      primBtn.textContent = t('admin_btn_make_primary');
+      primBtn.addEventListener('click', async () => {
+        try {
+          await saveLocationBranchMachine({
+            locationId: loc.id,
+            branchId,
+            category: cat,
+            machineId: entry.machineId,
+            isPrimary: true,
+            unlockAfterPrimaryLevel: 0
+          });
+          state.locations = await fetchLocations();
+          renderLocationBranchMachinesUI();
+          cbs.onAppChanged();
+        } catch (err) {
+          alert(`${t('err_prefix')} ${err.message}`);
+        }
+      });
+      right.appendChild(primBtn);
+    }
+
+    const delBtn = document.createElement('button');
+    delBtn.type = 'button';
+    delBtn.className = 'btn btn-sm btn-danger';
+    delBtn.textContent = '✕';
+    delBtn.addEventListener('click', async () => {
+      try {
+        await removeLocationBranchMachine(entry.id);
+        state.locations = await fetchLocations();
+        renderLocationBranchMachinesUI();
+        cbs.onAppChanged();
+      } catch (err) {
+        alert(`${t('err_prefix')} ${err.message}`);
+      }
+    });
+    right.appendChild(delBtn);
+
+    row.append(left, right);
+    listEl.appendChild(row);
+  });
+}
+
+async function handleCreateCatalogMachine() {
+  if (!roles.canManageMachines()) return;
+  const branchSel = document.getElementById('locBranchSelect');
+  const cat = branchSel?.value || 'Folieskæring';
+  const branchId = branchSel?.selectedOptions?.[0]?.dataset?.branchId || null;
+
+  const name = prompt(t('admin_prompt_machine_name'));
+  if (!name?.trim()) return;
+  const desc = prompt(t('admin_prompt_machine_desc'), '') || '';
+
+  try {
+    const created = await saveMachine({
+      name: name.trim(),
+      category: cat,
+      branchId,
+      description: desc.trim()
+    });
+    const catalog = await fetchCatalog();
+    state.machines = catalog.machines;
+    renderLocationBranchMachinesUI();
+    const sel = document.getElementById('locAddMachineSelect');
+    if (sel) sel.value = created.id;
+    alert(tf('admin_machine_created', { name: created.name }));
+  } catch (err) {
+    alert(`${t('err_prefix')} ${err.message}`);
+  }
+}
+
+async function handleAddLocationBranchMachine() {
+  const locId = document.getElementById('adminLocationSelect')?.value;
+  const branchSel = document.getElementById('locBranchSelect');
+  const cat = branchSel?.value;
+  const branchId = branchSel?.selectedOptions?.[0]?.dataset?.branchId || null;
+  const machineId = document.getElementById('locAddMachineSelect')?.value;
+  if (!locId || !cat || !machineId) return;
+
+  const loc = state.locations.find((l) => l.id === locId);
+  const existing = getLocationBranchMachines(loc, cat, branchId).all;
+  const isFirst = existing.length === 0;
+
+  try {
+    await saveLocationBranchMachine({
+      locationId: locId,
+      branchId,
+      category: cat,
+      machineId,
+      isPrimary: isFirst,
+      unlockAfterPrimaryLevel: isFirst ? 0 : 2
+    });
+    state.locations = await fetchLocations();
+    renderLocationBranchMachinesUI();
+    cbs.onAppChanged();
+  } catch (err) {
+    alert(`${t('err_prefix')} ${err.message}`);
+  }
+}
+
+let lastGuideEvalRows = [];
+
+async function renderGuideEvaluationPanel() {
+  const listEl = document.getElementById('adminGuideEvalList');
+  if (!listEl || !roles.isStaff()) return;
+
+  listEl.innerHTML = `<span style="font-size:0.82rem; color:var(--text-muted);">${esc(t('loading_short'))}</span>`;
+  try {
+    const rows = await fetchGuideEvaluationSummary();
+    lastGuideEvalRows = rows;
+    if (!rows.length) {
+      listEl.innerHTML = `<span style="font-size:0.82rem; color:var(--text-muted);">${esc(t('admin_guide_eval_empty'))}</span>`;
+      return;
+    }
+
+    const skillMap = getLangSkillMetaMap();
+    listEl.innerHTML = rows
+      .map((r) => {
+        const sk = skillMap.get(r.skill_id);
+        const ratingBadge = r.feedback_count > 0 && r.avg_guide_rating !== null
+          ? `<span class="guide-eval-pill good">${esc(tf('admin_guide_eval_rating', { avg: r.avg_guide_rating, count: r.feedback_count }))}</span>`
+          : `<span class="guide-eval-pill muted">${esc(t('admin_guide_eval_no_rating'))}</span>`;
+        const machTag = r.machine_name ? ` • ⚙️ ${esc(r.machine_name)}` : '';
+        return `
+          <div class="student-row" style="align-items:flex-start;">
+            <div>
+              <strong>${esc(r.title || r.url || r.guide_type)}</strong>
+              <span style="font-size:0.74rem; color:var(--text-muted); margin-left:4px;">[${esc(r.guide_type)}]</span><br>
+              <span style="font-size:0.76rem; color:var(--text-muted);">
+                ${esc(sk?.shortDesc || r.skill_id)}${sk?.cat ? ` (${esc(sk.cat)})` : ''}${machTag}
+              </span>
+            </div>
+            <div style="display:flex; flex-direction:column; align-items:flex-end; gap:4px;">
+              ${ratingBadge}
+              <span style="font-size:0.74rem; color:var(--text-muted);">${esc(tf('admin_guide_eval_users', { users: r.unique_users_used, views: r.total_views }))}</span>
+            </div>
+          </div>
+        `;
+      })
+      .join('');
+  } catch (err) {
+    listEl.innerHTML = `<span style="font-size:0.8rem; color:var(--text-muted);">${esc(t('admin_guide_eval_empty'))}</span>`;
+  }
+}
+
+async function handleExportGuideEvaluationCsv() {
+  try {
+    const rowsData = lastGuideEvalRows.length ? lastGuideEvalRows : await fetchGuideEvaluationSummary();
+    if (!rowsData.length) return alert(t('admin_guide_eval_empty'));
+
+    const skillMap = getLangSkillMetaMap();
+    const csvRows = [
+      ['guide_id', 'skill_id', 'skill_title', 'branch', 'lang', 'guide_title', 'guide_type', 'machine_name', 'url', 'unique_users_used', 'total_views', 'feedback_count', 'avg_guide_rating', 'diff_too_easy', 'diff_just_right', 'diff_too_hard', 'last_used_at']
+    ];
+    rowsData.forEach((r) => {
+      const sk = skillMap.get(r.skill_id);
+      csvRows.push([
+        r.guide_id,
+        r.skill_id,
+        sk?.shortDesc || '',
+        sk?.cat || '',
+        r.lang,
+        r.title,
+        r.guide_type,
+        r.machine_name,
+        r.url,
+        r.unique_users_used,
+        r.total_views,
+        r.feedback_count,
+        r.avg_guide_rating ?? '',
+        r.diff_too_easy,
+        r.diff_just_right,
+        r.diff_too_hard,
+        r.last_used_at || ''
+      ]);
+    });
+    downloadCSV(`makerskilltree-guide-evaluation-${getTodayDateKey()}.csv`, csvRows);
+  } catch (err) {
+    alert(`${t('err_prefix')} ${err.message}`);
+  }
+}
+
+async function renderStudentGuidesPanel(container, stu) {
+  container.innerHTML = `<div class="history-empty">${esc(t('loading_short'))}</div>`;
+  const rows = await fetchStudentGuideUsage(stu.id);
+  if (!rows.length) {
+    container.innerHTML = `<div class="history-empty">${esc(t('student_guides_empty'))}</div>`;
+    return;
+  }
+
+  const totalViews = rows.reduce((sum, r) => sum + (parseInt(r.view_count, 10) || 1), 0);
+  const skillMap = getLangSkillMetaMap();
+
+  container.innerHTML = `
+    <div class="history-summary-grid">
+      <div class="history-stat-card">
+        <span class="history-stat-label">${esc(t('student_guides_tab'))}</span>
+        <span class="history-stat-value">${rows.length}</span>
+      </div>
+      <div class="history-stat-card">
+        <span class="history-stat-label">${esc(t('tab_guide'))} (×)</span>
+        <span class="history-stat-value" style="color:var(--accent-primary);">${totalViews}</span>
+      </div>
+    </div>
+    <section class="history-day-group">
+      <div class="history-day-header">
+        <span>${esc(t('student_guides_tab'))}</span>
+        <span>${rows.length} • ${totalViews}×</span>
+      </div>
+      <div class="history-day-list">
+        ${rows
+          .map((r) => {
+            const sk = skillMap.get(r.skill_id);
+            const dt = r.last_used_at ? formatDateHeading(toLocalDateKey(new Date(r.last_used_at))) : '';
+            const tm = r.last_used_at ? formatClockTime(r.last_used_at) : '';
+            const mach = r.machine_name ? ` • ⚙️ ${esc(r.machine_name)}` : '';
+            return `
+              <div class="history-entry-row">
+                <div class="history-entry-main">
+                  <span class="history-entry-time">${esc(tm)}</span>
+                  <div>
+                    <div><strong>${esc(r.guide_title)}</strong> <span style="font-size:0.75rem; color:var(--text-muted);">[${esc(r.guide_type)}]</span></div>
+                    <div class="history-entry-meta">${esc(sk?.shortDesc || r.skill_id)}${sk?.cat ? ` • ${esc(sk.cat)}` : ''}${mach} • ${esc(dt)}</div>
+                  </div>
+                </div>
+                <strong style="color:var(--active-achieved); white-space:nowrap;">${esc(tf('guide_used_count', { count: r.view_count }))}</strong>
+              </div>
+            `;
+          })
+          .join('')}
+      </div>
+    </section>
+  `;
 }

@@ -15,6 +15,7 @@ export const state = {
   viewMode: localStorage.getItem('ms_viewMode') || 'tree',
   treeStyle: localStorage.getItem('ms_treeStyle') || 'hex',
   selectedViewFilter: localStorage.getItem('ms_selectedViewFilter') || 'MAKER_DEFAULT',
+  activeLocationId: localStorage.getItem('ms_activeLocationId') || '',
   hiddenCats: safeParseStorage('ms_hiddenCats', []),
   hiddenBranchIds: safeParseStorage('ms_hiddenBranchIds', []),
 
@@ -36,6 +37,8 @@ export const state = {
   availableCatalogLangs: ['da', 'en', 'is'],
 
   allSkills: [],
+  machines: [],
+  skillGuides: [],
   locations: [],
   levelThresholds: {},
   skillConnections: [],
@@ -43,6 +46,7 @@ export const state = {
   userProgress: {},
   userVerifiedBy: {},
   userProofPaths: {},
+  userGuideUsage: safeParseStorage('ms_local_guide_usage', {}),
   signedUrlCache: {},
 
   expandedDomains: new Set(),
@@ -74,6 +78,7 @@ export const roles = {
   isTeacher: () => state.role === 'teacher',
   isStaff: () => ['teacher', 'superuser', 'admin'].includes(state.role),
   canManageClasses: () => ['teacher', 'superuser', 'admin'].includes(state.role),
+  canManageMachines: () => ['superuser', 'admin'].includes(state.role),
   canEditActiveWorkshop: () => state.role === 'admin' || state.myWorkshopIds.has(state.activeWorkshopId),
   canEditOfficialTree: () => state.role === 'admin' || state.myWorkshopIds.has(state.activeWorkshopId),
   canCreateAnyCustomSkill: () => ['superuser', 'admin'].includes(state.role)

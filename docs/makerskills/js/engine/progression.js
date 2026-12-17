@@ -2,6 +2,7 @@ import {
   DEFAULT_POINTS,
   DEFAULT_THRESHOLD,
   DOMAIN_MAP,
+  getCanonicalCategory,
   getPairedCategory,
   matchesCategoryList,
   normalizeLang
@@ -37,13 +38,263 @@ export function getBranchLocalizedTitle(branch, lang = state.lang) {
   );
 }
 
+export function getMachineById(machineId) {
+  if (!machineId) return null;
+  return state.machines.find((m) => m.id === machineId) || null;
+}
+
+export function getActiveLocation(overrideLocationId = null) {
+  if (overrideLocationId) {
+    return state.locations.find((l) => l.id === overrideLocationId) || null;
+  }
+  const selectedClass = state.enrolledClasses.find((c) => c.id === state.selectedViewFilter && c.locationId);
+  if (selectedClass?.locationId) {
+    return state.locations.find((l) => l.id === selectedClass.locationId) || null;
+  }
+  if (state.activeLocationId) {
+    const manual = state.locations.find((l) => l.id === state.activeLocationId);
+    if (manual) return manual;
+  }
+  const fallbackClass = state.enrolledClasses.find((c) => c.locationId);
+  if (fallbackClass?.locationId) {
+    return state.locations.find((l) => l.id === fallbackClass.locationId) || null;
+  }
+  const wsLocs = state.locations.filter((l) => l.workshopId === state.activeWorkshopId);
+  if (wsLocs.length === 1) return wsLocs[0];
+  return state.locations.length === 1 ? state.locations[0] : null;
+}
+
+export function getLocationBranchMachines(location, catName, branchId = null) {
+  if (!location) return { primary: null, secondaries: [], all: [] };
+  const canonical = getCanonicalCategory(catName);
+  const rawList =
+    (branchId && location.branchMachinesById?.[branchId]) ||
+    location.branchMachines?.[canonical] ||
+    location.branchMachines?.[catName] ||
+    location.branchMachines?.[getPairedCategory(catName)] ||
+    [];
+
+  if (!rawList || rawList.length === 0) {
+    return { primary: null, secondaries: [], all: [] };
+  }
+
+  const enriched = rawList
+    .map((entry) => ({
+      ...entry,
+      machine: getMachineById(entry.machineId)
+    }))
+    .filter((entry) => entry.machine);
+
+  if (enriched.length === 0) {
+    return { primary: null, secondaries: [], all: [] };
+  }
+
+  const primary = enriched.find((e) => e.isPrimary) || enriched[0];
+  const secondaries = enriched.filter((e) => e.machineId !== primary.machineId);
+  return { primary, secondaries, all: [primary, ...secondaries] };
+}
+
+// Beregn højeste gennemførte trin på den primære maskine (generelle + primær-maskine udfordringer)
+export function getCompletedPrimaryLevel(catName, catSkills, progressMap, location = null) {
+  const loc = location ?? getActiveLocation();
+  const branchId = catSkills[0]?.branchId || null;
+  const { primary } = getLocationBranchMachines(loc, catName, branchId);
+  const primaryId = primary?.machineId || null;
+
+  const primaryScoped = catSkills.filter(
+    (s) => s.isOfficial && (!s.machineId || (primaryId && s.machineId === primaryId))
+  );
+  if (primaryScoped.length === 0) return 0;
+
+  const uniqueLevels = [...new Set(primaryScoped.map((s) => parseInt(s.level, 10) || 1))].sort((a, b) => a - b);
+  let highestCompleted = 0;
+
+  for (let i = 0; i < uniqueLevels.length; i++) {
+    const lvl = uniqueLevels[i];
+    const lvlSkills = primaryScoped.filter((s) => (parseInt(s.level, 10) || 1) === lvl);
+    const totalPts = lvlSkills.reduce((sum, s) => sum + (s.points ?? DEFAULT_POINTS), 0);
+    const earnedPts = lvlSkills.reduce(
+      (sum, s) => sum + (isSkillAchieved(progressMap, s.id) ? (s.points ?? DEFAULT_POINTS) : 0),
+      0
+    );
+    const configuredTh = getThreshold(state.lang, catName, lvl, state.levelThresholds, branchId);
+    const effectiveTh = totalPts > 0 ? Math.min(configuredTh, totalPts) : 0;
+    const isTopLevel = i === uniqueLevels.length - 1;
+    const allAchieved = lvlSkills.length > 0 && lvlSkills.every((s) => isSkillAchieved(progressMap, s.id));
+
+    const levelPassed = isTopLevel
+      ? allAchieved
+      : (earnedPts >= effectiveTh && (earnedPts > 0 || allAchieved));
+
+    if (levelPassed) {
+      highestCompleted = lvl;
+    } else {
+      break;
+    }
+  }
+
+  return highestCompleted;
+}
+
+export function getUnlockedMachineIdsForBranch(catName, catSkills, progressMap, location = null) {
+  const loc = location ?? getActiveLocation();
+  const branchId = catSkills[0]?.branchId || null;
+  const { primary, secondaries, all } = getLocationBranchMachines(loc, catName, branchId);
+
+  if (all.length === 0) {
+    return { configured: false, primaryId: null, unlockedIds: new Set(), completedPrimaryLevel: 0 };
+  }
+
+  const completedPrimaryLevel = getCompletedPrimaryLevel(catName, catSkills, progressMap, loc);
+  const unlockedIds = new Set([primary.machineId]);
+
+  secondaries.forEach((sec) => {
+    const reqLvl = parseInt(sec.unlockAfterPrimaryLevel, 10) || 1;
+    if (completedPrimaryLevel >= reqLvl) {
+      unlockedIds.add(sec.machineId);
+    }
+  });
+
+  return {
+    configured: true,
+    primaryId: primary.machineId,
+    unlockedIds,
+    completedPrimaryLevel
+  };
+}
+
+export function applyLocationMachineFilter(skillsList, progressMap = state.userProgress, location = null) {
+  const loc = location ?? getActiveLocation();
+  if (!loc) return skillsList;
+
+  const byCat = new Map();
+  skillsList.forEach((s) => {
+    if (!byCat.has(s.cat)) byCat.set(s.cat, []);
+    byCat.get(s.cat).push(s);
+  });
+
+  const result = [];
+  byCat.forEach((catSkills, catName) => {
+    const info = getUnlockedMachineIdsForBranch(catName, catSkills, progressMap, loc);
+    if (!info.configured) {
+      catSkills.forEach((s) => result.push(s));
+      return;
+    }
+
+    const locMachines = getLocationBranchMachines(loc, catName, catSkills[0]?.branchId || null);
+    const configuredIds = new Set(locMachines.all.map((m) => m.machineId));
+
+    catSkills.forEach((s) => {
+      // Generel udfordring (ingen specifik maskine) -> altid med
+      if (!s.machineId) {
+        result.push(s);
+        return;
+      }
+      // Allerede opnået af brugeren -> bevar altid historik
+      if (isSkillAchieved(progressMap, s.id)) {
+        result.push(s);
+        return;
+      }
+      // Maskine findes ikke i denne lokations opsætning -> skjul
+      if (!configuredIds.has(s.machineId)) {
+        return;
+      }
+      // Primær maskine eller oplåst sekundær maskine -> vis
+      if (info.unlockedIds.has(s.machineId)) {
+        result.push(s);
+      }
+    });
+  });
+
+  return result;
+}
+
+function inferGuideTypeFromUrl(url, content) {
+  const u = String(url || '').trim();
+  if (!u && content) return 'text';
+  if (/(youtube\.com|youtu\.be|vimeo\.com|\.(mp4|webm|ogg)(\?.*)?$)/i.test(u)) return 'video';
+  if (/\.svg(\?.*)?$/i.test(u)) return 'image_vector';
+  if (/\.(jpe?g|png|webp|gif)(\?.*)?$/i.test(u)) return 'image_raster';
+  return 'url';
+}
+
+export function getVisibleGuidesForSkill(skill, progressMap = state.userProgress, location = null) {
+  if (!skill) return [];
+  const normLang = normalizeLang(skill.lang || state.lang);
+  const allForSkill = state.skillGuides.filter((g) => g.skillId === skill.id && g.isActive !== false);
+
+  // Vælg på aktivt sprog med fallback til en / da / alle hvis ingen på aktivt sprog
+  let langGuides = allForSkill.filter((g) => normalizeLang(g.lang) === normLang);
+  if (langGuides.length === 0 && normLang !== 'en') {
+    langGuides = allForSkill.filter((g) => normalizeLang(g.lang) === 'en');
+  }
+  if (langGuides.length === 0 && normLang !== 'da') {
+    langGuides = allForSkill.filter((g) => normalizeLang(g.lang) === 'da');
+  }
+  if (langGuides.length === 0) {
+    langGuides = allForSkill;
+  }
+
+  // Fallback til eksisterende legacy guideUrl / guideText hvis skill_guides er tom for denne udfordring
+  if (langGuides.length === 0 && (skill.guideUrl || skill.guideText)) {
+    langGuides = [
+      {
+        id: `legacy_${skill.id}_${normLang}`,
+        skillId: skill.id,
+        lang: normLang,
+        title: skill.shortDesc || t('tab_guide'),
+        guideType: inferGuideTypeFromUrl(skill.guideUrl, skill.guideText),
+        url: skill.guideUrl || '',
+        content: skill.guideText || '',
+        machineId: skill.machineId || null,
+        sortOrder: 10,
+        isActive: true,
+        isLegacy: true
+      }
+    ];
+  }
+
+  const loc = location ?? getActiveLocation();
+  if (!loc) {
+    return [...langGuides].sort((a, b) => (a.sortOrder ?? 100) - (b.sortOrder ?? 100));
+  }
+
+  const rawWsSkills = resolveWorkshopSkills(state.activeWorkshopId, state.lang, progressMap, {
+    applyMachineFilter: false
+  });
+  const catSkills = rawWsSkills.filter((s) => s.cat === skill.cat);
+  const branchInfo = getUnlockedMachineIdsForBranch(skill.cat, catSkills, progressMap, loc);
+
+  if (!branchInfo.configured) {
+    return [...langGuides].sort((a, b) => (a.sortOrder ?? 100) - (b.sortOrder ?? 100));
+  }
+
+  // Hvis selve udfordringen er rettet mod en bestemt maskine, vis kun generelle + den maskines vejledninger
+  const filtered = langGuides.filter((g) => {
+    if (!g.machineId) return true;
+    if (skill.machineId) return g.machineId === skill.machineId;
+    return branchInfo.unlockedIds.has(g.machineId);
+  });
+
+  // Sortér så primær/specifik maskines vejledninger vises øverst, ellers sortOrder
+  return filtered.sort((a, b) => {
+    const aSpec = a.machineId ? 0 : 1;
+    const bSpec = b.machineId ? 0 : 1;
+    if (aSpec !== bSpec) return aSpec - bSpec;
+    return (a.sortOrder ?? 100) - (b.sortOrder ?? 100);
+  });
+}
+
 export function resolveWorkshopSkills(
   workshopId = state.activeWorkshopId,
   lang = state.lang,
-  progressMap = state.userProgress
+  progressMap = state.userProgress,
+  { applyMachineFilter = true, location = null } = {}
 ) {
   const normLang = normalizeLang(lang);
   const hasBranchModel = state.branches.length > 0 && state.subscriptions.length > 0;
+
+  let resolved = [];
 
   if (!hasBranchModel) {
     const byId = new Map();
@@ -52,67 +303,67 @@ export function resolveWorkshopSkills(
       if (!byId.has(s.id)) byId.set(s.id, []);
       byId.get(s.id).push(s);
     });
-    const out = [];
     byId.forEach((variants) => {
       const exact = variants.find((v) => v.lang === normLang && v.shortDesc);
       const enRow = variants.find((v) => v.lang === 'en' && v.shortDesc);
       const daRow = variants.find((v) => v.lang === 'da' && v.shortDesc);
       const chosen = exact || enRow || daRow || variants[0];
       if (!chosen) return;
-      out.push({
+      resolved.push({
         ...chosen,
         domain: chosen.domain || DOMAIN_MAP[chosen.cat] || '💻 Software',
         isFallbackLang: chosen.lang !== normLang,
         sourceLang: chosen.lang
       });
     });
-    return out;
-  }
+  } else {
+    const branchMap = new Map(state.branches.map((b) => [b.id, b]));
+    const activeSubs = state.subscriptions
+      .filter((sub) => sub.workshopId === workshopId && sub.isActive)
+      .sort((a, b) => a.sortOrder - b.sortOrder);
 
-  const branchMap = new Map(state.branches.map((b) => [b.id, b]));
-  const activeSubs = state.subscriptions
-    .filter((sub) => sub.workshopId === workshopId && sub.isActive)
-    .sort((a, b) => a.sortOrder - b.sortOrder);
+    const subBranchIds = new Set(activeSubs.map((s) => s.branchId));
+    const skillsByBranch = new Map();
+    state.allSkills.forEach((s) => {
+      if (!s.branchId || !subBranchIds.has(s.branchId)) return;
+      if (s.archivedAt && !isSkillAchieved(progressMap, s.id)) return;
+      if (!skillsByBranch.has(s.branchId)) skillsByBranch.set(s.branchId, new Map());
+      const idMap = skillsByBranch.get(s.branchId);
+      if (!idMap.has(s.id)) idMap.set(s.id, []);
+      idMap.get(s.id).push(s);
+    });
 
-  const subBranchIds = new Set(activeSubs.map((s) => s.branchId));
-  const skillsByBranch = new Map();
-  state.allSkills.forEach((s) => {
-    if (!s.branchId || !subBranchIds.has(s.branchId)) return;
-    if (s.archivedAt && !isSkillAchieved(progressMap, s.id)) return;
-    if (!skillsByBranch.has(s.branchId)) skillsByBranch.set(s.branchId, new Map());
-    const idMap = skillsByBranch.get(s.branchId);
-    if (!idMap.has(s.id)) idMap.set(s.id, []);
-    idMap.get(s.id).push(s);
-  });
+    activeSubs.forEach((sub) => {
+      const branch = branchMap.get(sub.branchId);
+      if (!branch) return;
+      const branchTitle = getBranchLocalizedTitle(branch, normLang);
+      const idMap = skillsByBranch.get(branch.id);
+      if (!idMap) return;
 
-  const resolved = [];
-  activeSubs.forEach((sub) => {
-    const branch = branchMap.get(sub.branchId);
-    if (!branch) return;
-    const branchTitle = getBranchLocalizedTitle(branch, normLang);
-    const idMap = skillsByBranch.get(branch.id);
-    if (!idMap) return;
+      idMap.forEach((variants) => {
+        const exact = variants.find((v) => v.lang === normLang && v.shortDesc);
+        const enRow = variants.find((v) => v.lang === 'en' && v.shortDesc);
+        const defRow = variants.find((v) => v.lang === branch.defaultLang && v.shortDesc);
+        const daRow = variants.find((v) => v.lang === 'da' && v.shortDesc);
+        const chosen = exact || enRow || defRow || daRow || variants[0];
+        if (!chosen) return;
 
-    idMap.forEach((variants) => {
-      const exact = variants.find((v) => v.lang === normLang && v.shortDesc);
-      const enRow = variants.find((v) => v.lang === 'en' && v.shortDesc);
-      const defRow = variants.find((v) => v.lang === branch.defaultLang && v.shortDesc);
-      const daRow = variants.find((v) => v.lang === 'da' && v.shortDesc);
-      const chosen = exact || enRow || defRow || daRow || variants[0];
-      if (!chosen) return;
-
-      resolved.push({
-        ...chosen,
-        branchId: branch.id,
-        domain: branch.domain || chosen.domain || '💻 Software',
-        cat: branchTitle || chosen.cat,
-        subscriptionType: sub.subscriptionType,
-        isFallbackLang: chosen.lang !== normLang,
-        sourceLang: chosen.lang
+        resolved.push({
+          ...chosen,
+          branchId: branch.id,
+          domain: branch.domain || chosen.domain || '💻 Software',
+          cat: branchTitle || chosen.cat,
+          subscriptionType: sub.subscriptionType,
+          isFallbackLang: chosen.lang !== normLang,
+          sourceLang: chosen.lang
+        });
       });
     });
-  });
+  }
 
+  if (applyMachineFilter) {
+    return applyLocationMachineFilter(resolved, progressMap, location);
+  }
   return resolved;
 }
 

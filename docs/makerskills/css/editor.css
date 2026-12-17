@@ -274,3 +274,42 @@
   .ve-inspector { width: 100%; max-height: 45vh; border-left: none; border-top: 1px solid var(--inactive-border); }
   .ve-row-meta { width: 155px; }
 }
+
+
+/* Vejlednings-builder og maskin-badge i Visuel Editor */
+.ve-card-machine-pill {
+  font-size: 0.64rem;
+  font-weight: 800;
+  background: var(--inner-bg);
+  color: var(--accent-primary);
+  border: 1px solid var(--accent-primary);
+  border-radius: 999px;
+  padding: 1px 6px;
+  max-width: 118px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ve-guide-item-box {
+  background: var(--inner-bg);
+  border: 1px solid var(--inactive-border);
+  border-radius: 6px;
+  padding: 8px;
+  margin-bottom: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.ve-guide-item-box input,
+.ve-guide-item-box select,
+.ve-guide-item-box textarea {
+  padding: 6px 8px;
+  font-size: 0.8rem;
+}
+.ve-guide-item-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}

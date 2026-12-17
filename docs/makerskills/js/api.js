@@ -6,11 +6,12 @@ import {
   SUPABASE_ANON_KEY,
   SUPABASE_URL,
   UI_LOCALE_CODES,
+  getCanonicalCategory,
   normalizeLang
 } from './config.js';
 import { state } from './state.js';
 import { getDateLocale, t, tf } from './i18n.js';
-import { sanitizeIcon } from './utils.js';
+import { compressImageToBlob, sanitizeIcon } from './utils.js';
 
 export const supabaseClient = window.supabase
   ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
@@ -20,6 +21,7 @@ export function skillRowFromDb(s) {
   return {
     lang: normalizeLang(s.lang),
     branchId: s.branch_id || null,
+    machineId: s.machine_id || null,
     domain: s.domain || DOMAIN_MAP[s.category] || '💻 Software',
     cat: s.category,
     catTitle: s.category_title || '#',
@@ -60,6 +62,7 @@ export function skillRowToDb(s) {
     info_text: (s.infoText || '').trim(),
     is_official: s.isOfficial !== false,
     require_proof: !!s.requireProof,
+    machine_id: s.machineId || null,
     created_by: s.createdBy || null,
     visibility: s.visibility || 'public',
     version: parseInt(s.version, 10) || 1
@@ -67,6 +70,33 @@ export function skillRowToDb(s) {
   if (s.branchId) row.branch_id = s.branchId;
   if (s.archivedAt !== undefined) row.archived_at = s.archivedAt;
   return row;
+}
+
+export function guideRowFromDb(g) {
+  return {
+    id: g.id,
+    skillId: g.skill_id,
+    lang: normalizeLang(g.lang),
+    title: g.title || '',
+    guideType: g.guide_type || 'url',
+    url: g.url || '',
+    content: g.content || '',
+    machineId: g.machine_id || null,
+    sortOrder: parseInt(g.sort_order, 10) || 100,
+    isActive: g.is_active !== false
+  };
+}
+
+export function machineRowFromDb(m) {
+  return {
+    id: m.id,
+    slug: m.slug || '',
+    name: m.name || '',
+    category: m.category || '',
+    branchId: m.branch_id || null,
+    description: m.description || '',
+    imageUrl: m.image_url || ''
+  };
 }
 
 export async function getSession() {
@@ -150,15 +180,20 @@ export async function fetchWorkshopsAndBranches(userId = null) {
 }
 
 export async function fetchCatalog() {
-  const [skillsRes, thRes, connRes] = await Promise.all([
+  const [skillsRes, thRes, connRes, guidesRes, machinesRes] = await Promise.all([
     supabaseClient.from('skills').select('*').order('level', { ascending: true }),
     supabaseClient.from('skill_level_thresholds').select('*'),
-    supabaseClient.from('skill_connections').select('*')
+    supabaseClient.from('skill_connections').select('*'),
+    supabaseClient.from('skill_guides').select('*').eq('is_active', true).order('sort_order', { ascending: true }).then((r) => r).catch(() => ({ data: [], error: null })),
+    supabaseClient.from('machines').select('*').order('name', { ascending: true }).then((r) => r).catch(() => ({ data: [], error: null }))
   ]);
 
   if (skillsRes.error) throw skillsRes.error;
 
   const skills = (skillsRes.data || []).map(skillRowFromDb);
+  const guides = guidesRes?.error ? [] : (guidesRes?.data || []).map(guideRowFromDb);
+  const machines = machinesRes?.error ? [] : (machinesRes?.data || []).map(machineRowFromDb);
+
   const thresholds = {};
   (thRes.data || []).forEach((r) => {
     const lang = normalizeLang(r.lang);
@@ -180,7 +215,199 @@ export async function fetchCatalog() {
   skills.forEach((s) => langSet.add(s.lang));
   const availableCatalogLangs = Array.from(langSet);
 
-  return { skills, thresholds, connections, availableCatalogLangs };
+  return { skills, guides, machines, thresholds, connections, availableCatalogLangs };
+}
+
+export async function fetchUserGuideUsage(userId) {
+  if (!supabaseClient || !userId) return {};
+  const { data, error } = await supabaseClient
+    .from('skill_guide_usage')
+    .select('guide_id, skill_id, view_count, last_used_at, machine_id')
+    .eq('user_id', userId);
+  if (error) return {};
+  const map = {};
+  (data || []).forEach((r) => {
+    map[r.guide_id] = {
+      guideId: r.guide_id,
+      skillId: r.skill_id,
+      viewCount: parseInt(r.view_count, 10) || 1,
+      lastUsedAt: r.last_used_at || null,
+      machineId: r.machine_id || null
+    };
+  });
+  return map;
+}
+
+export async function logSkillGuideUsage({ skillId, guideId, locationId = null, machineId = null }) {
+  if (!guideId || !skillId) return null;
+  const prev = state.userGuideUsage[guideId];
+  const nextEntry = {
+    guideId,
+    skillId,
+    viewCount: (prev?.viewCount || 0) + 1,
+    lastUsedAt: new Date().toISOString(),
+    machineId: machineId || prev?.machineId || null
+  };
+  state.userGuideUsage[guideId] = nextEntry;
+
+  if (!state.user || !supabaseClient || String(guideId).startsWith('legacy_')) {
+    try {
+      localStorage.setItem('ms_local_guide_usage', JSON.stringify(state.userGuideUsage));
+    } catch {}
+    return nextEntry;
+  }
+
+  const { data, error } = await supabaseClient.rpc('log_skill_guide_usage', {
+    p_skill_id: skillId,
+    p_guide_id: guideId,
+    p_location_id: locationId || null,
+    p_machine_id: machineId || null
+  });
+  if (!error && data) {
+    state.userGuideUsage[guideId] = {
+      guideId: data.guide_id,
+      skillId: data.skill_id,
+      viewCount: parseInt(data.view_count, 10) || nextEntry.viewCount,
+      lastUsedAt: data.last_used_at || nextEntry.lastUsedAt,
+      machineId: data.machine_id || null
+    };
+  }
+  return state.userGuideUsage[guideId];
+}
+
+export async function fetchStudentGuideUsage(targetUserId) {
+  if (!supabaseClient || !targetUserId) return [];
+  const { data, error } = await supabaseClient.rpc('get_student_guide_usage', {
+    p_user_id: targetUserId
+  });
+  if (error) return [];
+  return data || [];
+}
+
+export async function fetchGuideEvaluationSummary() {
+  if (!supabaseClient) return [];
+  const { data, error } = await supabaseClient.rpc('get_guide_evaluation_summary');
+  if (error) throw error;
+  return data || [];
+}
+
+export async function uploadGuideMedia(skillId, file) {
+  if (!supabaseClient || !file) throw new Error(t('err_no_supabase'));
+  const safeId = String(skillId || 'guide').replace(/[^a-zA-Z0-9_-]/g, '_');
+  const isSvg = file.type === 'image/svg+xml' || /\.svg$/i.test(file.name || '');
+
+  let uploadBlob = file;
+  let ext = 'jpg';
+  let contentType = 'image/jpeg';
+
+  if (isSvg) {
+    ext = 'svg';
+    contentType = 'image/svg+xml';
+  } else {
+    uploadBlob = await compressImageToBlob(file, 1600, 0.86);
+    ext = 'jpg';
+    contentType = 'image/jpeg';
+  }
+
+  const filePath = `${safeId}/${Date.now()}_${Math.random().toString(36).slice(2, 7)}.${ext}`;
+  const { error } = await supabaseClient.storage
+    .from('guide-media')
+    .upload(filePath, uploadBlob, { contentType, upsert: true });
+  if (error) throw error;
+
+  const { data } = supabaseClient.storage.from('guide-media').getPublicUrl(filePath);
+  return {
+    url: data?.publicUrl || '',
+    guideType: isSvg ? 'image_vector' : 'image_raster'
+  };
+}
+
+export async function saveMachine({ id = null, name, category, branchId = null, description = '', imageUrl = '' }) {
+  const cleanName = String(name || '').trim();
+  const canonicalCat = getCanonicalCategory(category);
+  const slugBase = cleanName
+    .toLowerCase()
+    .replace(/æ/g, 'ae')
+    .replace(/ø/g, 'oe')
+    .replace(/å/g, 'aa')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '') || 'machine';
+
+  const payload = {
+    name: cleanName,
+    category: canonicalCat,
+    branch_id: branchId || null,
+    description: String(description || '').trim(),
+    image_url: String(imageUrl || '').trim(),
+    updated_at: new Date().toISOString()
+  };
+
+  if (id) {
+    const { data, error } = await supabaseClient
+      .from('machines')
+      .update(payload)
+      .eq('id', id)
+      .select()
+      .single();
+    if (error) throw error;
+    return machineRowFromDb(data);
+  }
+
+  const slug = `${slugBase}-${Date.now().toString(36)}`;
+  const { data, error } = await supabaseClient
+    .from('machines')
+    .insert({ ...payload, slug, created_by: state.user?.id || null })
+    .select()
+    .single();
+  if (error) throw error;
+  return machineRowFromDb(data);
+}
+
+export async function deleteMachine(machineId) {
+  const { error } = await supabaseClient.from('machines').delete().eq('id', machineId);
+  if (error) throw error;
+}
+
+export async function saveLocationBranchMachine({
+  locationId,
+  branchId = null,
+  category,
+  machineId,
+  isPrimary = false,
+  unlockAfterPrimaryLevel = 1,
+  sortOrder = 100
+}) {
+  const canonicalCat = getCanonicalCategory(category);
+  if (isPrimary) {
+    await supabaseClient
+      .from('location_branch_machines')
+      .update({ is_primary: false, updated_at: new Date().toISOString() })
+      .match({ location_id: locationId, category: canonicalCat });
+  }
+
+  const payload = {
+    location_id: locationId,
+    branch_id: branchId || null,
+    category: canonicalCat,
+    machine_id: machineId,
+    is_primary: !!isPrimary,
+    unlock_after_primary_level: Math.max(0, parseInt(unlockAfterPrimaryLevel, 10) || 1),
+    sort_order: parseInt(sortOrder, 10) || 100,
+    updated_at: new Date().toISOString()
+  };
+
+  const { data, error } = await supabaseClient
+    .from('location_branch_machines')
+    .upsert(payload, { onConflict: 'location_id, category, machine_id' })
+    .select()
+    .single();
+  if (error) throw error;
+  return data;
+}
+
+export async function removeLocationBranchMachine(rowId) {
+  const { error } = await supabaseClient.from('location_branch_machines').delete().eq('id', rowId);
+  if (error) throw error;
 }
 
 export async function createWorkshop({ name, code, description = '', defaultLang = 'da' }) {
@@ -712,9 +939,10 @@ export async function adminUpdateUserRoleAndProfile({ userId, fullName, institut
 
 export async function fetchLocations() {
   if (!supabaseClient) return [];
-  const [locRes, itemRes] = await Promise.all([
+  const [locRes, itemRes, lbmRes] = await Promise.all([
     supabaseClient.from('locations').select('*').order('name', { ascending: true }),
-    supabaseClient.from('location_branches').select('*')
+    supabaseClient.from('location_branches').select('*'),
+    supabaseClient.from('location_branch_machines').select('*').order('is_primary', { ascending: false }).order('sort_order', { ascending: true }).then((r) => r).catch(() => ({ data: [], error: null }))
   ]);
   if (locRes.error) return [];
 
@@ -732,6 +960,34 @@ export async function fetchLocations() {
     if (row.branch_id) byBranchIdMap.get(row.location_id)[row.branch_id] = entry;
   });
 
+  const machinesByLocCat = new Map();
+  const machinesByLocBranch = new Map();
+  if (!lbmRes?.error) {
+    (lbmRes?.data || []).forEach((row) => {
+      const entry = {
+        id: row.id,
+        locationId: row.location_id,
+        branchId: row.branch_id || null,
+        category: getCanonicalCategory(row.category),
+        machineId: row.machine_id,
+        isPrimary: !!row.is_primary,
+        unlockAfterPrimaryLevel: parseInt(row.unlock_after_primary_level, 10) || 1,
+        sortOrder: parseInt(row.sort_order, 10) || 100
+      };
+      if (!machinesByLocCat.has(row.location_id)) machinesByLocCat.set(row.location_id, {});
+      const catObj = machinesByLocCat.get(row.location_id);
+      if (!catObj[entry.category]) catObj[entry.category] = [];
+      catObj[entry.category].push(entry);
+
+      if (entry.branchId) {
+        if (!machinesByLocBranch.has(row.location_id)) machinesByLocBranch.set(row.location_id, {});
+        const brObj = machinesByLocBranch.get(row.location_id);
+        if (!brObj[entry.branchId]) brObj[entry.branchId] = [];
+        brObj[entry.branchId].push(entry);
+      }
+    });
+  }
+
   return (locRes.data || []).map((loc) => ({
     id: loc.id,
     workshopId: loc.workshop_id || DEFAULT_WORKSHOP_ID,
@@ -739,7 +995,9 @@ export async function fetchLocations() {
     description: loc.description || '',
     workshopImages: Array.isArray(loc.workshop_images) ? loc.workshop_images.filter(Boolean) : [],
     branchItems: itemsByLoc.get(loc.id) || {},
-    branchItemsById: byBranchIdMap.get(loc.id) || {}
+    branchItemsById: byBranchIdMap.get(loc.id) || {},
+    branchMachines: machinesByLocCat.get(loc.id) || {},
+    branchMachinesById: machinesByLocBranch.get(loc.id) || {}
   }));
 }
 

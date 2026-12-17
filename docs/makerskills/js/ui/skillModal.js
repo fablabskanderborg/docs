@@ -14,6 +14,7 @@ import {
   fetchExistingMentorForSkill,
   fetchMyBonusBreakdown,
   fetchUserFeedbackForSkill,
+  logSkillGuideUsage,
   resolveProofDisplayUrl,
   saveSkillFeedback,
   saveSkillMentorship,
@@ -26,7 +27,10 @@ import {
   calculateGlobalTitle,
   doesCurrentContextRequireValidation,
   findNextRelevantSkill,
+  getActiveLocation,
+  getMachineById,
   getUnlockedCategoryTitles,
+  getVisibleGuidesForSkill,
   isSkillAchieved,
   isSkillInProgress,
   isSkillLockedByTeacherValidation,
@@ -59,6 +63,57 @@ function serializeProofPaths(paths) {
 
 let callbacks = {};
 let feedbackDraft = {};
+let activeGuideViewerState = {
+  skill: null,
+  guides: [],
+  activeIdx: 0,
+  lightBg: true
+};
+
+function getGuideTypeLabel(type) {
+  const map = {
+    url: t('guide_type_url'),
+    video: t('guide_type_video'),
+    image_raster: t('guide_type_image_raster'),
+    image_vector: t('guide_type_image_vector'),
+    text: t('guide_type_text')
+  };
+  return map[type] || t('guide_type_url');
+}
+
+function buildVideoEmbedHtml(rawUrl) {
+  const u = String(rawUrl || '').trim();
+  if (!u) return '';
+  if (u.includes('youtube.com') || u.includes('youtu.be')) {
+    let vidId = '';
+    if (u.includes('shorts/')) {
+      vidId = u.split('shorts/')[1]?.split(/[?&#/]/)[0] || '';
+    } else if (u.includes('v=')) {
+      vidId = u.split('v=')[1]?.split(/[?&#/]/)[0] || '';
+    } else if (u.includes('embed/')) {
+      vidId = u.split('embed/')[1]?.split(/[?&#/]/)[0] || '';
+    } else {
+      vidId = u.split('/').pop()?.split(/[?&#]/)[0] || '';
+    }
+    vidId = vidId.replace(/[^a-zA-Z0-9_-]/g, '');
+    if (vidId) {
+      return `<div class="guide-video-frame"><iframe src="https://www.youtube.com/embed/${vidId}?rel=0" title="${esc(t('video_guide_title'))}" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen" allowfullscreen></iframe></div>`;
+    }
+  }
+  if (u.includes('vimeo.com')) {
+    const match = u.match(/vimeo\.com\/(?:video\/)?(\d+)/);
+    if (match?.[1]) {
+      return `<div class="guide-video-frame"><iframe src="https://player.vimeo.com/video/${match[1]}" title="${esc(t('video_guide_title'))}" frameborder="0" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen></iframe></div>`;
+    }
+  }
+  if (/^https?:\/\//i.test(u) && /\.(mp4|webm|ogg)(\?.*)?$/i.test(u)) {
+    return `<div class="guide-video-frame"><video controls playsinline src="${esc(u)}" style="width:100%; height:100%; background:#000;"></video></div>`;
+  }
+  if (/^https?:\/\//i.test(u)) {
+    return `<div class="guide-video-frame"><iframe src="${esc(u)}" title="${esc(t('video_guide_title'))}" frameborder="0" allowfullscreen></iframe></div>`;
+  }
+  return '';
+}
 
 function updateFooterBonusDisplayNow() {
   const el = document.getElementById('footerMentorPoints');
@@ -67,11 +122,13 @@ function updateFooterBonusDisplayNow() {
   }
 }
 
-function createEmptyFeedbackDraft(existing = null) {
+function createEmptyFeedbackDraft(existing = null, defaultUsedGuideIds = []) {
+  const existingUsed = Array.isArray(existing?.used_guide_ids) ? existing.used_guide_ids : null;
   return {
     scope_fit: existing?.scope_fit ?? null,
     guide_rating: existing?.guide_rating ?? null,
-    comment: existing?.comment || ''
+    comment: existing?.comment || '',
+    used_guide_ids: existingUsed && existingUsed.length > 0 ? [...existingUsed] : [...defaultUsedGuideIds]
   };
 }
 
@@ -162,6 +219,16 @@ export function initSkillModal(cbs) {
   });
   document.getElementById('btnCloseEnlarged').addEventListener('click', closeEnlargedHexModal);
 
+  // Stor vejlednings-popup: klik på backdrop eller luk-knap lukker kun vejledningen
+  document.getElementById('guideViewerModal')?.addEventListener('click', (e) => {
+    if (e.target.id === 'guideViewerModal') closeGuideViewerModal();
+  });
+  document.getElementById('btnCloseGuideViewer')?.addEventListener('click', closeGuideViewerModal);
+  document.getElementById('btnGuideToggleBg')?.addEventListener('click', () => {
+    activeGuideViewerState.lightBg = !activeGuideViewerState.lightBg;
+    renderGuideViewerActiveItem();
+  });
+
   document.querySelectorAll('.skill-tab-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       const tab = btn.dataset.tab;
@@ -211,7 +278,153 @@ export function initSkillModal(cbs) {
   document.getElementById('enlargedOwnerDeleteBtn').addEventListener('click', handleDeleteOwnCustomSkill);
 }
 
+export function closeGuideViewerModal() {
+  const modal = document.getElementById('guideViewerModal');
+  if (!modal) return;
+  modal.style.display = 'none';
+  const stage = document.getElementById('guideViewerStage');
+  if (stage) stage.innerHTML = ''; // Stop video/iframe ved lukning
+  if (state.activeSkill && state.activeSkillTab === 'guide') {
+    switchSkillTab('guide');
+  }
+}
+
+export async function openGuideViewerModal(skill, guides, startIdx = 0) {
+  const modal = document.getElementById('guideViewerModal');
+  if (!modal || !skill || !guides || guides.length === 0) return;
+
+  activeGuideViewerState = {
+    skill,
+    guides,
+    activeIdx: Math.max(0, Math.min(guides.length - 1, startIdx)),
+    lightBg: true
+  };
+
+  modal.style.display = 'flex';
+  await selectGuideInViewer(activeGuideViewerState.activeIdx);
+}
+
+async function selectGuideInViewer(idx) {
+  const { skill, guides } = activeGuideViewerState;
+  if (!skill || !guides[idx]) return;
+  activeGuideViewerState.activeIdx = idx;
+  const g = guides[idx];
+
+  const loc = getActiveLocation();
+  if (!state.activeSkillReadOnly) {
+    await logSkillGuideUsage({
+      skillId: skill.id,
+      guideId: g.id,
+      locationId: loc?.id || null,
+      machineId: g.machineId || skill.machineId || null
+    }).catch(() => {});
+  }
+
+  renderGuideViewerNav();
+  renderGuideViewerActiveItem();
+}
+
+function renderGuideViewerNav() {
+  const nav = document.getElementById('guideViewerNav');
+  if (!nav) return;
+  const { guides, activeIdx } = activeGuideViewerState;
+
+  if (guides.length <= 1) {
+    nav.style.display = 'none';
+    nav.innerHTML = '';
+    return;
+  }
+
+  nav.style.display = 'flex';
+  nav.innerHTML = '';
+
+  guides.forEach((g, idx) => {
+    const usage = state.userGuideUsage[g.id];
+    const machine = g.machineId ? getMachineById(g.machineId) : null;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `guide-nav-chip ${idx === activeIdx ? 'active' : ''} ${usage ? 'is-used' : ''}`;
+    btn.innerHTML = `
+      <span>${esc(getGuideTypeLabel(g.guideType))}</span>
+      <strong>${esc(g.title || `${t('tab_guide')} ${idx + 1}`)}</strong>
+      ${machine ? `<span class="guide-mini-tag">⚙️ ${esc(machine.name)}</span>` : ''}
+      ${usage ? `<span class="guide-used-dot" title="${esc(t('guide_used_badge'))}">✓</span>` : ''}
+    `;
+    btn.addEventListener('click', () => selectGuideInViewer(idx));
+    nav.appendChild(btn);
+  });
+}
+
+function renderGuideViewerActiveItem() {
+  const { skill, guides, activeIdx, lightBg } = activeGuideViewerState;
+  const g = guides[activeIdx];
+  if (!g) return;
+
+  const machine = g.machineId ? getMachineById(g.machineId) : null;
+  const usage = state.userGuideUsage[g.id];
+
+  document.getElementById('guideViewerSkillTitle').textContent =
+    `${skill.cat} • ${t('level')} ${skill.level} — ${skill.shortDesc}`;
+  document.getElementById('guideViewerTitle').textContent = g.title || skill.shortDesc || t('tab_guide');
+
+  const metaBadges = document.getElementById('guideViewerMetaBadges');
+  if (metaBadges) {
+    metaBadges.innerHTML = `
+      <span class="guide-meta-pill">${esc(getGuideTypeLabel(g.guideType))}</span>
+      ${machine ? `<span class="guide-meta-pill machine">${esc(tf('guide_machine_badge', { name: machine.name }))}</span>` : `<span class="guide-meta-pill">${esc(t('guide_all_machines'))}</span>`}
+      ${usage ? `<span class="guide-meta-pill used">${esc(t('guide_viewer_logged'))} (${usage.viewCount}×)</span>` : ''}
+    `;
+  }
+
+  const toggleBgBtn = document.getElementById('btnGuideToggleBg');
+  if (toggleBgBtn) {
+    toggleBgBtn.style.display = (g.guideType === 'image_vector' || g.guideType === 'image_raster') ? 'inline-flex' : 'none';
+  }
+
+  const extLink = document.getElementById('guideViewerExternalLink');
+  if (extLink) {
+    if (g.url && /^https?:\/\//i.test(g.url)) {
+      extLink.href = g.url;
+      extLink.style.display = 'inline-flex';
+    } else {
+      extLink.style.display = 'none';
+    }
+  }
+
+  const stage = document.getElementById('guideViewerStage');
+  stage.innerHTML = '';
+
+  let mediaMarkup = '';
+  if (g.guideType === 'video' && g.url) {
+    mediaMarkup = buildVideoEmbedHtml(g.url);
+  } else if ((g.guideType === 'image_raster' || g.guideType === 'image_vector') && g.url) {
+    const bgCls = lightBg ? 'guide-media-bg-light' : 'guide-media-bg-dark';
+    const isVec = g.guideType === 'image_vector';
+    mediaMarkup = `
+      <div class="guide-image-canvas ${bgCls}">
+        <img src="${esc(g.url)}" alt="${esc(g.title || t('guide_img_alt'))}" class="${isVec ? 'guide-vector-img' : 'guide-raster-img'}">
+      </div>
+    `;
+  } else if (g.guideType === 'url' && g.url && /^https?:\/\//i.test(g.url)) {
+    mediaMarkup = `
+      <div class="guide-url-card">
+        <div class="guide-url-address">${esc(g.url)}</div>
+        <p style="margin:6px 0 14px 0; color:var(--text-muted); font-size:0.9rem;">${esc(t('guide_viewer_no_preview'))}</p>
+        <a href="${esc(g.url)}" target="_blank" rel="noopener" class="btn">${esc(t('guide_viewer_open_external'))}</a>
+      </div>
+    `;
+  }
+
+  const contentMarkup = g.content
+    ? `<div class="guide-text-body">${esc(g.content).replace(/\n/g, '<br>')}</div>`
+    : '';
+
+  stage.innerHTML = `${mediaMarkup}${contentMarkup}`;
+  refreshIcons();
+}
+
 export function closeEnlargedHexModal() {
+  closeGuideViewerModal();
   document.getElementById('enlargedHexModal').style.display = 'none';
   state.activeSkill = null;
 }
@@ -236,11 +449,13 @@ export async function openSkillEnlargedModal(
   const inProg = isSkillInProgress(prog, skill.id);
   const requiresVal = doesCurrentContextRequireValidation(skill.cat, skill.branchId);
   const locked = !isReadOnly && isSkillLockedByTeacherValidation(skill, achieved);
+  const skillMachine = skill.machineId ? getMachineById(skill.machineId) : null;
 
   document.getElementById('enlargedTitle').textContent = skill.shortDesc;
   const fbBadge = skill.isFallbackLang ? ` • 🌐 ${tf('fallback_lang_badge', { lang: getLanguageMeta(skill.sourceLang).name })}` : '';
+  const machBadge = skillMachine ? ` • ⚙️ ${skillMachine.name}` : '';
   document.getElementById('enlargedMeta').textContent =
-    `${skill.cat} • ${t('level')} ${skill.level} • ${skill.points ?? DEFAULT_POINTS} pt${!skill.isOfficial ? ` • ★ ${t('custom_badge')}` : ''}${fbBadge}`;
+    `${skill.cat} • ${t('level')} ${skill.level} • ${skill.points ?? DEFAULT_POINTS} pt${machBadge}${!skill.isOfficial ? ` • ★ ${t('custom_badge')}` : ''}${fbBadge}`;
   document.getElementById('enlargedIcon').setAttribute('data-lucide', skill.svg || 'box');
 
   document.getElementById('enlargedAdminEditBtn').style.display = roles.canEditOfficialTree() ? 'inline-flex' : 'none';
@@ -401,24 +616,40 @@ async function switchSkillTab(tabName) {
   if (tabName === 'desc') {
     panel.textContent = skill.fullDesc || '';
   } else if (tabName === 'guide') {
-    const gText = skill.guideText || '';
-    const gUrl = skill.guideUrl || '';
-    if (!gText && !gUrl) {
+    const prog = state.activeSkillProgressMap || state.userProgress;
+    const guides = getVisibleGuidesForSkill(skill, prog);
+
+    if (guides.length === 0) {
       panel.innerHTML = `<span style="color:var(--text-muted); font-style:italic;">${esc(t('guide_coming'))}</span>`;
       return;
     }
-    let mediaHtml = '';
-    if (gUrl) {
-      if (gUrl.includes('youtube.com') || gUrl.includes('youtu.be')) {
-        const vidId = (gUrl.split('v=')[1]?.split('&')[0] || gUrl.split('/').pop()).replace(/[^a-zA-Z0-9_-]/g, '');
-        mediaHtml = `<iframe width="100%" height="120" src="https://www.youtube.com/embed/${vidId}" title="${esc(t('video_guide_title'))}" frameborder="0" allowfullscreen></iframe>`;
-      } else if (/^https?:\/\//i.test(gUrl) && /\.(jpeg|jpg|gif|png|webp|svg)(\?.*)?$/i.test(gUrl)) {
-        mediaHtml = `<img src="${esc(gUrl)}" alt="${esc(t('guide_img_alt'))}">`;
-      } else if (/^https?:\/\//i.test(gUrl)) {
-        mediaHtml = `<div style="margin-top:6px;"><a href="${esc(gUrl)}" target="_blank" rel="noopener" style="color:var(--accent-primary); font-weight:700;">${esc(t('open_guide_link'))}</a></div>`;
-      }
-    }
-    panel.innerHTML = `<div>${esc(gText)}</div>${mediaHtml}`;
+
+    panel.innerHTML = '';
+    const listWrap = document.createElement('div');
+    listWrap.className = 'guide-card-list';
+
+    guides.forEach((g, idx) => {
+      const usage = state.userGuideUsage[g.id];
+      const machine = g.machineId ? getMachineById(g.machineId) : null;
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.className = `guide-item-card ${usage ? 'is-used' : ''}`;
+      card.innerHTML = `
+        <div class="guide-item-card-top">
+          <span class="guide-item-type">${esc(getGuideTypeLabel(g.guideType))}</span>
+          ${usage
+            ? `<span class="guide-item-used-badge">${esc(t('guide_used_badge'))} (${usage.viewCount}×)</span>`
+            : `<span class="guide-item-open-hint">↗</span>`
+          }
+        </div>
+        <div class="guide-item-title">${esc(g.title || g.url || t('tab_guide'))}</div>
+        ${machine ? `<div class="guide-item-machine">${esc(tf('guide_machine_badge', { name: machine.name }))}</div>` : ''}
+      `;
+      card.addEventListener('click', () => openGuideViewerModal(skill, guides, idx));
+      listWrap.appendChild(card);
+    });
+
+    panel.appendChild(listWrap);
   } else if (tabName === 'info') {
     panel.innerHTML = skill.infoText
       ? esc(skill.infoText)
@@ -487,7 +718,13 @@ async function switchSkillTab(tabName) {
 }
 
 function buildFeedbackFormElement(skill, existing, onDone) {
-  const draft = createEmptyFeedbackDraft(existing);
+  const prog = state.activeSkillProgressMap || state.userProgress;
+  const visibleGuides = getVisibleGuidesForSkill(skill, prog).filter((g) => !g.isLegacy);
+  const autoUsedIds = visibleGuides
+    .filter((g) => !!state.userGuideUsage[g.id])
+    .map((g) => g.id);
+
+  const draft = createEmptyFeedbackDraft(existing, autoUsedIds);
   const form = document.createElement('form');
   form.className = 'feedback-form';
 
@@ -528,6 +765,41 @@ function buildFeedbackFormElement(skill, existing, onDone) {
     )
   );
 
+  // Vejledninger som brugeren har brugt (automatisk forvalgt ud fra skill_guide_usage)
+  if (visibleGuides.length > 0) {
+    const gWrap = document.createElement('div');
+    const gLbl = document.createElement('strong');
+    gLbl.textContent = t('fb_used_guides_label');
+    const gHint = document.createElement('div');
+    gHint.style.cssText = 'font-size:0.74rem; color:var(--text-muted); margin-top:2px;';
+    gHint.textContent = t('fb_used_guides_hint');
+    const gRow = document.createElement('div');
+    gRow.className = 'fb-pill-row';
+
+    visibleGuides.forEach((g) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'fb-pill-btn';
+      const isSelected = draft.used_guide_ids.includes(g.id);
+      btn.setAttribute('aria-pressed', String(isSelected));
+      const m = g.machineId ? getMachineById(g.machineId) : null;
+      const label = `${isSelected ? '✓ ' : ''}${g.title || getGuideTypeLabel(g.guideType)}${m ? ` (${m.name})` : ''}`;
+      btn.textContent = label;
+      btn.addEventListener('click', () => {
+        const idx = draft.used_guide_ids.indexOf(g.id);
+        if (idx >= 0) draft.used_guide_ids.splice(idx, 1);
+        else draft.used_guide_ids.push(g.id);
+        const nowSel = draft.used_guide_ids.includes(g.id);
+        btn.setAttribute('aria-pressed', String(nowSel));
+        btn.textContent = `${nowSel ? '✓ ' : ''}${g.title || getGuideTypeLabel(g.guideType)}${m ? ` (${m.name})` : ''}`;
+      });
+      gRow.appendChild(btn);
+    });
+
+    gWrap.append(gLbl, gHint, gRow);
+    form.appendChild(gWrap);
+  }
+
   form.appendChild(buildFiveDotScale(t('fb_guide_rating_label'), 'guide_rating', draft, syncSubmitState));
 
   const commentWrap = document.createElement('div');
@@ -554,8 +826,9 @@ function buildFeedbackFormElement(skill, existing, onDone) {
     }
 
     submitBtn.disabled = true;
+    const loc = getActiveLocation();
     try {
-      await saveSkillFeedback({
+      const payload = {
         user_id: state.user.id,
         skill_id: skill.id,
         lang: skill.lang || state.lang,
@@ -563,8 +836,25 @@ function buildFeedbackFormElement(skill, existing, onDone) {
         scope_fit: draft.scope_fit,
         guide_rating: Number(draft.guide_rating),
         comment: (draft.comment || '').trim(),
+        used_guide_ids: draft.used_guide_ids,
+        location_id: loc?.id || null,
+        machine_id: skill.machineId || null,
         updated_at: new Date().toISOString()
-      });
+      };
+      try {
+        await saveSkillFeedback(payload);
+      } catch (innerErr) {
+        // Fallback hvis migration ikke er kørt på databasen endnu
+        if (/used_guide_ids|location_id|machine_id/i.test(innerErr.message || '')) {
+          delete payload.used_guide_ids;
+          delete payload.location_id;
+          delete payload.machine_id;
+          await saveSkillFeedback(payload);
+        } else {
+          throw innerErr;
+        }
+      }
+
       fireSideConfetti();
       const bonus = await fetchMyBonusBreakdown(state.user.id);
       state.feedbackPointsEarned = bonus.feedbackPts;
@@ -618,7 +908,7 @@ export async function openQuickFeedbackPopup(skill) {
     modal.setAttribute('role', 'dialog');
     modal.setAttribute('aria-modal', 'true');
     modal.innerHTML = `
-      <div class="modal-box" style="width:460px;">
+      <div class="modal-box" style="width:480px;">
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
           <h3 id="quickFbHeading" style="margin:0; color:var(--accent-primary);"></h3>
           <button type="button" class="btn btn-sm btn-secondary" id="btnSkipQuickFb">✕</button>
@@ -831,7 +1121,7 @@ async function handlePrimaryCompleteClick(event) {
     alert(t('require_proof_notice'));
     return;
   }
-  const target = doesCurrentContextRequireValidation(s.cat) ? 'pending' : 'achieved';
+  const target = doesCurrentContextRequireValidation(s.cat, s.branchId) ? 'pending' : 'achieved';
   await setSkillState(target, event);
 }
 

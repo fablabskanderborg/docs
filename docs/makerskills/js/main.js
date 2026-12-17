@@ -19,6 +19,7 @@ import {
   fetchMentorshipHistory,
   fetchMyBonusBreakdown,
   fetchProfile,
+  fetchUserGuideUsage,
   fetchUserProgress,
   fetchWorkshopsAndBranches,
   getSession,
@@ -30,11 +31,23 @@ import {
   updateUserPassword,
   uploadUserAvatar
 } from './api.js';
-import { calculateGlobalTitle, isSkillAchieved, resolveWorkshopSkills } from './engine/progression.js';
+import {
+  calculateGlobalTitle,
+  getActiveLocation,
+  getLocationBranchMachines,
+  getUnlockedMachineIdsForBranch,
+  isSkillAchieved,
+  resolveWorkshopSkills
+} from './engine/progression.js';
 import { renderMolecularIntoContainer } from './ui/molecularView.js';
 import { renderHexViewIntoContainer } from './ui/hexView.js';
 import { renderAccessibleListView, renderPrintSheet } from './ui/listAndPrintView.js';
-import { closeEnlargedHexModal, initSkillModal, openSkillEnlargedModal } from './ui/skillModal.js';
+import {
+  closeEnlargedHexModal,
+  closeGuideViewerModal,
+  initSkillModal,
+  openSkillEnlargedModal
+} from './ui/skillModal.js';
 import { initModalFocusManagement } from './ui/modalFocus.js';
 import {
   closeCustomSkillModal,
@@ -128,6 +141,7 @@ async function handleLanguageChange(newLang) {
   await loadTranslations(norm);
   if (state.user) await updateProfilePreferences(state.user.id, { preferred_language: norm });
   updateViewFilterOptions();
+  updateLocationSelectorOptions();
   renderApp();
 }
 
@@ -151,6 +165,7 @@ export async function setActiveWorkshop(workshopId, persistProfile = true) {
 
   updateRoleButtons();
   updateViewFilterOptions();
+  updateLocationSelectorOptions();
   await renderApp();
 }
 
@@ -173,6 +188,30 @@ function updateWorkshopSelectorOptions() {
     .join('');
   wsSel.value = state.activeWorkshopId;
   wsSel.style.display = state.workshops.length > 1 || roles.isStaff() ? 'inline-block' : 'none';
+}
+
+function updateLocationSelectorOptions() {
+  const locSel = document.getElementById('locationSelect');
+  if (!locSel) return;
+
+  const wsLocs = state.locations.filter((l) => l.workshopId === state.activeWorkshopId);
+  const pool = wsLocs.length > 0 ? wsLocs : state.locations;
+
+  if (pool.length <= 1) {
+    locSel.style.display = 'none';
+    return;
+  }
+
+  locSel.innerHTML =
+    `<option value="">${esc(t('loc_auto_option'))}</option>` +
+    pool.map((l) => `<option value="${esc(l.id)}">📍 ${esc(l.name)}</option>`).join('');
+
+  if (state.activeLocationId && pool.some((l) => l.id === state.activeLocationId)) {
+    locSel.value = state.activeLocationId;
+  } else {
+    locSel.value = '';
+  }
+  locSel.style.display = 'inline-block';
 }
 
 function triggerAvatarUpload() {
@@ -285,6 +324,7 @@ async function renderApp() {
   const { langSkills, available } = getFilteredSkills();
   updateCustomSkillButtonVisibility();
   updateRoleButtons();
+  updateLocationSelectorOptions();
 
   if (langSkills.length === 0) {
     emptyEl.style.display = 'block';
@@ -367,16 +407,18 @@ async function hydrateLoggedInUser(user) {
     }
   }
 
-  const [progRes, classes, bonusRes, unseenMentorships] = await Promise.all([
+  const [progRes, classes, bonusRes, unseenMentorships, guideUsage] = await Promise.all([
     fetchUserProgress(user.id),
     fetchEnrolledClasses(user.id),
     fetchMyBonusBreakdown(user.id),
-    fetchAndClearUnseenMentorships()
+    fetchAndClearUnseenMentorships(),
+    fetchUserGuideUsage(user.id)
   ]);
 
   state.userProgress = progRes.progress;
   state.userVerifiedBy = progRes.verifiedBy;
   state.userProofPaths = progRes.proofPaths;
+  state.userGuideUsage = guideUsage || {};
   state.enrolledClasses = classes;
   state.userClassLabel = classes.length ? classes.map((c) => c.name).join(', ') : t('no_class');
   state.feedbackPointsEarned = bonusRes.feedbackPts;
@@ -427,6 +469,8 @@ export async function reloadCatalogAndWorkshops() {
     fetchLocations()
   ]);
   state.allSkills = catalog.skills;
+  state.skillGuides = catalog.guides || [];
+  state.machines = catalog.machines || [];
   state.levelThresholds = catalog.thresholds;
   state.skillConnections = catalog.connections;
   state.availableCatalogLangs = catalog.availableCatalogLangs;
@@ -438,6 +482,7 @@ export async function reloadCatalogAndWorkshops() {
   localStorage.setItem('ms_allSkills', JSON.stringify(state.allSkills));
   populateLanguageSelects();
   updateWorkshopSelectorOptions();
+  updateLocationSelectorOptions();
 }
 
 async function initData() {
@@ -449,6 +494,7 @@ async function initData() {
   if (!supabaseClient) {
     state.userProgress = safeParseJson('ms_local_progress', {});
     state.userProofPaths = safeParseJson('ms_local_proofs', {});
+    state.userGuideUsage = safeParseJson('ms_local_guide_usage', {});
     await renderApp();
     return;
   }
@@ -466,6 +512,7 @@ async function initData() {
       state.myWorkshopIds = new Set();
       state.userProgress = safeParseJson('ms_local_progress', {});
       state.userProofPaths = safeParseJson('ms_local_proofs', {});
+      state.userGuideUsage = safeParseJson('ms_local_guide_usage', {});
       updateRoleButtons();
     }
 
@@ -507,9 +554,9 @@ async function openSkillFromDeepLink(deepLink) {
   }
 
   const targetLower = deepLink.skillId.toLowerCase();
-  let foundSkill = resolveWorkshopSkills(state.activeWorkshopId, state.lang, state.userProgress).find(
-    (s) => s.id.toLowerCase() === targetLower
-  );
+  let foundSkill = resolveWorkshopSkills(state.activeWorkshopId, state.lang, state.userProgress, {
+    applyMachineFilter: false
+  }).find((s) => s.id.toLowerCase() === targetLower);
 
   if (!foundSkill && state.workshops.length > 0) {
     const orderedWorkshops = [
@@ -518,9 +565,9 @@ async function openSkillFromDeepLink(deepLink) {
     ];
     for (const ws of orderedWorkshops) {
       if (ws.id === state.activeWorkshopId) continue;
-      const match = resolveWorkshopSkills(ws.id, state.lang, state.userProgress).find(
-        (s) => s.id.toLowerCase() === targetLower
-      );
+      const match = resolveWorkshopSkills(ws.id, state.lang, state.userProgress, {
+        applyMachineFilter: false
+      }).find((s) => s.id.toLowerCase() === targetLower);
       if (match) {
         state.activeWorkshopId = ws.id;
         updateWorkshopSelectorOptions();
@@ -626,6 +673,7 @@ async function handleSignOut() {
   state.selectedViewFilter = 'MAKER_DEFAULT';
   state.userProgress = safeParseJson('ms_local_progress', {});
   state.userProofPaths = safeParseJson('ms_local_proofs', {});
+  state.userGuideUsage = safeParseJson('ms_local_guide_usage', {});
   updateRoleButtons();
   await reloadCatalogAndWorkshops();
   updateViewFilterOptions();
@@ -730,6 +778,11 @@ function closeTutorial() {
 
 function wireEvents() {
   document.getElementById('workshopSelect')?.addEventListener('change', (e) => setActiveWorkshop(e.target.value, true));
+  document.getElementById('locationSelect')?.addEventListener('change', (e) => {
+    state.activeLocationId = e.target.value || '';
+    localStorage.setItem('ms_activeLocationId', state.activeLocationId);
+    renderApp();
+  });
   document.getElementById('userLangSelect').addEventListener('change', (e) => handleLanguageChange(e.target.value));
   document.getElementById('settingsLangSelect').addEventListener('change', (e) => handleLanguageChange(e.target.value));
   document.getElementById('userViewFilterSelect').addEventListener('change', (e) => {
@@ -884,6 +937,8 @@ function wireEvents() {
 
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
+    const guideViewer = document.getElementById('guideViewerModal');
+    if (guideViewer && guideViewer.style.display === 'flex') { closeGuideViewerModal(); return; }
     const quickFb = document.getElementById('quickFeedbackModal');
     if (quickFb && quickFb.style.display === 'flex') { quickFb.style.display = 'none'; return; }
     if (document.getElementById('classSkillMissingModal').style.display === 'flex') return closeClassSkillMissingModal();
@@ -999,18 +1054,6 @@ async function openMyBonusHistoryModal() {
     .join('');
 }
 
-function getActiveLocationForUser() {
-  const selectedClass = state.enrolledClasses.find((c) => c.id === state.selectedViewFilter && c.locationId);
-  const fallbackClass = state.enrolledClasses.find((c) => c.locationId);
-  const locId = selectedClass?.locationId || fallbackClass?.locationId || null;
-  if (locId) {
-    return state.locations.find((l) => l.id === locId) || null;
-  }
-  const wsLocs = state.locations.filter((l) => l.workshopId === state.activeWorkshopId);
-  if (wsLocs.length === 1) return wsLocs[0];
-  return state.locations.length === 1 ? state.locations[0] : null;
-}
-
 function openBranchInfoModal(catName, branchId = null) {
   const modal = document.getElementById('branchInfoModal');
   const badgeEl = document.getElementById('branchInfoLocationBadge');
@@ -1018,7 +1061,7 @@ function openBranchInfoModal(catName, branchId = null) {
   const bodyEl = document.getElementById('branchInfoBody');
   if (!modal) return;
 
-  const loc = getActiveLocationForUser();
+  const loc = getActiveLocation();
   titleEl.textContent = catName;
   badgeEl.textContent = loc ? `📍 ${loc.name}` : t('branch_info_title');
 
@@ -1028,13 +1071,44 @@ function openBranchInfoModal(catName, branchId = null) {
     return;
   }
 
+  const branchMachines = getLocationBranchMachines(loc, catName, branchId);
+  const rawSkills = resolveWorkshopSkills(state.activeWorkshopId, state.lang, state.userProgress, {
+    applyMachineFilter: false
+  }).filter((s) => s.cat === catName);
+  const unlockInfo = getUnlockedMachineIdsForBranch(catName, rawSkills, state.userProgress, loc);
+
   const item =
     (branchId && loc.branchItemsById?.[branchId]) ||
     loc.branchItems?.[catName] ||
     loc.branchItems?.[getCanonicalCategory(catName)] ||
     loc.branchItems?.[getPairedCategory(catName)] ||
     null;
+
   let html = '';
+
+  if (branchMachines.all.length > 0) {
+    html += `<div style="display:flex; flex-direction:column; gap:8px; margin:8px 0 12px 0;">`;
+    branchMachines.all.forEach((entry) => {
+      const m = entry.machine;
+      const isUnlocked = entry.isPrimary || unlockInfo.unlockedIds.has(entry.machineId);
+      const roleText = entry.isPrimary
+        ? t('branch_primary_machine')
+        : (isUnlocked
+            ? t('branch_secondary_unlocked')
+            : tf('branch_secondary_machine', { lvl: entry.unlockAfterPrimaryLevel }));
+      html += `
+        <div style="background:var(--inner-bg); border:1.5px solid ${entry.isPrimary ? 'var(--accent-primary)' : 'var(--inactive-border)'}; border-radius:8px; padding:10px 12px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+            <strong style="color:var(--text-main);">⚙️ ${esc(m.name)}</strong>
+            <span class="machine-role-badge ${entry.isPrimary ? 'primary' : 'secondary'}">${esc(roleText)}</span>
+          </div>
+          ${m.imageUrl && /^https?:\/\//i.test(m.imageUrl) ? `<img src="${esc(m.imageUrl)}" alt="${esc(m.name)}" class="branch-info-hero" style="max-height:160px;">` : ''}
+          ${m.description ? `<p style="font-size:0.84rem; color:var(--text-muted); margin:6px 0 0 0;">${esc(m.description)}</p>` : ''}
+        </div>
+      `;
+    });
+    html += `</div>`;
+  }
 
   if (item && (item.title || item.description || item.imageUrl)) {
     if (item.title) {
@@ -1046,7 +1120,7 @@ function openBranchInfoModal(catName, branchId = null) {
     if (item.description) {
       html += `<p style="font-size:0.9rem; line-height:1.5; margin:6px 0 12px 0;">${esc(item.description)}</p>`;
     }
-  } else {
+  } else if (branchMachines.all.length === 0) {
     html += `<p style="color:var(--text-muted); font-size:0.88rem; font-style:italic;">${esc(t('branch_info_no_equipment'))}</p>`;
   }
 

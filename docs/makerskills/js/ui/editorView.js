@@ -1,10 +1,10 @@
 import {
   BASE_EDITOR_LEVELS,
   DEFAULT_POINTS,
-  DEFAULT_THRESHOLD,
   DOMAIN_MAP,
   DOMAIN_ORDER,
   UI_LOCALE_CODES,
+  getCanonicalCategory,
   getLanguageMeta,
   normalizeLang
 } from '../config.js';
@@ -17,9 +17,10 @@ import {
   fetchWorkshopsAndBranches,
   forkBranchToWorkshop,
   supabaseClient,
-  updateBranchMetadata
+  updateBranchMetadata,
+  uploadGuideMedia
 } from '../api.js';
-import { getBranchLocalizedTitle, getThreshold } from '../engine/progression.js';
+import { getBranchLocalizedTitle, getMachineById, getThreshold } from '../engine/progression.js';
 
 let isOpen = false;
 let baseline = null;
@@ -35,6 +36,17 @@ let onCatalogChanged = () => {};
 const skKey = (lang, id) => `${normalizeLang(lang)}::${id}`;
 const thKey = (branchId, lang, lvl) => `${branchId}::${normalizeLang(lang)}::${lvl}`;
 const cnKey = (from, to) => `${from}=>${to}`;
+
+function makeClientUuid() {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    const v = c === 'x' ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
+}
 
 function getActiveWorkshop() {
   return state.workshops.find((w) => w.id === state.activeWorkshopId) || state.workshops[0] || null;
@@ -58,10 +70,21 @@ function syncStructuralAcrossBranchLangs(skill) {
       other.points = parseInt(skill.points, 10) || 0;
       other.svg = skill.svg || 'folder';
       other.requireProof = !!skill.requireProof;
+      other.machineId = skill.machineId || null;
       other.isOfficial = skill.isOfficial !== false;
       other.archivedAt = skill.archivedAt || null;
     }
   });
+}
+
+function getBranchMachinesForEditor(br) {
+  if (!br) return state.machines;
+  const titles = Object.values(br.translations || {}).map((tr) => getCanonicalCategory(tr.title));
+  const canonSet = new Set(titles.filter(Boolean));
+  const matched = state.machines.filter(
+    (m) => (m.branchId && m.branchId === br.id) || canonSet.has(getCanonicalCategory(m.category))
+  );
+  return matched.length > 0 ? matched : state.machines;
 }
 
 export function initVisualEditor(cbs) {
@@ -240,6 +263,11 @@ function buildSnapshot() {
     branches[b.id] = JSON.parse(JSON.stringify(b));
   });
 
+  const guides = {};
+  (state.skillGuides || []).forEach((g) => {
+    guides[g.id] = { ...g };
+  });
+
   const thresholds = {};
   Object.entries(state.levelThresholds).forEach(([k, val]) => {
     const parts = k.split('::');
@@ -249,12 +277,12 @@ function buildSnapshot() {
   });
 
   const connections = [...new Set(state.skillConnections.map((c) => cnKey(c.from_skill_id, c.to_skill_id)))].sort();
-  return { skills, branches, thresholds, connections };
+  return { skills, branches, guides, thresholds, connections };
 }
 
 function normalizeSkill(s) {
   return JSON.stringify([
-    s.lang, s.id, s.branchId || '', s.domain || '', s.cat, s.catTitle || '#', s.subCat || '',
+    s.lang, s.id, s.branchId || '', s.machineId || '', s.domain || '', s.cat, s.catTitle || '#', s.subCat || '',
     parseInt(s.level, 10) || 1, parseInt(s.points, 10) || 0,
     s.svg || 'folder', (s.shortDesc || '').trim(), (s.fullDesc || '').trim(),
     (s.guideUrl || '').trim(), (s.guideText || '').trim(), (s.infoText || '').trim(),
@@ -262,10 +290,19 @@ function normalizeSkill(s) {
   ]);
 }
 
+function normalizeGuide(g) {
+  return JSON.stringify([
+    g.id, g.skillId, normalizeLang(g.lang), (g.title || '').trim(), g.guideType || 'url',
+    (g.url || '').trim(), (g.content || '').trim(), g.machineId || '', parseInt(g.sortOrder, 10) || 100
+  ]);
+}
+
 function computeDiff() {
   const upsertedSkills = [];
   const deletedSkills = [];
   const updatedBranches = [];
+  const upsertedGuides = [];
+  const deletedGuideIds = [];
 
   Object.keys(draft.branches).forEach((bid) => {
     if (JSON.stringify(draft.branches[bid]) !== JSON.stringify(baseline.branches[bid])) {
@@ -280,6 +317,15 @@ function computeDiff() {
   });
   Object.keys(baseline.skills).forEach((k) => {
     if (!draft.skills[k]) deletedSkills.push({ id: baseline.skills[k].id, lang: baseline.skills[k].lang });
+  });
+
+  Object.keys(draft.guides).forEach((gid) => {
+    if (!baseline.guides[gid] || normalizeGuide(draft.guides[gid]) !== normalizeGuide(baseline.guides[gid])) {
+      upsertedGuides.push(draft.guides[gid]);
+    }
+  });
+  Object.keys(baseline.guides).forEach((gid) => {
+    if (!draft.guides[gid]) deletedGuideIds.push(gid);
   });
 
   const upsertedThresholds = [];
@@ -321,9 +367,20 @@ function computeDiff() {
 
   const totalChanges =
     updatedBranches.length + upsertedSkills.length + deletedSkills.length +
+    upsertedGuides.length + deletedGuideIds.length +
     upsertedThresholds.length + addedConnections.length + deletedConnections.length;
 
-  return { updatedBranches, upsertedSkills, deletedSkills, upsertedThresholds, addedConnections, deletedConnections, totalChanges };
+  return {
+    updatedBranches,
+    upsertedSkills,
+    deletedSkills,
+    upsertedGuides,
+    deletedGuideIds,
+    upsertedThresholds,
+    addedConnections,
+    deletedConnections,
+    totalChanges
+  };
 }
 
 function updateDirtyUI() {
@@ -523,6 +580,8 @@ async function handleForkCurrentBranch() {
       fetchWorkshopsAndBranches(state.user?.id || null)
     ]);
     state.allSkills = catalog.skills;
+    state.skillGuides = catalog.guides;
+    state.machines = catalog.machines;
     state.levelThresholds = catalog.thresholds;
     state.skillConnections = catalog.connections;
     state.workshops = wsData.workshops;
@@ -608,6 +667,13 @@ function toggleConnectMode(force) {
 
 function findDraftSkill(id, lang) {
   return draft.skills[skKey(lang, id)] || Object.values(draft.skills).find((s) => s.id === id && !s.archivedAt) || null;
+}
+
+function getDraftGuidesForSkill(skillId, lang) {
+  const norm = normalizeLang(lang);
+  return Object.values(draft.guides)
+    .filter((g) => g.skillId === skillId && normalizeLang(g.lang) === norm)
+    .sort((a, b) => (a.sortOrder ?? 100) - (b.sortOrder ?? 100));
 }
 
 function getLevelsDesc(branchSkills) {
@@ -724,6 +790,9 @@ function renderBoard() {
       const crossOut = draft.connections
         .map((c) => c.split('=>'))
         .filter(([from, to]) => from === s.id && !branchIds.has(to));
+      const skillGuides = getDraftGuidesForSkill(s.id, s.lang);
+      const hasGuides = skillGuides.length > 0 || !!s.guideUrl || !!s.guideText;
+      const mach = s.machineId ? getMachineById(s.machineId) : null;
 
       const card = document.createElement('div');
       card.className = `ve-card ${selectedKey === k ? 'selected' : ''} ${connectSourceId === s.id ? 'connect-source' : ''}`;
@@ -733,12 +802,14 @@ function renderBoard() {
       if (!editable) card.style.cursor = 'pointer';
 
       const dotTitle = s.requireProof ? t('ve_requires_photo_title') : t('ve_has_guide_title');
+      const guideBadgeText = skillGuides.length > 0 ? `📘${skillGuides.length}` : (hasGuides ? '📘' : '');
       card.innerHTML = `
         <span class="ve-card-pts">${s.points} pt</span>
-        ${s.guideUrl || s.guideText || s.requireProof ? `<span class="ve-card-guide-dot" title="${esc(dotTitle)}">${s.guideUrl || s.guideText ? '📘' : ''}${s.requireProof ? '📷' : ''}</span>` : ''}
+        ${hasGuides || s.requireProof ? `<span class="ve-card-guide-dot" title="${esc(dotTitle)}">${guideBadgeText}${s.requireProof ? '📷' : ''}</span>` : ''}
         <i data-lucide="${esc(s.svg)}" style="width:20px; height:20px; color:var(--accent-primary);"></i>
         <div class="ve-card-title">${esc(s.shortDesc)}${!s.isOfficial ? ' ★' : ''}</div>
         <div class="ve-card-id">${esc(s.id)}</div>
+        ${mach ? `<div class="ve-card-machine-pill">⚙️ ${esc(mach.name)}</div>` : ''}
         ${crossOut.length ? `<div class="ve-card-links">${crossOut.map(([, toId]) => {
           const trg = findDraftSkill(toId, veLang);
           return `<span class="ve-link-chip">↗ ${esc(trg ? `${trg.cat}: ${trg.shortDesc}` : toId)}</span>`;
@@ -906,6 +977,7 @@ function addSkillAtLevel(level) {
   const baseSkill = {
     lang: veLang,
     branchId: br.id,
+    machineId: null,
     domain: br.domain || '💻 Software',
     id: cleanId,
     cat: branchTitle,
@@ -946,6 +1018,166 @@ function addSkillAtLevel(level) {
   renderInspector();
 }
 
+function renderGuidesBuilderInInspector(container, skill, br, editable) {
+  const guides = getDraftGuidesForSkill(skill.id, skill.lang);
+  const branchMachines = getBranchMachinesForEditor(br);
+  const disAttr = editable ? '' : 'disabled';
+
+  container.innerHTML = '';
+
+  const head = document.createElement('div');
+  head.style.cssText = 'display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px;';
+  head.innerHTML = `<strong style="color:var(--accent-primary); font-size:0.84rem;">${esc(t('ve_guides_heading'))} (${guides.length})</strong>`;
+  if (editable) {
+    const addBtn = document.createElement('button');
+    addBtn.type = 'button';
+    addBtn.className = 'btn btn-sm btn-secondary';
+    addBtn.textContent = t('ve_btn_add_guide');
+    addBtn.addEventListener('click', () => {
+      const nextOrder = guides.length > 0 ? Math.max(...guides.map((x) => x.sortOrder || 100)) + 10 : 10;
+      const newGuide = {
+        id: makeClientUuid(),
+        skillId: skill.id,
+        lang: normalizeLang(skill.lang),
+        title: '',
+        guideType: 'video',
+        url: '',
+        content: '',
+        machineId: skill.machineId || null,
+        sortOrder: nextOrder,
+        isActive: true
+      };
+      draft.guides[newGuide.id] = newGuide;
+      updateDirtyUI();
+      renderBoard();
+      renderGuidesBuilderInInspector(container, skill, br, editable);
+    });
+    head.appendChild(addBtn);
+  }
+  container.appendChild(head);
+
+  if (guides.length === 0) {
+    const empty = document.createElement('div');
+    empty.style.cssText = 'font-size:0.78rem; color:var(--text-muted); font-style:italic; padding:6px 0;';
+    empty.textContent = t('ve_guide_empty');
+    container.appendChild(empty);
+    return;
+  }
+
+  guides.forEach((g, idx) => {
+    const box = document.createElement('div');
+    box.className = 've-guide-item-box';
+
+    const machOptions = `<option value="">${esc(t('guide_all_machines'))}</option>` +
+      branchMachines
+        .map((m) => `<option value="${esc(m.id)}" ${g.machineId === m.id ? 'selected' : ''}>⚙️ ${esc(m.name)}</option>`)
+        .join('');
+
+    box.innerHTML = `
+      <div class="ve-guide-item-head">
+        <span style="font-weight:800; font-size:0.76rem; color:var(--accent-primary);">#${idx + 1}</span>
+        ${editable ? `
+          <div style="display:flex; gap:4px;">
+            <button type="button" class="btn btn-sm btn-secondary ve-g-up" ${idx === 0 ? 'disabled' : ''} style="min-height:26px; padding:2px 6px;">▲</button>
+            <button type="button" class="btn btn-sm btn-secondary ve-g-down" ${idx === guides.length - 1 ? 'disabled' : ''} style="min-height:26px; padding:2px 6px;">▼</button>
+            <button type="button" class="btn btn-sm btn-danger ve-g-del" style="min-height:26px; padding:2px 6px;">✕</button>
+          </div>
+        ` : ''}
+      </div>
+      <input type="text" class="ve-g-title" value="${esc(g.title)}" placeholder="${esc(t('ve_guide_title_ph'))}" ${disAttr}>
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px;">
+        <select class="ve-g-type" ${disAttr}>
+          <option value="video" ${g.guideType === 'video' ? 'selected' : ''}>${esc(t('guide_type_video'))}</option>
+          <option value="url" ${g.guideType === 'url' ? 'selected' : ''}>${esc(t('guide_type_url'))}</option>
+          <option value="image_raster" ${g.guideType === 'image_raster' ? 'selected' : ''}>${esc(t('guide_type_image_raster'))}</option>
+          <option value="image_vector" ${g.guideType === 'image_vector' ? 'selected' : ''}>${esc(t('guide_type_image_vector'))}</option>
+          <option value="text" ${g.guideType === 'text' ? 'selected' : ''}>${esc(t('guide_type_text'))}</option>
+        </select>
+        <select class="ve-g-machine" ${disAttr}>${machOptions}</select>
+      </div>
+      <input type="text" class="ve-g-url" value="${esc(g.url)}" placeholder="${esc(t('ve_guide_url_ph'))}" ${disAttr}>
+      ${editable ? `
+        <div style="display:flex; gap:6px; align-items:center;">
+          <label class="btn btn-sm btn-secondary" style="cursor:pointer; min-height:30px; padding:3px 8px; font-size:0.74rem;">
+            <span>${esc(t('ve_guide_upload_media'))}</span>
+            <input type="file" class="ve-g-file sr-only" accept="image/*,.svg">
+          </label>
+          <span class="ve-g-upload-status" style="font-size:0.74rem; color:var(--text-muted);"></span>
+        </div>
+      ` : ''}
+      <textarea class="ve-g-content" rows="2" placeholder="${esc(t('ve_guide_content_ph'))}" ${disAttr}>${esc(g.content)}</textarea>
+    `;
+
+    if (editable) {
+      box.querySelector('.ve-g-title').addEventListener('input', (e) => {
+        g.title = e.target.value;
+        updateDirtyUI();
+      });
+      box.querySelector('.ve-g-type').addEventListener('change', (e) => {
+        g.guideType = e.target.value;
+        updateDirtyUI();
+      });
+      box.querySelector('.ve-g-machine').addEventListener('change', (e) => {
+        g.machineId = e.target.value || null;
+        updateDirtyUI();
+      });
+      box.querySelector('.ve-g-url').addEventListener('input', (e) => {
+        g.url = e.target.value;
+        updateDirtyUI();
+      });
+      box.querySelector('.ve-g-content').addEventListener('input', (e) => {
+        g.content = e.target.value;
+        updateDirtyUI();
+      });
+      box.querySelector('.ve-g-file')?.addEventListener('change', async (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        const st = box.querySelector('.ve-g-upload-status');
+        st.textContent = t('ve_guide_uploading');
+        try {
+          const uploaded = await uploadGuideMedia(skill.id, file);
+          g.url = uploaded.url;
+          g.guideType = uploaded.guideType;
+          if (!g.title) g.title = file.name.replace(/\.[^.]+$/, '');
+          updateDirtyUI();
+          renderGuidesBuilderInInspector(container, skill, br, editable);
+        } catch (err) {
+          st.textContent = `${t('err_prefix')} ${err.message}`;
+        } finally {
+          e.target.value = '';
+        }
+      });
+
+      box.querySelector('.ve-g-up')?.addEventListener('click', () => {
+        if (idx === 0) return;
+        const prev = guides[idx - 1];
+        const tmp = prev.sortOrder;
+        prev.sortOrder = g.sortOrder;
+        g.sortOrder = tmp === prev.sortOrder ? tmp - 1 : tmp;
+        updateDirtyUI();
+        renderGuidesBuilderInInspector(container, skill, br, editable);
+      });
+      box.querySelector('.ve-g-down')?.addEventListener('click', () => {
+        if (idx >= guides.length - 1) return;
+        const next = guides[idx + 1];
+        const tmp = next.sortOrder;
+        next.sortOrder = g.sortOrder;
+        g.sortOrder = tmp === next.sortOrder ? tmp + 1 : tmp;
+        updateDirtyUI();
+        renderGuidesBuilderInInspector(container, skill, br, editable);
+      });
+      box.querySelector('.ve-g-del')?.addEventListener('click', () => {
+        delete draft.guides[g.id];
+        updateDirtyUI();
+        renderBoard();
+        renderGuidesBuilderInInspector(container, skill, br, editable);
+      });
+    }
+
+    container.appendChild(box);
+  });
+}
+
 function renderInspector() {
   const panel = document.getElementById('veInspector');
   if (!selectedKey || !draft.skills[selectedKey]) {
@@ -959,6 +1191,7 @@ function renderInspector() {
   const disAttr = editable ? '' : 'disabled';
 
   const allBranches = getWorkshopDraftBranches();
+  const branchMachines = getBranchMachinesForEditor(br);
   const { topLvl } = getLevelsDesc(
     Object.values(draft.skills).filter((x) => x.branchId === veBranchId && normalizeLang(x.lang) === veLang && !x.archivedAt)
   );
@@ -974,9 +1207,15 @@ function renderInspector() {
       </div>
       <div class="ve-field" style="flex:1;"><label>${esc(t('ve_lbl_points'))}</label><input type="number" id="veInPoints" min="0" step="5" value="${s.points}" ${disAttr}></div>
     </div>
+    <div class="ve-field">
+      <label>${esc(t('ve_lbl_machine'))}</label>
+      <select id="veInMachine" ${disAttr}>
+        <option value="">${esc(t('guide_all_machines'))}</option>
+        ${branchMachines.map((m) => `<option value="${esc(m.id)}" ${s.machineId === m.id ? 'selected' : ''}>⚙️ ${esc(m.name)}</option>`).join('')}
+      </select>
+    </div>
     <div class="ve-field"><label>${esc(t('ve_lbl_desc'))}</label><textarea id="veInFull" ${disAttr}>${esc(s.fullDesc)}</textarea></div>
-    <div class="ve-field"><label>${esc(t('ve_lbl_guide_url'))}</label><input type="text" id="veInGuideUrl" value="${esc(s.guideUrl)}" ${disAttr}></div>
-    <div class="ve-field"><label>${esc(t('ve_lbl_guide_text'))}</label><textarea id="veInGuideText" ${disAttr}>${esc(s.guideText)}</textarea></div>
+    <div id="veGuidesBuilderWrap" style="background:var(--card-bg); border:1px solid var(--inactive-border); border-radius:8px; padding:10px;"></div>
     <div class="ve-field"><label>${esc(t('ve_lbl_info'))}</label><textarea id="veInInfo" ${disAttr}>${esc(s.infoText)}</textarea></div>
     <div style="display:flex; gap:8px;">
       <div class="ve-field" style="flex:1;"><label>${esc(t('ve_lbl_icon'))}</label><input type="text" id="veInSvg" value="${esc(s.svg)}" ${disAttr}></div>
@@ -1001,6 +1240,8 @@ function renderInspector() {
     ` : ''}
   `;
 
+  renderGuidesBuilderInInspector(document.getElementById('veGuidesBuilderWrap'), s, br, editable);
+
   if (!editable) return;
 
   const bind = (id, field, parse = (v) => v, rerenderBoard = false, syncAll = false) => {
@@ -1015,11 +1256,15 @@ function renderInspector() {
   bind('veInLevel', 'level', (v) => parseInt(v, 10) || 1, true, true);
   bind('veInPoints', 'points', (v) => parseInt(v, 10) || 0, true, true);
   bind('veInFull', 'fullDesc');
-  bind('veInGuideUrl', 'guideUrl', (v) => v, true, false);
-  bind('veInGuideText', 'guideText', (v) => v, true, false);
   bind('veInInfo', 'infoText');
   bind('veInSvg', 'svg', (v) => v, true, true);
   bind('veInCatTitle', 'catTitle');
+  document.getElementById('veInMachine').addEventListener('change', (e) => {
+    s.machineId = e.target.value || null;
+    syncStructuralAcrossBranchLangs(s);
+    updateDirtyUI();
+    renderBoard();
+  });
   document.getElementById('veInRequireProof').addEventListener('change', (e) => {
     s.requireProof = !!e.target.checked;
     syncStructuralAcrossBranchLangs(s);
@@ -1120,6 +1365,7 @@ async function pushAllChanges() {
           id: s.id,
           lang: normalizeLang(s.lang),
           branch_id: s.branchId || null,
+          machine_id: s.machineId || null,
           domain: br?.domain || s.domain || DOMAIN_MAP[s.cat] || '💻 Software',
           category: (br ? getBranchLocalizedTitle(br, s.lang) : s.cat) || s.cat,
           category_title: s.catTitle || '#',
@@ -1148,6 +1394,29 @@ async function pushAllChanges() {
       if (error) throw error;
     }
 
+    if (diff.upsertedGuides.length) {
+      const gPayload = diff.upsertedGuides.map((g) => ({
+        id: g.id,
+        skill_id: g.skillId,
+        lang: normalizeLang(g.lang),
+        title: (g.title || '').trim(),
+        guide_type: g.guideType || 'url',
+        url: (g.url || '').trim(),
+        content: (g.content || '').trim(),
+        machine_id: g.machineId || null,
+        sort_order: parseInt(g.sortOrder, 10) || 100,
+        is_active: true,
+        updated_at: new Date().toISOString()
+      }));
+      const { error } = await supabaseClient.from('skill_guides').upsert(gPayload, { onConflict: 'id' });
+      if (error) throw error;
+    }
+
+    if (diff.deletedGuideIds.length) {
+      const { error } = await supabaseClient.from('skill_guides').delete().in('id', diff.deletedGuideIds);
+      if (error) throw error;
+    }
+
     if (diff.upsertedThresholds.length) {
       const { error } = await supabaseClient
         .from('skill_level_thresholds')
@@ -1172,6 +1441,8 @@ async function pushAllChanges() {
       fetchWorkshopsAndBranches(state.user?.id || null)
     ]);
     state.allSkills = catalog.skills;
+    state.skillGuides = catalog.guides;
+    state.machines = catalog.machines;
     state.levelThresholds = catalog.thresholds;
     state.skillConnections = catalog.connections;
     state.availableCatalogLangs = catalog.availableCatalogLangs;
