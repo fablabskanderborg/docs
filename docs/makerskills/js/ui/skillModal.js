@@ -1337,8 +1337,18 @@ function hasSubmittedSkillFeedback(existing) {
   );
 }
 
-export async function openQuickFeedbackPopup(skill, { skipIfSubmitted = false } = {}) {
-  if (!state.user || !supabaseClient) return;
+let activeQuickFeedbackOnClose = null;
+
+export function closeQuickFeedbackPopup() {
+  const modal = document.getElementById('quickFeedbackModal');
+  if (modal) modal.style.display = 'none';
+  const fn = activeQuickFeedbackOnClose;
+  activeQuickFeedbackOnClose = null;
+  if (typeof fn === 'function') fn();
+}
+
+export async function openQuickFeedbackPopup(skill, { skipIfSubmitted = false, onClose = null } = {}) {
+  if (!state.user || !supabaseClient) return false;
 
   const existing = await fetchUserFeedbackForSkill(
     state.user.id,
@@ -1347,7 +1357,7 @@ export async function openQuickFeedbackPopup(skill, { skipIfSubmitted = false } 
     skill.version || 1
   );
 
-  if (skipIfSubmitted && hasSubmittedSkillFeedback(existing)) return;
+  if (skipIfSubmitted && hasSubmittedSkillFeedback(existing)) return false;
 
   let modal = document.getElementById('quickFeedbackModal');
   if (!modal) {
@@ -1367,34 +1377,30 @@ export async function openQuickFeedbackPopup(skill, { skipIfSubmitted = false } 
       </div>
     `;
     document.body.appendChild(modal);
-    modal.querySelector('#btnSkipQuickFb').addEventListener('click', () => {
-      modal.style.display = 'none';
-    });
+    modal.querySelector('#btnSkipQuickFb').addEventListener('click', closeQuickFeedbackPopup);
     modal.addEventListener('click', (e) => {
-      if (e.target === modal) modal.style.display = 'none';
+      if (e.target === modal) closeQuickFeedbackPopup();
     });
   }
 
+  activeQuickFeedbackOnClose = typeof onClose === 'function' ? onClose : null;
   modal.querySelector('#quickFbHeading').textContent = `💬 ${t('fb_heading')}`;
   modal.querySelector('#quickFbHint').textContent = t('quick_fb_points_hint');
 
   const body = modal.querySelector('#quickFbBody');
   body.innerHTML = '';
-  const form = buildFeedbackFormElement(skill, existing, () => {
-    modal.style.display = 'none';
-  });
+  const form = buildFeedbackFormElement(skill, existing, closeQuickFeedbackPopup);
 
   const cancelBtn = document.createElement('button');
   cancelBtn.type = 'button';
   cancelBtn.className = 'btn btn-sm btn-secondary';
   cancelBtn.textContent = t('cancel');
-  cancelBtn.addEventListener('click', () => {
-    modal.style.display = 'none';
-  });
+  cancelBtn.addEventListener('click', closeQuickFeedbackPopup);
   form.querySelector('button[type="submit"]').before(cancelBtn);
 
   body.appendChild(form);
   modal.style.display = 'flex';
+  return true;
 }
 
 async function updateHelpersAndMentorBox(skill, isReadOnly, showMentorBox) {
@@ -1611,8 +1617,27 @@ async function setSkillState(targetStatus, event) {
   callbacks.onStateChanged();
   await openSkillEnlargedModal(s, event, false, state.userProgress, state.userProofPaths);
 
-  if ((newStatus === 'achieved' || newStatus === 'pending') && shouldAutoOpenFeedbackPopup(s, state.userProgress)) {
-    await openQuickFeedbackPopup(s, { skipIfSubmitted: true });
+  if (newStatus === 'achieved' || newStatus === 'pending') {
+    const finishAndShowFrontDesk = () => {
+      if (state.activeSkill?.id === s.id) {
+        closeEnlargedHexModal();
+      }
+      if (typeof callbacks.onSkillCompleted === 'function') {
+        callbacks.onSkillCompleted(s, newStatus);
+      }
+    };
+
+    let fbOpened = false;
+    if (shouldAutoOpenFeedbackPopup(s, state.userProgress)) {
+      fbOpened = await openQuickFeedbackPopup(s, {
+        skipIfSubmitted: true,
+        onClose: finishAndShowFrontDesk
+      });
+    }
+
+    if (!fbOpened && state.user) {
+      setTimeout(finishAndShowFrontDesk, 520);
+    }
   }
 }
 

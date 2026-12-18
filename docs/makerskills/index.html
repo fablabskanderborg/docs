@@ -52,6 +52,7 @@
       <button type="button" class="btn btn-secondary" id="printBtn" data-i18n="btn_print">🖨️ Print A4</button>
       <button type="button" class="btn btn-secondary" id="settingsBtn">🎨 <span data-i18n="btn_theme">Tema</span></button>
       <button type="button" class="btn btn-secondary" id="guideBtn" data-i18n="btn_guide">❓ Guide</button>
+      <button type="button" class="btn btn-daily" id="frontDeskBtn" style="display:none;"><span data-i18n="btn_daily_challenges">🎯 Dagens udfordringer</span><span id="frontDeskBtnCount" class="daily-count-badge" style="display:none;">0</span></button>
       <button type="button" class="btn" id="teamBtn" data-i18n="btn_team">👥 Mit Hold</button>
       <button type="button" class="btn btn-success" id="createCustomBtn" style="display:none;" data-i18n="btn_create_custom">➕ Egen udfordring</button>
       <button type="button" class="btn btn-warning" id="adminLiveEditBtn" style="display:none;">✏️ <span data-i18n="btn_edit_tree">Rediger Træ</span></button>
@@ -72,6 +73,30 @@
       <div class="accessible-list-view" id="accessibleListView" style="display:none;"></div>
     </div>
   </main>
+
+  <!-- FRONT DESK OVERLAY ("DAGENS UDFORDRINGER") -->
+  <div class="front-desk-overlay" id="frontDeskOverlay" role="dialog" aria-modal="true" aria-labelledby="frontDeskTitle" data-i18n-aria-label="fd_aria_label">
+    <div class="front-desk-inner">
+      <div class="front-desk-header">
+        <div>
+          <h2 id="frontDeskTitle" style="margin:0;" data-i18n="fd_title">Dagens udfordringer</h2>
+          <p id="frontDeskSubtitle" class="front-desk-subtitle" data-i18n="fd_sub_suggested"></p>
+        </div>
+        <div class="front-desk-header-right">
+          <span id="frontDeskProgressPill" class="fd-progress-pill" style="display:none;"></span>
+          <button type="button" class="btn btn-sm btn-secondary fd-close-btn" id="btnCloseFrontDesk" data-i18n="fd_btn_close">Se hele træet</button>
+        </div>
+      </div>
+
+      <div id="frontDeskTaskCards" class="front-desk-task-cards" style="display:none;"></div>
+      <div id="frontDeskGrid" class="front-desk-grid"></div>
+
+      <div class="front-desk-footer-hints">
+        <div id="frontDeskLockedNote" class="fd-locked-note" style="display:none;" data-i18n="fd_locked_note"></div>
+        <div class="fd-dismiss-hint" data-i18n="fd_dismiss_hint">Klik ved siden af udfordringerne for at se hele kompetencetræet</div>
+      </div>
+    </div>
+  </div>
 
   <section id="printOnlyContainer" class="print-only-container" aria-hidden="true"></section>
 
@@ -481,6 +506,7 @@
       <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
         <div class="view-mode-group" role="group" aria-label="Skift holdvisning" data-i18n-aria-label="aria_switch_view">
           <button type="button" class="view-mode-btn" id="btnClassViewTree" aria-pressed="true" data-i18n="class_tree_tab">🌳 Holdtræ</button>
+          <button type="button" class="view-mode-btn" id="btnClassViewActivities" aria-pressed="false"><span data-i18n="class_activities_tab">📋 Forløb &amp; Front Desk</span> (<span id="classActiveActivitiesCount">0</span>)</button>
           <button type="button" class="view-mode-btn" id="btnClassViewHistory" aria-pressed="false"><span data-i18n="today_and_history">📅 I dag &amp; Historik</span> (<span id="classTodayCount">0</span>)</button>
         </div>
         <div class="class-overview-legend" id="classOverviewLegend">
@@ -493,6 +519,7 @@
     </div>
     <div class="student-tree-viewport">
       <div class="molecular-stage-wrapper" id="classOverviewGrid"></div>
+      <div class="history-panel" id="classActivitiesView" style="display:none;"></div>
       <div class="history-panel" id="classHistoryView" style="display:none;"></div>
     </div>
   </div>
@@ -615,6 +642,13 @@
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
         <h2 id="teamModalHeading" style="margin:0;" data-i18n="my_team_header">Mit Hold</h2>
         <button type="button" class="btn btn-sm btn-secondary" id="btnCloseTeamTop">✕</button>
+      </div>
+      <div class="admin-section" id="teamStaffOverviewSection" style="display:none;">
+        <h3 data-i18n="team_staff_overview_sub">Holdoverblik &amp; Forløb (Underviser)</h3>
+        <p style="font-size:0.84rem; color:var(--text-muted); margin:0 0 10px 0;" data-i18n="team_staff_overview_desc">
+          Åbn holdoverblikket for at se holdets progression, oprette forløb/aktiviteter og pushe udfordringer til elevernes Front Desk.
+        </p>
+        <div id="teamStaffOverviewBody"></div>
       </div>
       <div class="admin-section">
         <h3 data-i18n="join_team_sub">Tilmeld dig et hold</h3>

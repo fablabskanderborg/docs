@@ -9,7 +9,7 @@ import {
   getCanonicalCategory,
   normalizeLang
 } from './config.js';
-import { state } from './state.js';
+import { state, roles } from './state.js';
 import { getDateLocale, t, tf } from './i18n.js';
 import { compressImageToBlob, sanitizeIcon } from './utils.js';
 
@@ -1143,4 +1143,222 @@ export async function uploadLocationImage(locationId, slug, jpegBlob) {
   if (error) throw error;
   const { data } = supabaseClient.storage.from('location-media').getPublicUrl(filePath);
   return data?.publicUrl || '';
+}
+
+
+/* ============================================================================
+   MANAGED CLASSES (STAFF) & CLASS ACTIVITIES / FRONT DESK PUSH
+   ============================================================================ */
+function mapClassRow(row) {
+  return {
+    id: row.id,
+    name: row.name,
+    code: row.invite_code,
+    invite_code: row.invite_code,
+    workshopId: row.workshop_id || DEFAULT_WORKSHOP_ID,
+    workshop_id: row.workshop_id || DEFAULT_WORKSHOP_ID,
+    categories: row.active_categories || null,
+    active_categories: row.active_categories || null,
+    branchIds: row.active_branch_ids || null,
+    active_branch_ids: row.active_branch_ids || null,
+    requireValidation: !!row.require_validation,
+    require_validation: !!row.require_validation,
+    locationId: row.location_id || null,
+    location_id: row.location_id || null,
+    created_by: row.created_by || null
+  };
+}
+
+function mapActivityRow(row) {
+  return {
+    id: row.id,
+    classId: row.class_id,
+    title: row.title || '',
+    description: row.description || '',
+    skillIds: Array.isArray(row.skill_ids) ? row.skill_ids.filter(Boolean) : [],
+    isPushed: !!row.is_pushed,
+    pushedAt: row.pushed_at || null,
+    pushedBy: row.pushed_by || null,
+    sortOrder: parseInt(row.sort_order, 10) || 100,
+    createdBy: row.created_by || null,
+    createdAt: row.created_at || null,
+    updatedAt: row.updated_at || null
+  };
+}
+
+export async function fetchManagedClasses(userId) {
+  if (!supabaseClient || !userId || !roles.isStaff()) return [];
+  let query = supabaseClient.from('classes').select('*').order('created_at', { ascending: false });
+  if (!roles.isAdmin() && !roles.isSuperuser()) {
+    query = query.eq('created_by', userId);
+  }
+  const { data, error } = await query;
+  if (error) return [];
+  return (data || []).map(mapClassRow);
+}
+
+export async function fetchClassActivities(classId) {
+  if (!supabaseClient || !classId) return [];
+  const { data, error } = await supabaseClient
+    .from('class_activities')
+    .select('*')
+    .eq('class_id', classId)
+    .order('is_pushed', { ascending: false })
+    .order('pushed_at', { ascending: false, nullsFirst: false })
+    .order('sort_order', { ascending: true })
+    .order('created_at', { ascending: false });
+  if (error) {
+    if (/class_activities/i.test(error.message || '')) {
+      throw new Error(t('act_err_migration'));
+    }
+    throw error;
+  }
+  return (data || []).map(mapActivityRow);
+}
+
+export async function fetchPushedActivitiesForClasses(classIds = []) {
+  if (!supabaseClient || !Array.isArray(classIds) || classIds.length === 0) return [];
+  const cleanIds = [...new Set(classIds.filter(Boolean))];
+  if (cleanIds.length === 0) return [];
+  const { data, error } = await supabaseClient
+    .from('class_activities')
+    .select('*')
+    .in('class_id', cleanIds)
+    .eq('is_pushed', true)
+    .order('pushed_at', { ascending: false, nullsFirst: false })
+    .order('sort_order', { ascending: true })
+    .order('created_at', { ascending: false });
+  if (error) return [];
+  return (data || []).map(mapActivityRow);
+}
+
+export async function saveClassActivity({
+  id = null,
+  classId,
+  title,
+  description = '',
+  skillIds = [],
+  isPushed = false
+}) {
+  if (!supabaseClient || !classId) throw new Error(t('err_no_supabase'));
+  const cleanTitle = String(title || '').trim();
+  const cleanDesc = String(description || '').trim();
+  const cleanSkills = [...new Set((skillIds || []).map((s) => String(s || '').trim()).filter(Boolean))];
+  const nowIso = new Date().toISOString();
+
+  if (id) {
+    const patch = {
+      title: cleanTitle,
+      description: cleanDesc,
+      skill_ids: cleanSkills,
+      is_pushed: !!isPushed,
+      updated_at: nowIso
+    };
+    if (isPushed) {
+      patch.pushed_at = nowIso;
+      patch.pushed_by = state.user?.id || null;
+    } else {
+      patch.pushed_at = null;
+    }
+    const { data, error } = await supabaseClient
+      .from('class_activities')
+      .update(patch)
+      .eq('id', id)
+      .select()
+      .single();
+    if (error) throw error;
+    return mapActivityRow(data);
+  }
+
+  const payload = {
+    class_id: classId,
+    title: cleanTitle,
+    description: cleanDesc,
+    skill_ids: cleanSkills,
+    is_pushed: !!isPushed,
+    pushed_at: isPushed ? nowIso : null,
+    pushed_by: isPushed ? (state.user?.id || null) : null,
+    created_by: state.user?.id || null,
+    updated_at: nowIso
+  };
+  const { data, error } = await supabaseClient
+    .from('class_activities')
+    .insert(payload)
+    .select()
+    .single();
+  if (error) throw error;
+  return mapActivityRow(data);
+}
+
+export async function setClassActivityPushed(activityId, isPushed) {
+  if (!supabaseClient || !activityId) return null;
+  const nowIso = new Date().toISOString();
+  const { data, error } = await supabaseClient
+    .from('class_activities')
+    .update({
+      is_pushed: !!isPushed,
+      pushed_at: isPushed ? nowIso : null,
+      pushed_by: isPushed ? (state.user?.id || null) : null,
+      updated_at: nowIso
+    })
+    .eq('id', activityId)
+    .select()
+    .single();
+  if (error) throw error;
+  return mapActivityRow(data);
+}
+
+export async function resetClassFrontDesk(classId) {
+  if (!supabaseClient || !classId) return 0;
+  const { data, error } = await supabaseClient.rpc('reset_class_front_desk', {
+    p_class_id: classId
+  });
+  if (!error) return Number(data) || 0;
+
+  // Fallback til direkte update hvis RPC mangler
+  const { error: updErr } = await supabaseClient
+    .from('class_activities')
+    .update({ is_pushed: false, pushed_at: null, updated_at: new Date().toISOString() })
+    .eq('class_id', classId)
+    .eq('is_pushed', true);
+  if (updErr) throw updErr;
+  return 1;
+}
+
+export async function deleteClassActivity(activityId) {
+  if (!supabaseClient || !activityId) return;
+  const { error } = await supabaseClient
+    .from('class_activities')
+    .delete()
+    .eq('id', activityId);
+  if (error) throw error;
+}
+
+let activeActivitiesChannel = null;
+export function subscribeToClassActivities(classIds = [], onEvent = () => {}) {
+  if (activeActivitiesChannel && supabaseClient) {
+    try { supabaseClient.removeChannel(activeActivitiesChannel); } catch {}
+    activeActivitiesChannel = null;
+  }
+  const cleanIds = [...new Set((classIds || []).filter(Boolean))];
+  if (!supabaseClient || cleanIds.length === 0) return;
+
+  const idSet = new Set(cleanIds);
+  try {
+    activeActivitiesChannel = supabaseClient
+      .channel(`front_desk_activities_${Date.now()}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'class_activities' },
+        (payload) => {
+          const cid = payload?.new?.class_id || payload?.old?.class_id;
+          if (cid && idSet.has(cid)) {
+            onEvent(payload);
+          }
+        }
+      )
+      .subscribe();
+  } catch {
+    // Realtime er valgfri; polling/reload virker stadig
+  }
 }

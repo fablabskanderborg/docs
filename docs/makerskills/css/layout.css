@@ -1513,3 +1513,543 @@ label input[type="file"].sr-only,
   font-size: 0.72rem;
   color: var(--text-muted);
 }
+
+
+/* ============================================================================
+   FRONT DESK ("DAGENS UDFORDRINGER") & HOLDOVERBLIK FORLØB/AKTIVITETER
+   ============================================================================ */
+.btn-daily {
+  background: var(--accent-primary);
+  color: var(--accent-contrast-text);
+  position: relative;
+  gap: 6px;
+}
+.btn-daily.has-pushed-daily {
+  box-shadow: 0 0 0 2px var(--active-achieved);
+}
+.daily-count-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 900;
+  background: var(--bg-color);
+  color: var(--accent-primary);
+}
+
+/* Dæmpet og sløret baggrundstræ når Front Desk er aktiv */
+body.front-desk-open #mainContent {
+  filter: blur(6px) brightness(0.55) saturate(0.75);
+  transition: filter 0.22s ease;
+  pointer-events: none;
+  user-select: none;
+}
+
+.front-desk-overlay {
+  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: 9500;
+  background: rgba(6, 11, 24, 0.56);
+  backdrop-filter: blur(7px);
+  -webkit-backdrop-filter: blur(7px);
+  justify-content: center;
+  align-items: center;
+  padding: 20px 18px;
+  overflow-y: auto;
+  --fd-node-size: 220px;
+  --fd-grid-gap: 18px;
+}
+
+.front-desk-inner {
+  width: min(100%, 1180px);
+  max-height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  margin: auto;
+}
+
+.front-desk-header {
+  width: min(100%, 940px);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  padding: 10px 16px;
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--panel-bg) 86%, transparent);
+  border: 1px solid var(--inactive-border);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+}
+
+.front-desk-header h2 {
+  font-size: 1.25rem;
+  color: var(--accent-primary);
+  letter-spacing: 0.2px;
+}
+
+.front-desk-subtitle {
+  margin: 3px 0 0 0;
+  font-size: 0.86rem;
+  color: var(--text-muted);
+}
+
+.front-desk-header-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.fd-progress-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 800;
+  background: var(--achieved-fill);
+  color: var(--active-achieved);
+  border: 1px solid var(--active-achieved);
+}
+
+.front-desk-task-cards {
+  width: min(100%, 940px);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 22vh;
+  overflow-y: auto;
+}
+
+.fd-task-box {
+  background: color-mix(in srgb, var(--card-bg) 94%, transparent);
+  border: 1.5px solid var(--accent-primary);
+  border-radius: var(--radius-md);
+  padding: 12px 16px;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.38);
+}
+
+.fd-task-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  color: var(--text-main);
+  font-size: 0.94rem;
+}
+
+.fd-task-counter {
+  font-size: 0.78rem;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--inner-bg);
+  color: var(--accent-primary);
+  border: 1px solid var(--inactive-border);
+}
+
+.fd-task-desc {
+  margin: 6px 0 0 0;
+  font-size: 0.88rem;
+  line-height: 1.45;
+  color: var(--text-main);
+}
+
+.front-desk-grid {
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: var(--fd-grid-gap);
+  padding: 8px 4px;
+}
+
+/* Forstørrede udfordrings-brikker der skalerer automatisk med --fd-node-size */
+.fd-node-btn {
+  position: relative;
+  width: var(--fd-node-size);
+  height: calc(var(--fd-node-size) * 0.875);
+  background: transparent;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  color: var(--text-main);
+  font-family: inherit;
+  transition: transform 0.18s ease, filter 0.18s ease;
+  flex-shrink: 0;
+}
+
+.fd-node-btn:hover,
+.fd-node-btn:focus-visible {
+  transform: scale(1.06);
+  filter: drop-shadow(0 12px 24px rgba(0, 0, 0, 0.5));
+  outline: none;
+}
+
+.fd-node-circle {
+  height: var(--fd-node-size);
+  border-radius: 50%;
+  background: var(--card-bg);
+  border: 4px solid var(--branch-color, var(--accent-primary));
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45), inset 0 0 0 3px var(--inner-bg);
+}
+
+.fd-node-circle.is-in-progress {
+  border-color: var(--in-progress-color);
+  box-shadow: 0 0 22px var(--in-progress-glow), inset 0 0 0 3px var(--inner-bg);
+}
+
+.fd-node-circle.is-pending {
+  border-color: var(--pending-color);
+  box-shadow: 0 0 22px var(--pending-glow), inset 0 0 0 3px var(--inner-bg);
+}
+
+.fd-hex-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.fd-hex-outer {
+  fill: var(--card-bg);
+  stroke: var(--branch-color, var(--accent-primary));
+  stroke-width: 3.2;
+  filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.42));
+}
+
+.fd-hex-inner {
+  fill: var(--inner-bg);
+  stroke: var(--branch-color, var(--accent-primary));
+  stroke-width: 1.3;
+  stroke-opacity: 0.65;
+}
+
+.fd-node-btn.is-in-progress .fd-hex-outer,
+.fd-node-btn.is-in-progress .fd-hex-inner {
+  stroke: var(--in-progress-color);
+  fill: var(--in-progress-fill);
+}
+
+.fd-node-btn.is-pending .fd-hex-outer,
+.fd-node-btn.is-pending .fd-hex-inner {
+  stroke: var(--pending-color);
+  fill: var(--pending-fill);
+}
+
+.fd-node-content {
+  position: absolute;
+  inset: 10% 15%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: calc(var(--fd-node-size) * 0.025);
+  pointer-events: none;
+}
+
+.fd-node-circle .fd-node-content {
+  inset: 10% 12%;
+}
+
+.fd-node-cat {
+  font-size: clamp(0.58rem, calc(var(--fd-node-size) * 0.046), 0.78rem);
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  color: var(--branch-color, var(--accent-primary));
+  line-height: 1.1;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fd-node-icon-wrap {
+  width: calc(var(--fd-node-size) * 0.21);
+  height: calc(var(--fd-node-size) * 0.21);
+  border-radius: 50%;
+  background: var(--panel-bg);
+  border: 2px solid var(--branch-color, var(--accent-primary));
+  color: var(--branch-color, var(--accent-primary));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.fd-node-btn.is-in-progress .fd-node-icon-wrap {
+  border-color: var(--in-progress-color);
+  color: var(--in-progress-color);
+}
+
+.fd-node-btn.is-pending .fd-node-icon-wrap {
+  border-color: var(--pending-color);
+  color: var(--pending-color);
+}
+
+.fd-node-icon {
+  width: calc(var(--fd-node-size) * 0.115);
+  height: calc(var(--fd-node-size) * 0.115);
+}
+
+.fd-node-title {
+  font-size: clamp(0.72rem, calc(var(--fd-node-size) * 0.072), 1.05rem);
+  font-weight: 900;
+  line-height: 1.15;
+  color: var(--text-main);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  max-width: 100%;
+}
+
+.fd-node-meta {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  font-size: clamp(0.56rem, calc(var(--fd-node-size) * 0.046), 0.76rem);
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.fd-node-mach {
+  max-width: calc(var(--fd-node-size) * 0.62);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fd-node-reason {
+  font-size: clamp(0.54rem, calc(var(--fd-node-size) * 0.044), 0.72rem);
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--panel-bg);
+  color: var(--accent-primary);
+  border: 1px solid var(--inactive-border);
+  white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fd-node-btn.is-in-progress .fd-node-reason {
+  color: var(--in-progress-color);
+  border-color: var(--in-progress-color);
+}
+
+.fd-node-btn.is-pending .fd-node-reason {
+  color: var(--pending-color);
+  border-color: var(--pending-color);
+}
+
+.front-desk-footer-hints {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  text-align: center;
+}
+
+.fd-locked-note {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+.fd-dismiss-hint {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--text-main);
+  background: color-mix(in srgb, var(--panel-bg) 80%, transparent);
+  padding: 5px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--inactive-border);
+}
+
+/* Holdoverblik: Forløb & Aktiviteter */
+.activities-card-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.activity-card {
+  background: var(--card-bg);
+  border: 1.5px solid var(--inactive-border);
+  border-radius: var(--radius-md);
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.activity-card.is-pushed {
+  border-color: var(--active-achieved);
+  box-shadow: 0 0 0 1px var(--active-achieved);
+}
+
+.activity-card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.activity-card-desc {
+  margin: 6px 0 0 0;
+  font-size: 0.86rem;
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+
+.activity-card-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.activity-status-badge {
+  font-size: 0.74rem;
+  font-weight: 800;
+  padding: 2px 9px;
+  border-radius: 999px;
+}
+
+.activity-status-badge.pushed {
+  background: var(--achieved-fill);
+  color: var(--active-achieved);
+  border: 1px solid var(--active-achieved);
+}
+
+.activity-status-badge.draft {
+  background: var(--inner-bg);
+  color: var(--text-muted);
+  border: 1px solid var(--inactive-border);
+}
+
+.activity-skills-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.activity-skill-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 9px;
+  border-radius: var(--radius-sm);
+  background: var(--inner-bg);
+  border: 1px solid var(--inactive-border);
+  font-size: 0.8rem;
+}
+
+.activity-skill-chip.selected {
+  border-color: var(--accent-primary);
+}
+
+.activity-skill-sub {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+  margin-left: 4px;
+}
+
+.activity-skill-prog {
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: var(--active-achieved);
+  margin-left: 6px;
+}
+
+.activity-chip-remove {
+  background: transparent;
+  border: none;
+  color: var(--exception-red);
+  cursor: pointer;
+  font-weight: 900;
+  padding: 0 3px;
+  font-size: 0.82rem;
+}
+
+.activity-editor-card {
+  background: var(--card-bg);
+  border: 1.5px solid var(--accent-primary);
+  border-radius: var(--radius-md);
+  padding: 14px 16px;
+}
+
+.activity-skill-picker {
+  max-height: 240px;
+  overflow-y: auto;
+  background: var(--inner-bg);
+  border: 1px solid var(--inactive-border);
+  border-radius: var(--radius-sm);
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.activity-picker-cat {
+  font-size: 0.76rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  color: var(--accent-primary);
+  margin-bottom: 5px;
+}
+
+.activity-picker-items {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.activity-picker-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 9px;
+  border-radius: var(--radius-sm);
+  background: var(--card-bg);
+  border: 1px solid var(--inactive-border);
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+
+.activity-picker-item.checked {
+  border-color: var(--active-achieved);
+  background: var(--achieved-fill);
+}
+
+.activity-picker-item input {
+  width: auto;
+  margin: 0;
+}
+
+@media (max-width: 640px) {
+  .front-desk-overlay {
+    padding: 12px 10px;
+  }
+  .front-desk-header {
+    padding: 8px 12px;
+  }
+  .front-desk-header h2 {
+    font-size: 1.05rem;
+  }
+}

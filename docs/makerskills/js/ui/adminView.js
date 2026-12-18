@@ -26,7 +26,10 @@ import {
   adminSearchUsersByEmail,
   adminUpdateUserRoleAndProfile,
   createWorkshop,
+  deleteClassActivity,
   deleteLocationProfile,
+  fetchClassActivities,
+  fetchManagedClasses,
   deleteSkill,
   fetchCatalog,
   fetchClassOverviewData,
@@ -43,8 +46,11 @@ import {
   forkBranchToWorkshop,
   promoteSkillToOfficial,
   removeStudentFromClass,
+  resetClassFrontDesk,
+  saveClassActivity,
   saveLocationBranchItem,
   saveLocationProfile,
+  setClassActivityPushed,
   setWorkshopBranchActive,
   subscribeWorkshopToBranch,
   supabaseClient,
@@ -343,6 +349,11 @@ export function initAdminView(callbacks) {
     activeClassOverview.tab = 'tree';
     renderClassOverviewContent();
   });
+  document.getElementById('btnClassViewActivities')?.addEventListener('click', () => {
+    if (!activeClassOverview) return;
+    activeClassOverview.tab = 'activities';
+    renderClassOverviewContent();
+  });
   document.getElementById('btnClassViewHistory').addEventListener('click', () => {
     if (!activeClassOverview) return;
     activeClassOverview.tab = 'history';
@@ -405,6 +416,8 @@ export function closeClassOverviewModal() {
   document.getElementById('classOverviewModal').style.display = 'none';
   document.getElementById('classOverviewGrid').innerHTML = '';
   document.getElementById('classHistoryView').innerHTML = '';
+  const actEl = document.getElementById('classActivitiesView');
+  if (actEl) actEl.innerHTML = '';
   activeClassOverview = null;
 }
 
@@ -428,6 +441,7 @@ async function renderAdminContent() {
   renderGlobalCategoryToggles();
   renderCustomSkillsForStaff();
   renderLocationAdminPanel();
+  if (state.user) state.managedClasses = await fetchManagedClasses(state.user.id);
   await renderManagedClasses();
   await renderGuideEvaluationPanel();
   if (roles.isAdmin()) {
@@ -1103,18 +1117,25 @@ function buildClassStats(skillsList, students) {
   return { totalStudents: students.length, students, bySkill };
 }
 
-async function openClassOverviewModal(cls, initialTab = 'tree') {
+export async function openClassOverviewModal(cls, initialTab = 'tree') {
   const modal = document.getElementById('classOverviewModal');
   const grid = document.getElementById('classOverviewGrid');
   const hist = document.getElementById('classHistoryView');
+  const actView = document.getElementById('classActivitiesView');
   document.getElementById('classOverviewTitle').textContent = cls.name;
   document.getElementById('classOverviewSubtitle').textContent = t('admin_fetching_class_data');
   grid.innerHTML = '';
   hist.innerHTML = '';
+  if (actView) actView.innerHTML = '';
   modal.style.display = 'flex';
 
   try {
-    const { students } = await fetchClassOverviewData(cls.id);
+    const [{ students }, activitiesRes] = await Promise.all([
+      fetchClassOverviewData(cls.id),
+      fetchClassActivities(cls.id)
+        .then((rows) => ({ rows, error: null }))
+        .catch((err) => ({ rows: [], error: err.message }))
+    ]);
     const classSkills = getSkillsForClass(cls);
 
     const stats = buildClassStats(classSkills, students);
@@ -1122,6 +1143,15 @@ async function openClassOverviewModal(cls, initialTab = 'tree') {
       cls,
       skills: classSkills,
       stats,
+      activities: activitiesRes.rows,
+      activitiesError: activitiesRes.error,
+      activityFormOpen: false,
+      editingActivityId: null,
+      draftTitle: '',
+      draftDesc: '',
+      draftSkillIds: new Set(),
+      skillSearch: '',
+      skillBranchFilter: '',
       expandedDomains: new Set(),
       expandedCategories: new Set(),
       tab: initialTab,
@@ -1139,9 +1169,10 @@ async function openClassOverviewModal(cls, initialTab = 'tree') {
 
 function renderClassOverviewContent() {
   if (!activeClassOverview) return;
-  const { skills, stats, tab } = activeClassOverview;
+  const { skills, stats, tab, activities } = activeClassOverview;
   const grid = document.getElementById('classOverviewGrid');
   const hist = document.getElementById('classHistoryView');
+  const actView = document.getElementById('classActivitiesView');
   const legend = document.getElementById('classOverviewLegend');
 
   const allEntries = buildAchievedHistoryEntries(stats.students, skills);
@@ -1149,7 +1180,12 @@ function renderClassOverviewContent() {
   const todayCount = allEntries.filter((e) => e.dateKey === todayKey).length;
   document.getElementById('classTodayCount').textContent = String(todayCount);
 
+  const pushedActsCount = (activities || []).filter((a) => a.isPushed).length;
+  const actCountEl = document.getElementById('classActiveActivitiesCount');
+  if (actCountEl) actCountEl.textContent = String(pushedActsCount);
+
   document.getElementById('btnClassViewTree').setAttribute('aria-pressed', String(tab === 'tree'));
+  document.getElementById('btnClassViewActivities')?.setAttribute('aria-pressed', String(tab === 'activities'));
   document.getElementById('btnClassViewHistory').setAttribute('aria-pressed', String(tab === 'history'));
   legend.style.display = tab === 'tree' ? 'flex' : 'none';
 
@@ -1166,13 +1202,407 @@ function renderClassOverviewContent() {
 
   if (tab === 'history') {
     grid.style.display = 'none';
+    if (actView) actView.style.display = 'none';
     hist.style.display = 'flex';
     renderClassHistoryPanel(hist, allEntries);
+  } else if (tab === 'activities' && actView) {
+    grid.style.display = 'none';
+    hist.style.display = 'none';
+    actView.style.display = 'flex';
+    renderClassActivitiesPanel(actView);
   } else {
     hist.style.display = 'none';
+    if (actView) actView.style.display = 'none';
     grid.style.display = 'flex';
     renderClassOverviewTree();
   }
+}
+
+async function reloadActiveClassActivitiesAndNotify() {
+  if (!activeClassOverview) return;
+  try {
+    activeClassOverview.activities = await fetchClassActivities(activeClassOverview.cls.id);
+    activeClassOverview.activitiesError = null;
+  } catch (err) {
+    activeClassOverview.activitiesError = err.message;
+  }
+  renderClassOverviewContent();
+  if (typeof cbs.onActivitiesChanged === 'function') {
+    await cbs.onActivitiesChanged();
+  }
+}
+
+function renderClassActivitiesPanel(container) {
+  const ov = activeClassOverview;
+  if (!ov) return;
+
+  const canManage = roles.isStaff();
+  const activities = ov.activities || [];
+  const pushedActs = activities.filter((a) => a.isPushed);
+  const pushedUniqueSkills = new Set();
+  pushedActs.forEach((a) => a.skillIds.forEach((id) => pushedUniqueSkills.add(id)));
+
+  const skillMap = getSkillMetaMap(ov.skills);
+  const fallbackMap = getLangSkillMetaMap();
+  const resolveSkill = (id) => skillMap.get(id) || fallbackMap.get(id) || null;
+  const branches = sortCategoriesConsistently([...new Set(ov.skills.map((s) => s.cat))]);
+
+  const statusText = pushedActs.length > 0
+    ? tf('act_frontdesk_status_active', { count: pushedUniqueSkills.size, acts: pushedActs.length })
+    : t('act_frontdesk_status_none');
+
+  container.innerHTML = `
+    <div class="history-toolbar">
+      <div class="history-filter-row" style="align-items:center;">
+        <div style="font-size:0.86rem; font-weight:700; color:${pushedActs.length > 0 ? 'var(--active-achieved)' : 'var(--text-muted)'};">
+          ${esc(statusText)}
+        </div>
+        ${canManage ? `
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            ${pushedActs.length > 0 ? `<button type="button" class="btn btn-sm btn-danger" id="btnResetClassFrontDesk">${esc(t('act_btn_reset_frontdesk'))}</button>` : ''}
+            <button type="button" class="btn btn-sm" id="btnToggleActivityForm">${esc(t('act_btn_new'))}</button>
+          </div>
+        ` : ''}
+      </div>
+      ${ov.activitiesError ? `<div style="margin-top:8px; padding:8px 10px; border-radius:6px; background:var(--exception-fill); color:var(--exception-red); font-size:0.82rem; font-weight:700;">${esc(ov.activitiesError)}</div>` : ''}
+    </div>
+
+    <div id="classActivityEditorWrap" style="display:${ov.activityFormOpen && canManage ? 'block' : 'none'};"></div>
+    <div id="classActivitiesListWrap" class="activities-card-list"></div>
+  `;
+
+  container.querySelector('#btnResetClassFrontDesk')?.addEventListener('click', async () => {
+    if (!confirm(t('act_confirm_reset_frontdesk'))) return;
+    try {
+      await resetClassFrontDesk(ov.cls.id);
+      await reloadActiveClassActivitiesAndNotify();
+    } catch (err) {
+      alert(`${t('err_prefix')} ${err.message}`);
+    }
+  });
+
+  container.querySelector('#btnToggleActivityForm')?.addEventListener('click', () => {
+    if (ov.activityFormOpen && !ov.editingActivityId) {
+      ov.activityFormOpen = false;
+    } else {
+      ov.activityFormOpen = true;
+      ov.editingActivityId = null;
+      ov.draftTitle = '';
+      ov.draftDesc = '';
+      ov.draftSkillIds = new Set();
+      ov.skillSearch = '';
+      ov.skillBranchFilter = '';
+    }
+    renderClassActivitiesPanel(container);
+  });
+
+  // Formular til oprettelse / redigering af forløb
+  const editorWrap = container.querySelector('#classActivityEditorWrap');
+  if (ov.activityFormOpen && canManage && editorWrap) {
+    renderActivityEditorForm(editorWrap, ov, branches, resolveSkill, () => renderClassActivitiesPanel(container));
+  }
+
+  // Liste over forløb / aktiviteter
+  const listWrap = container.querySelector('#classActivitiesListWrap');
+  if (!activities.length) {
+    listWrap.innerHTML = `<div class="history-empty">${esc(t('act_empty'))}</div>`;
+    return;
+  }
+
+  listWrap.innerHTML = '';
+  activities.forEach((act) => {
+    const card = document.createElement('section');
+    card.className = `activity-card ${act.isPushed ? 'is-pushed' : ''}`;
+
+    const header = document.createElement('div');
+    header.className = 'activity-card-header';
+    header.innerHTML = `
+      <div>
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+          <strong style="font-size:0.98rem;">${esc(act.title)}</strong>
+          <span class="activity-status-badge ${act.isPushed ? 'pushed' : 'draft'}">
+            ${esc(act.isPushed ? t('act_badge_pushed') : t('act_badge_draft'))}
+          </span>
+        </div>
+        ${act.description ? `<p class="activity-card-desc">${esc(act.description).replace(/\n/g, '<br>')}</p>` : ''}
+      </div>
+    `;
+
+    const actions = document.createElement('div');
+    actions.className = 'activity-card-actions';
+
+    if (canManage) {
+      const pushBtn = document.createElement('button');
+      pushBtn.type = 'button';
+      pushBtn.className = `btn btn-sm ${act.isPushed ? 'btn-secondary' : 'btn-success'}`;
+      pushBtn.textContent = act.isPushed ? t('act_btn_unpush') : t('act_btn_push');
+      pushBtn.addEventListener('click', async () => {
+        try {
+          await setClassActivityPushed(act.id, !act.isPushed);
+          await reloadActiveClassActivitiesAndNotify();
+        } catch (err) {
+          alert(`${t('err_prefix')} ${err.message}`);
+        }
+      });
+
+      const editBtn = document.createElement('button');
+      editBtn.type = 'button';
+      editBtn.className = 'btn btn-sm btn-secondary';
+      editBtn.textContent = t('act_btn_edit');
+      editBtn.addEventListener('click', () => {
+        ov.activityFormOpen = true;
+        ov.editingActivityId = act.id;
+        ov.draftTitle = act.title;
+        ov.draftDesc = act.description;
+        ov.draftSkillIds = new Set(act.skillIds);
+        ov.skillSearch = '';
+        ov.skillBranchFilter = '';
+        renderClassActivitiesPanel(container);
+      });
+
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'btn btn-sm btn-danger';
+      delBtn.textContent = t('act_btn_delete');
+      delBtn.addEventListener('click', async () => {
+        if (!confirm(tf('act_confirm_delete', { title: act.title }))) return;
+        try {
+          await deleteClassActivity(act.id);
+          await reloadActiveClassActivitiesAndNotify();
+        } catch (err) {
+          alert(`${t('err_prefix')} ${err.message}`);
+        }
+      });
+
+      actions.append(pushBtn, editBtn, delBtn);
+    }
+
+    header.appendChild(actions);
+    card.appendChild(header);
+
+    const chipsWrap = document.createElement('div');
+    chipsWrap.className = 'activity-skills-chips';
+
+    act.skillIds.forEach((sid) => {
+      const sk = resolveSkill(sid);
+      const stat = ov.stats.bySkill[sid];
+      const doneCnt = stat?.achieved.length || 0;
+      const totStu = ov.stats.totalStudents || 0;
+
+      const chip = document.createElement('div');
+      chip.className = 'activity-skill-chip';
+      chip.innerHTML = `
+        <span>
+          <strong>${esc(sk?.shortDesc || sid)}</strong>
+          <span class="activity-skill-sub">${sk ? `${esc(sk.cat)} • ${esc(t('lvl_prefix'))}${sk.level}` : ''}</span>
+          ${totStu > 0 ? `<span class="activity-skill-prog">${esc(tf('act_students_done', { done: doneCnt, total: totStu }))}</span>` : ''}
+        </span>
+      `;
+
+      if (canManage && act.skillIds.length > 1) {
+        const rmBtn = document.createElement('button');
+        rmBtn.type = 'button';
+        rmBtn.className = 'activity-chip-remove';
+        rmBtn.title = t('act_remove_skill_title');
+        rmBtn.textContent = '✕';
+        rmBtn.addEventListener('click', async () => {
+          const nextIds = act.skillIds.filter((x) => x !== sid);
+          try {
+            await saveClassActivity({
+              id: act.id,
+              classId: ov.cls.id,
+              title: act.title,
+              description: act.description,
+              skillIds: nextIds,
+              isPushed: act.isPushed
+            });
+            await reloadActiveClassActivitiesAndNotify();
+          } catch (err) {
+            alert(`${t('err_prefix')} ${err.message}`);
+          }
+        });
+        chip.appendChild(rmBtn);
+      }
+      chipsWrap.appendChild(chip);
+    });
+
+    card.appendChild(chipsWrap);
+    listWrap.appendChild(card);
+  });
+}
+
+function renderActivityEditorForm(wrap, ov, branches, resolveSkill, rerenderPanel) {
+  const isEdit = Boolean(ov.editingActivityId);
+  const existingAct = isEdit ? (ov.activities || []).find((a) => a.id === ov.editingActivityId) : null;
+
+  wrap.innerHTML = `
+    <div class="activity-editor-card">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+        <strong style="color:var(--accent-primary); font-size:0.95rem;">
+          ${esc(isEdit ? t('act_form_edit_heading') : t('act_form_new_heading'))}
+        </strong>
+        <button type="button" class="btn btn-sm btn-secondary" id="btnCancelActivityForm">✕</button>
+      </div>
+
+      <div class="input-group" style="margin-top:0;">
+        <div>
+          <label for="actTitleInput" style="font-size:0.8rem; color:var(--text-muted); font-weight:700;">${esc(t('act_lbl_title'))}</label>
+          <input type="text" id="actTitleInput" value="${esc(ov.draftTitle)}" placeholder="${esc(t('act_ph_title'))}">
+        </div>
+        <div>
+          <label for="actDescInput" style="font-size:0.8rem; color:var(--text-muted); font-weight:700;">${esc(t('act_lbl_desc'))}</label>
+          <textarea id="actDescInput" rows="3" placeholder="${esc(t('act_ph_desc'))}">${esc(ov.draftDesc)}</textarea>
+        </div>
+        <div>
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:6px;">
+            <strong id="actSelectedCountLbl" style="font-size:0.82rem; color:var(--text-main);">
+              ${esc(tf('act_lbl_skills', { count: ov.draftSkillIds.size }))}
+            </strong>
+          </div>
+          <div id="actSelectedChips" class="activity-skills-chips" style="margin-bottom:8px;"></div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
+            <input type="text" id="actSkillSearchInput" value="${esc(ov.skillSearch)}" placeholder="${esc(t('act_search_skills_ph'))}" style="flex:1; min-width:160px;">
+            <select id="actSkillBranchSelect" style="width:auto; min-width:170px;">
+              <option value="">${esc(t('act_all_branches'))}</option>
+              ${branches.map((b) => `<option value="${esc(b)}" ${ov.skillBranchFilter === b ? 'selected' : ''}>${esc(b)}</option>`).join('')}
+            </select>
+          </div>
+          <div id="actSkillPickerList" class="activity-skill-picker"></div>
+        </div>
+      </div>
+
+      <div style="display:flex; gap:8px; justify-content:flex-end; flex-wrap:wrap; margin-top:12px;">
+        <button type="button" class="btn btn-sm btn-secondary" id="btnCancelActivityFormBottom">${esc(t('cancel'))}</button>
+        <button type="button" class="btn btn-sm btn-secondary" id="btnSaveActivityDraft">${esc(t('act_btn_save_draft'))}</button>
+        <button type="button" class="btn btn-sm btn-success" id="btnSaveActivityPush">${esc(t('act_btn_save_push'))}</button>
+      </div>
+    </div>
+  `;
+
+  const renderSelectedChipsAndPicker = () => {
+    const countLbl = wrap.querySelector('#actSelectedCountLbl');
+    if (countLbl) countLbl.textContent = tf('act_lbl_skills', { count: ov.draftSkillIds.size });
+
+    const selWrap = wrap.querySelector('#actSelectedChips');
+    if (selWrap) {
+      selWrap.innerHTML = '';
+      ov.draftSkillIds.forEach((sid) => {
+        const sk = resolveSkill(sid);
+        const chip = document.createElement('div');
+        chip.className = 'activity-skill-chip selected';
+        chip.innerHTML = `<span><strong>${esc(sk?.shortDesc || sid)}</strong>${sk ? ` <span class="activity-skill-sub">(${esc(sk.cat)} ${esc(t('lvl_prefix'))}${sk.level})</span>` : ''}</span>`;
+        const rm = document.createElement('button');
+        rm.type = 'button';
+        rm.className = 'activity-chip-remove';
+        rm.textContent = '✕';
+        rm.addEventListener('click', () => {
+          ov.draftSkillIds.delete(sid);
+          renderSelectedChipsAndPicker();
+        });
+        chip.appendChild(rm);
+        selWrap.appendChild(chip);
+      });
+    }
+
+    const picker = wrap.querySelector('#actSkillPickerList');
+    if (!picker) return;
+    const q = (ov.skillSearch || '').trim().toLowerCase();
+    const filtered = ov.skills
+      .filter((s) => {
+        if (ov.skillBranchFilter && s.cat !== ov.skillBranchFilter) return false;
+        if (q && !(s.shortDesc || '').toLowerCase().includes(q) && !(s.cat || '').toLowerCase().includes(q) && !(s.id || '').toLowerCase().includes(q)) {
+          return false;
+        }
+        return true;
+      })
+      .sort((a, b) => a.cat.localeCompare(b.cat, getDateLocale()) || (a.level || 1) - (b.level || 1));
+
+    picker.innerHTML = '';
+    const byCat = new Map();
+    filtered.forEach((s) => {
+      if (!byCat.has(s.cat)) byCat.set(s.cat, []);
+      byCat.get(s.cat).push(s);
+    });
+
+    const sortedCats = sortCategoriesConsistently(Array.from(byCat.keys()));
+    sortedCats.forEach((cat) => {
+      const grp = document.createElement('div');
+      grp.className = 'activity-picker-group';
+      grp.innerHTML = `<div class="activity-picker-cat">${esc(cat)}</div>`;
+      const itemsRow = document.createElement('div');
+      itemsRow.className = 'activity-picker-items';
+
+      byCat.get(cat).forEach((s) => {
+        const checked = ov.draftSkillIds.has(s.id);
+        const lbl = document.createElement('label');
+        lbl.className = `activity-picker-item ${checked ? 'checked' : ''}`;
+        const cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.checked = checked;
+        cb.addEventListener('change', () => {
+          if (cb.checked) ov.draftSkillIds.add(s.id);
+          else ov.draftSkillIds.delete(s.id);
+          renderSelectedChipsAndPicker();
+        });
+        const mach = s.machineId ? getMachineById(s.machineId) : null;
+        lbl.append(cb);
+        const txt = document.createElement('span');
+        txt.innerHTML = `<strong>${esc(t('lvl_prefix'))}${s.level}</strong> ${esc(s.shortDesc)}${mach ? ` <span class="activity-skill-sub">⚙️ ${esc(mach.name)}</span>` : ''}`;
+        lbl.append(txt);
+        itemsRow.appendChild(lbl);
+      });
+
+      grp.appendChild(itemsRow);
+      picker.appendChild(grp);
+    });
+  };
+
+  renderSelectedChipsAndPicker();
+
+  wrap.querySelector('#actTitleInput').addEventListener('input', (e) => { ov.draftTitle = e.target.value; });
+  wrap.querySelector('#actDescInput').addEventListener('input', (e) => { ov.draftDesc = e.target.value; });
+  wrap.querySelector('#actSkillSearchInput').addEventListener('input', (e) => {
+    ov.skillSearch = e.target.value;
+    renderSelectedChipsAndPicker();
+  });
+  wrap.querySelector('#actSkillBranchSelect').addEventListener('change', (e) => {
+    ov.skillBranchFilter = e.target.value;
+    renderSelectedChipsAndPicker();
+  });
+
+  const cancelFn = () => {
+    ov.activityFormOpen = false;
+    ov.editingActivityId = null;
+    rerenderPanel();
+  };
+  wrap.querySelector('#btnCancelActivityForm').addEventListener('click', cancelFn);
+  wrap.querySelector('#btnCancelActivityFormBottom').addEventListener('click', cancelFn);
+
+  const doSave = async (shouldPush) => {
+    const title = (ov.draftTitle || '').trim();
+    if (!title) return alert(t('act_alert_title_req'));
+    const skillIds = Array.from(ov.draftSkillIds);
+    if (skillIds.length === 0) return alert(t('act_alert_skills_req'));
+
+    try {
+      await saveClassActivity({
+        id: ov.editingActivityId || null,
+        classId: ov.cls.id,
+        title,
+        description: ov.draftDesc || '',
+        skillIds,
+        isPushed: shouldPush ? true : (isEdit ? !!existingAct?.isPushed : false)
+      });
+      ov.activityFormOpen = false;
+      ov.editingActivityId = null;
+      await reloadActiveClassActivitiesAndNotify();
+    } catch (err) {
+      alert(`${t('err_prefix')} ${err.message}`);
+    }
+  };
+
+  wrap.querySelector('#btnSaveActivityDraft').addEventListener('click', () => doSave(false));
+  wrap.querySelector('#btnSaveActivityPush').addEventListener('click', () => doSave(true));
 }
 
 function renderClassOverviewTree() {

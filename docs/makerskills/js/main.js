@@ -16,6 +16,8 @@ import {
   fetchCatalog,
   fetchEnrolledClasses,
   fetchLocations,
+  fetchManagedClasses,
+  fetchPushedActivitiesForClasses,
   fetchMentorshipHistory,
   fetchMyBonusBreakdown,
   fetchProfile,
@@ -26,6 +28,7 @@ import {
   joinClassByCode,
   saveProfileAvatar,
   sendPasswordResetEmail,
+  subscribeToClassActivities,
   supabaseClient,
   updateProfilePreferences,
   updateUserPassword,
@@ -45,9 +48,18 @@ import { renderAccessibleListView, renderPrintSheet } from './ui/listAndPrintVie
 import {
   closeEnlargedHexModal,
   closeGuideViewerModal,
+  closeQuickFeedbackPopup,
   initSkillModal,
   openSkillEnlargedModal
 } from './ui/skillModal.js';
+import {
+  closeFrontDesk,
+  handleSkillCompletedForFrontDesk,
+  initFrontDesk,
+  openFrontDesk,
+  refreshFrontDeskIfOpen,
+  updateFrontDeskButtonBadge
+} from './ui/frontDesk.js';
 import { initModalFocusManagement } from './ui/modalFocus.js';
 import {
   closeCustomSkillModal,
@@ -69,6 +81,7 @@ import {
   closeStudentTreeModal,
   initAdminView,
   openAdminModal,
+  openClassOverviewModal,
   renderStudentTreeOverlay
 } from './ui/adminView.js';
 
@@ -376,6 +389,7 @@ async function renderApp() {
     }
   }
 
+  refreshFrontDeskIfOpen();
   refreshIcons();
 }
 
@@ -386,6 +400,48 @@ function updateRoleButtons() {
   authBtn.textContent = state.user ? t('btn_logout') : t('btn_login');
   authBtn.className = state.user ? 'btn btn-secondary' : 'btn';
   updateCustomSkillButtonVisibility();
+}
+
+
+async function refreshUserClassActivities({ autoOpenOnPush = false } = {}) {
+  if (!state.user || !supabaseClient) {
+    state.activeClassActivities = [];
+    updateFrontDeskButtonBadge();
+    return;
+  }
+  const classIds = state.enrolledClasses.map((c) => c.id);
+  state.activeClassActivities = await fetchPushedActivitiesForClasses(classIds);
+  if (autoOpenOnPush) {
+    const anyBlockingModal = ['visualEditorModal', 'guideViewerModal', 'adminModal', 'classOverviewModal', 'enlargedHexModal']
+      .some((id) => {
+        const el = document.getElementById(id);
+        return el && el.style.display === 'flex';
+      });
+    if (!anyBlockingModal) {
+      openFrontDesk({ force: false, autoTriggered: true });
+      return;
+    }
+  }
+  refreshFrontDeskIfOpen();
+}
+
+function setupRealtimeFrontDeskPush() {
+  const classIds = state.enrolledClasses.map((c) => c.id);
+  subscribeToClassActivities(classIds, (payload) => {
+    const pushedNow = Boolean(payload?.new?.is_pushed);
+    refreshUserClassActivities({ autoOpenOnPush: pushedNow });
+  });
+}
+
+function maybeAutoOpenFrontDeskOnEntry() {
+  if (!state.user || isPasswordRecoveryFlow) return;
+  const blockingIds = ['resetPasswordModal', 'enlargedHexModal', 'visualEditorModal', 'adminModal', 'classOverviewModal'];
+  const blocked = blockingIds.some((id) => {
+    const el = document.getElementById(id);
+    return el && el.style.display === 'flex';
+  });
+  if (blocked) return;
+  openFrontDesk({ force: false, autoTriggered: true });
 }
 
 async function hydrateLoggedInUser(user) {
@@ -407,9 +463,10 @@ async function hydrateLoggedInUser(user) {
     }
   }
 
-  const [progRes, classes, bonusRes, unseenMentorships, guideUsage] = await Promise.all([
+  const [progRes, classes, managedClasses, bonusRes, unseenMentorships, guideUsage] = await Promise.all([
     fetchUserProgress(user.id),
     fetchEnrolledClasses(user.id),
+    roles.isStaff() ? fetchManagedClasses(user.id) : Promise.resolve([]),
     fetchMyBonusBreakdown(user.id),
     fetchAndClearUnseenMentorships(),
     fetchUserGuideUsage(user.id)
@@ -420,7 +477,10 @@ async function hydrateLoggedInUser(user) {
   state.userProofPaths = progRes.proofPaths;
   state.userGuideUsage = guideUsage || {};
   state.enrolledClasses = classes;
+  state.managedClasses = managedClasses || [];
   state.userClassLabel = classes.length ? classes.map((c) => c.name).join(', ') : t('no_class');
+  state.activeClassActivities = await fetchPushedActivitiesForClasses(classes.map((c) => c.id));
+  setupRealtimeFrontDeskPush();
   state.feedbackPointsEarned = bonusRes.feedbackPts;
   state.mentorPointsOnly = bonusRes.mentorPts;
   state.mentorPointsEarned = bonusRes.total;
@@ -650,6 +710,9 @@ async function handleAuthSubmit(e) {
     }
     updateViewFilterOptions();
     await renderApp();
+    if (user) {
+      maybeAutoOpenFrontDeskOnEntry();
+    }
   } catch (err) {
     alert(`${t('err_login')} ${err.message}`);
   }
@@ -664,6 +727,11 @@ async function handleSignOut() {
   state.avatarPath = '';
   state.userClassLabel = t('no_class');
   state.enrolledClasses = [];
+  state.managedClasses = [];
+  state.activeClassActivities = [];
+  state.frontDeskAutoShown = false;
+  closeFrontDesk();
+  subscribeToClassActivities([], () => {});
   state.myWorkshopIds = new Set();
   state.activeWorkshopId = DEFAULT_WORKSHOP_ID;
   localStorage.setItem('ms_activeWorkshopId', DEFAULT_WORKSHOP_ID);
@@ -680,20 +748,95 @@ async function handleSignOut() {
   await renderApp();
 }
 
-function renderTeamModal() {
+async function renderTeamModal() {
+  const staffSec = document.getElementById('teamStaffOverviewSection');
+  const staffBody = document.getElementById('teamStaffOverviewBody');
+
+  if (staffSec && staffBody) {
+    if (state.user && roles.isStaff()) {
+      staffSec.style.display = 'block';
+      if (state.managedClasses.length === 0 && supabaseClient) {
+        state.managedClasses = await fetchManagedClasses(state.user.id);
+      }
+
+      const combinedMap = new Map();
+      state.managedClasses.forEach((c) => combinedMap.set(c.id, c));
+      state.enrolledClasses.forEach((c) => {
+        if (!combinedMap.has(c.id)) combinedMap.set(c.id, c);
+      });
+      const staffClasses = Array.from(combinedMap.values());
+
+      if (staffClasses.length === 0) {
+        staffBody.innerHTML = `
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+            <span style="font-size:0.84rem; color:var(--text-muted);">${esc(t('team_no_managed_classes'))}</span>
+            <button type="button" class="btn btn-sm" id="btnTeamOpenAdminFallback">${esc(t('team_btn_open_admin'))}</button>
+          </div>
+        `;
+        staffBody.querySelector('#btnTeamOpenAdminFallback')?.addEventListener('click', () => {
+          document.getElementById('teamModal').style.display = 'none';
+          openAdminModal();
+        });
+      } else {
+        const defaultClsId = staffClasses.some((c) => c.id === state.selectedViewFilter)
+          ? state.selectedViewFilter
+          : staffClasses[0].id;
+
+        staffBody.innerHTML = `
+          <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+            <select id="teamOverviewClassSelect" style="flex:1; min-width:170px;">
+              ${staffClasses.map((c) => `<option value="${esc(c.id)}" ${c.id === defaultClsId ? 'selected' : ''}>👥 ${esc(c.name)} (${esc(c.code || '-')})</option>`).join('')}
+            </select>
+            <button type="button" class="btn btn-sm" id="btnTeamOpenClassOverview">${esc(t('team_btn_open_overview'))}</button>
+            <button type="button" class="btn btn-sm btn-success" id="btnTeamOpenClassActivities">${esc(t('team_btn_open_activities'))}</button>
+          </div>
+        `;
+
+        const openSelected = (tab) => {
+          const cid = staffBody.querySelector('#teamOverviewClassSelect')?.value;
+          const cls = staffClasses.find((c) => c.id === cid) || staffClasses[0];
+          if (!cls) return;
+          document.getElementById('teamModal').style.display = 'none';
+          openClassOverviewModal(cls, tab);
+        };
+        staffBody.querySelector('#btnTeamOpenClassOverview')?.addEventListener('click', () => openSelected('tree'));
+        staffBody.querySelector('#btnTeamOpenClassActivities')?.addEventListener('click', () => openSelected('activities'));
+      }
+    } else {
+      staffSec.style.display = 'none';
+      staffBody.innerHTML = '';
+    }
+  }
+
   const container = document.getElementById('userClassList');
   if (!state.user || state.enrolledClasses.length === 0) {
     container.innerHTML = `<span style="font-size:0.85rem; color:var(--text-muted);">${esc(t('no_class'))}</span>`;
     return;
   }
-  container.innerHTML = state.enrolledClasses
-    .map((c) => `
-      <div class="class-tag">
-        <span><strong>${esc(c.name)}</strong> (${esc(t('lbl_code'))} <code style="color:var(--accent-primary);">${esc(c.code || '-')}</code>)</span>
+
+  container.innerHTML = '';
+  state.enrolledClasses.forEach((c) => {
+    const row = document.createElement('div');
+    row.className = 'class-tag';
+    row.innerHTML = `
+      <span><strong>${esc(c.name)}</strong> (${esc(t('lbl_code'))} <code style="color:var(--accent-primary);">${esc(c.code || '-')}</code>)</span>
+      <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
         <span style="font-size:0.78rem;">${esc(c.requireValidation ? t('validation_required_badge') : t('validation_free_badge'))}</span>
       </div>
-    `)
-    .join('');
+    `;
+    if (roles.isStaff()) {
+      const ovBtn = document.createElement('button');
+      ovBtn.type = 'button';
+      ovBtn.className = 'btn btn-sm btn-secondary';
+      ovBtn.textContent = t('team_btn_open_overview');
+      ovBtn.addEventListener('click', () => {
+        document.getElementById('teamModal').style.display = 'none';
+        openClassOverviewModal(c, 'tree');
+      });
+      row.querySelector('div').appendChild(ovBtn);
+    }
+    container.appendChild(row);
+  });
 }
 
 async function handleJoinCode(inputId, closeModalId) {
@@ -715,9 +858,12 @@ async function handleJoinCode(inputId, closeModalId) {
     }
     state.selectedViewFilter = cls.id;
     updateViewFilterOptions();
+    await refreshUserClassActivities({ autoOpenOnPush: false });
+    setupRealtimeFrontDeskPush();
     renderTeamModal();
     await renderApp();
     alert(tf('alert_joined_class', { name: cls.name }));
+    maybeAutoOpenFrontDeskOnEntry();
   } catch (err) {
     alert(err.message);
   }
@@ -831,6 +977,9 @@ function wireEvents() {
   });
   document.getElementById('authPrefTheme').addEventListener('change', (e) => handleThemeChange(e.target.value));
 
+  document.getElementById('frontDeskBtn')?.addEventListener('click', () => {
+    openFrontDesk({ force: true, autoTriggered: false });
+  });
   document.getElementById('teamBtn').addEventListener('click', () => {
     renderTeamModal();
     document.getElementById('teamModal').style.display = 'flex';
@@ -940,7 +1089,7 @@ function wireEvents() {
     const guideViewer = document.getElementById('guideViewerModal');
     if (guideViewer && guideViewer.style.display === 'flex') { closeGuideViewerModal(); return; }
     const quickFb = document.getElementById('quickFeedbackModal');
-    if (quickFb && quickFb.style.display === 'flex') { quickFb.style.display = 'none'; return; }
+    if (quickFb && quickFb.style.display === 'flex') { closeQuickFeedbackPopup(); return; }
     if (document.getElementById('classSkillMissingModal').style.display === 'flex') return closeClassSkillMissingModal();
     if (document.getElementById('classOverviewModal').style.display === 'flex') return closeClassOverviewModal();
     if (document.getElementById('enlargedHexModal').style.display === 'flex') return closeEnlargedHexModal();
@@ -948,6 +1097,7 @@ function wireEvents() {
     if (document.getElementById('customSkillModal').style.display === 'flex') return closeCustomSkillModal();
     if (document.getElementById('visualEditorModal').style.display === 'flex') return attemptCloseVisualEditor();
     if (document.getElementById('adminModal').style.display === 'flex') return closeAdminModal();
+    if (state.frontDeskOpen) return closeFrontDesk();
     closeResetPasswordModal();
     ['settingsModal', 'teamModal', 'authModal', 'joinPromptModal', 'bonusHistoryModal', 'branchInfoModal', 'titleSplash'].forEach((id) => {
       const el = document.getElementById(id);
@@ -957,11 +1107,16 @@ function wireEvents() {
 }
 
 window.addEventListener('DOMContentLoaded', async () => {
+  initFrontDesk({
+    getAvailableSkills: () => getFilteredSkills().available,
+    onOpenSkill: openSkillEnlargedModal
+  });
   initSkillModal({
     onStateChanged: renderApp,
     onOpenEditorForSkill: openVisualEditorForSkill,
     onStudentTreeChanged: renderStudentTreeOverlay,
-    onShowSplash: showSpecialSplash
+    onShowSplash: showSpecialSplash,
+    onSkillCompleted: () => handleSkillCompletedForFrontDesk()
   });
   initCustomSkillModal({ onCatalogChanged: () => { updateViewFilterOptions(); renderApp(); } });
   initVisualEditor({
@@ -973,6 +1128,7 @@ window.addEventListener('DOMContentLoaded', async () => {
   });
   initAdminView({
     onAppChanged: () => { updateViewFilterOptions(); renderApp(); },
+    onActivitiesChanged: () => refreshUserClassActivities({ autoOpenOnPush: false }),
     onOpenSkill: openSkillEnlargedModal,
     onOpenEditor: openVisualEditor,
     onReloadAll: initData,
@@ -993,6 +1149,9 @@ window.addEventListener('DOMContentLoaded', async () => {
   }
   await initData();
   const openedDeepLink = await openSkillFromDeepLink(initialDeepLink);
+  if (!openedDeepLink && state.user && !isPasswordRecoveryFlow) {
+    maybeAutoOpenFrontDeskOnEntry();
+  }
 
   if (!localStorage.getItem('ms_hasSeenTutorial') && !isPasswordRecoveryFlow && !openedDeepLink) {
     setTimeout(() => {
