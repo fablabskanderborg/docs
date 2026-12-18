@@ -350,7 +350,7 @@ export async function renderHexViewIntoContainer(
   state.justCollapsedBatch = null;
 }
 
-function createClassSkillHexButton(skill, stat, totalStudents, onSelectSkill) {
+function createClassSkillHexButton(skill, stat, totalStudents, onSelectSkill, { selectionMode = false, isSelected = false } = {}) {
   const achievedCount = stat?.achieved.length || 0;
   const activeOthersCount = (stat?.pending.length || 0) + (stat?.inProgress.length || 0);
   const allDone = totalStudents > 0 && achievedCount === totalStudents;
@@ -362,7 +362,8 @@ function createClassSkillHexButton(skill, stat, totalStudents, onSelectSkill) {
 
   const btn = document.createElement('button');
   btn.type = 'button';
-  btn.className = `hex-container ${stateClass}`;
+  btn.className = `hex-container ${stateClass}${selectionMode ? ' class-selectable' : ''}${isSelected ? ' class-skill-selected' : ''}`;
+  if (selectionMode) btn.setAttribute('aria-pressed', String(isSelected));
   btn.setAttribute(
     'aria-label',
     tf('class_skill_aria', { title: skill.shortDesc, done: achievedCount, total: totalStudents })
@@ -370,6 +371,7 @@ function createClassSkillHexButton(skill, stat, totalStudents, onSelectSkill) {
 
   btn.innerHTML = `
     ${HEX_SVG}
+    ${isSelected ? '<span class="class-select-check" aria-hidden="true">✓</span>' : ''}
     <div class="hex-content">
       <i data-lucide="${esc(skill.svg)}" class="hex-icon" aria-hidden="true"></i>
       <div class="hex-text">${esc(skill.shortDesc)}</div>
@@ -385,7 +387,7 @@ export function renderClassHexViewIntoContainer(
   container,
   skillsList,
   classStats,
-  { onSelectSkill, onRequestRender }
+  { onSelectSkill, onRequestRender, selectionMode = false, selectedSkillIds = null }
 ) {
   container.innerHTML = '';
   const totalStudents = classStats.totalStudents || 0;
@@ -483,7 +485,7 @@ export function renderClassHexViewIntoContainer(
           if (isExpanded) {
             const isJustExpanded = state.justExpandedBatch === batchKey;
             lvlSkills.forEach((s, idx) => {
-              const memberBtn = createClassSkillHexButton(s, classStats.bySkill[s.id], totalStudents, onSelectSkill);
+              const memberBtn = createClassSkillHexButton(s, classStats.bySkill[s.id], totalStudents, onSelectSkill, { selectionMode, isSelected: !!selectedSkillIds?.has(s.id) });
               memberBtn.dataset.batchMember = batchKey;
               memberBtn.style.setProperty('--stagger-idx', String(idx));
               if (isJustExpanded) memberBtn.classList.add('hex-tier-expanding');
@@ -492,7 +494,7 @@ export function renderClassHexViewIntoContainer(
           }
         } else {
           lvlSkills.forEach((s) => {
-            col.appendChild(createClassSkillHexButton(s, classStats.bySkill[s.id], totalStudents, onSelectSkill));
+            col.appendChild(createClassSkillHexButton(s, classStats.bySkill[s.id], totalStudents, onSelectSkill, { selectionMode, isSelected: !!selectedSkillIds?.has(s.id) }));
           });
         }
       });

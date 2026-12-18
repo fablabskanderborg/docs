@@ -26,8 +26,11 @@ import {
   adminSearchUsersByEmail,
   adminUpdateUserRoleAndProfile,
   createWorkshop,
+  deleteActivityTemplate,
   deleteClassActivity,
   deleteLocationProfile,
+  fetchActivityEnrollments,
+  fetchActivityTemplates,
   fetchClassActivities,
   fetchManagedClasses,
   deleteSkill,
@@ -47,11 +50,13 @@ import {
   promoteSkillToOfficial,
   removeStudentFromClass,
   resetClassFrontDesk,
+  saveActivityTemplate,
   saveClassActivity,
   saveLocationBranchItem,
   saveLocationProfile,
   setClassActivityPushed,
   setWorkshopBranchActive,
+  staffRemoveActivityEnrollment,
   subscribeWorkshopToBranch,
   supabaseClient,
   teacherSetStudentSkill,
@@ -344,6 +349,14 @@ export function initAdminView(callbacks) {
   document.getElementById('btnAddLocBranchMachine')?.addEventListener('click', handleAddLocationBranchMachine);
 
   document.getElementById('btnCloseClassOverview').addEventListener('click', closeClassOverviewModal);
+  document.getElementById('btnClassSelectPushMode')?.addEventListener('click', () => {
+    if (!activeClassOverview || !roles.isStaff()) return;
+    activeClassOverview.treeSelectionMode = !activeClassOverview.treeSelectionMode;
+    if (!activeClassOverview.treeSelectionMode) {
+      activeClassOverview.treeSelectedSkillIds.clear();
+    }
+    renderClassOverviewContent();
+  });
   document.getElementById('btnClassViewTree').addEventListener('click', () => {
     if (!activeClassOverview) return;
     activeClassOverview.tab = 'tree';
@@ -418,6 +431,8 @@ export function closeClassOverviewModal() {
   document.getElementById('classHistoryView').innerHTML = '';
   const actEl = document.getElementById('classActivitiesView');
   if (actEl) actEl.innerHTML = '';
+  const qpEl = document.getElementById('classTreeQuickPushBar');
+  if (qpEl) { qpEl.style.display = 'none'; qpEl.innerHTML = ''; }
   activeClassOverview = null;
 }
 
@@ -1122,36 +1137,65 @@ export async function openClassOverviewModal(cls, initialTab = 'tree') {
   const grid = document.getElementById('classOverviewGrid');
   const hist = document.getElementById('classHistoryView');
   const actView = document.getElementById('classActivitiesView');
+  const qpBar = document.getElementById('classTreeQuickPushBar');
   document.getElementById('classOverviewTitle').textContent = cls.name;
   document.getElementById('classOverviewSubtitle').textContent = t('admin_fetching_class_data');
   grid.innerHTML = '';
   hist.innerHTML = '';
   if (actView) actView.innerHTML = '';
+  if (qpBar) { qpBar.style.display = 'none'; qpBar.innerHTML = ''; }
   modal.style.display = 'flex';
 
   try {
-    const [{ students }, activitiesRes] = await Promise.all([
+    const [{ students }, activitiesRes, templates] = await Promise.all([
       fetchClassOverviewData(cls.id),
       fetchClassActivities(cls.id)
         .then((rows) => ({ rows, error: null }))
-        .catch((err) => ({ rows: [], error: err.message }))
+        .catch((err) => ({ rows: [], error: err.message })),
+      fetchActivityTemplates().catch(() => [])
     ]);
-    const classSkills = getSkillsForClass(cls);
 
+    const enrollments = await fetchActivityEnrollments(activitiesRes.rows.map((a) => a.id)).catch(() => []);
+    state.activityTemplates = templates;
+
+    const classSkills = getSkillsForClass(cls);
     const stats = buildClassStats(classSkills, students);
+
     activeClassOverview = {
       cls,
       skills: classSkills,
       stats,
       activities: activitiesRes.rows,
+      enrollments,
+      templates,
       activitiesError: activitiesRes.error,
+
+      // Forløbseditor & bibliotek i fanen "Forløb & Front Desk"
       activityFormOpen: false,
+      libraryOpen: false,
+      librarySearch: '',
       editingActivityId: null,
+      draftTemplateId: null,
       draftTitle: '',
       draftDesc: '',
       draftSkillIds: new Set(),
+      draftMode: 'all',
+      draftTargetUserIds: new Set(),
+      draftMaxParticipants: '8',
+      draftSaveToLibrary: true,
       skillSearch: '',
       skillBranchFilter: '',
+
+      // Markér & Push direkte i Holdtræ
+      treeSelectionMode: false,
+      treeSelectedSkillIds: new Set(),
+      qpMode: 'selected',
+      qpTargetUserIds: new Set(),
+      qpMaxParticipants: '8',
+      qpTitle: '',
+      qpDesc: '',
+      qpSaveToLibrary: false,
+
       expandedDomains: new Set(),
       expandedCategories: new Set(),
       tab: initialTab,
@@ -1169,11 +1213,13 @@ export async function openClassOverviewModal(cls, initialTab = 'tree') {
 
 function renderClassOverviewContent() {
   if (!activeClassOverview) return;
-  const { skills, stats, tab, activities } = activeClassOverview;
+  const { skills, stats, tab, activities, treeSelectionMode, treeSelectedSkillIds } = activeClassOverview;
   const grid = document.getElementById('classOverviewGrid');
   const hist = document.getElementById('classHistoryView');
   const actView = document.getElementById('classActivitiesView');
   const legend = document.getElementById('classOverviewLegend');
+  const selectModeBtn = document.getElementById('btnClassSelectPushMode');
+  const qpBar = document.getElementById('classTreeQuickPushBar');
 
   const allEntries = buildAchievedHistoryEntries(stats.students, skills);
   const todayKey = getTodayDateKey();
@@ -1189,6 +1235,17 @@ function renderClassOverviewContent() {
   document.getElementById('btnClassViewHistory').setAttribute('aria-pressed', String(tab === 'history'));
   legend.style.display = tab === 'tree' ? 'flex' : 'none';
 
+  if (selectModeBtn) {
+    const showBtn = tab === 'tree' && roles.isStaff();
+    selectModeBtn.style.display = showBtn ? 'inline-flex' : 'none';
+    if (showBtn) {
+      selectModeBtn.className = `btn btn-sm ${treeSelectionMode ? 'btn-success' : 'btn-warning'}`;
+      selectModeBtn.textContent = treeSelectionMode
+        ? tf('class_btn_select_push_active', { count: treeSelectedSkillIds.size })
+        : t('class_btn_select_push');
+    }
+  }
+
   const allCompletedSkills = skills.filter(
     (s) => stats.totalStudents > 0 && (stats.bySkill[s.id]?.achieved.length || 0) === stats.totalStudents
   ).length;
@@ -1203,25 +1260,267 @@ function renderClassOverviewContent() {
   if (tab === 'history') {
     grid.style.display = 'none';
     if (actView) actView.style.display = 'none';
+    if (qpBar) qpBar.style.display = 'none';
     hist.style.display = 'flex';
     renderClassHistoryPanel(hist, allEntries);
   } else if (tab === 'activities' && actView) {
     grid.style.display = 'none';
     hist.style.display = 'none';
+    if (qpBar) qpBar.style.display = 'none';
     actView.style.display = 'flex';
     renderClassActivitiesPanel(actView);
   } else {
     hist.style.display = 'none';
     if (actView) actView.style.display = 'none';
     grid.style.display = 'flex';
+    renderClassTreeQuickPushBar();
     renderClassOverviewTree();
   }
+}
+
+function getMissingStudentIdsForSkillSet(ov, skillIdSet) {
+  const missingIds = new Set();
+  if (!ov || !skillIdSet || skillIdSet.size === 0) return missingIds;
+  skillIdSet.forEach((sid) => {
+    const stat = ov.stats.bySkill[sid];
+    (stat?.missing || []).forEach((stu) => missingIds.add(stu.id));
+  });
+  return missingIds;
+}
+
+function renderClassTreeQuickPushBar() {
+  const bar = document.getElementById('classTreeQuickPushBar');
+  const ov = activeClassOverview;
+  if (!bar || !ov || !ov.treeSelectionMode || !roles.isStaff()) {
+    if (bar) { bar.style.display = 'none'; bar.innerHTML = ''; }
+    return;
+  }
+
+  bar.style.display = 'flex';
+  const skillMap = getSkillMetaMap(ov.skills);
+  const selectedIds = Array.from(ov.treeSelectedSkillIds);
+  const missingIds = getMissingStudentIdsForSkillSet(ov, ov.treeSelectedSkillIds);
+
+  if (selectedIds.length === 0) {
+    bar.innerHTML = `
+      <div style="display:flex; justify-content:space-between; align-items:center; width:100%; gap:10px; flex-wrap:wrap;">
+        <span style="font-size:0.84rem; color:var(--text-main); font-weight:700;">🎯 ${esc(t('class_qp_hint'))}</span>
+        <button type="button" class="btn btn-sm btn-secondary" id="btnQpExitMode">${esc(t('cancel'))}</button>
+      </div>
+    `;
+    bar.querySelector('#btnQpExitMode')?.addEventListener('click', () => {
+      ov.treeSelectionMode = false;
+      renderClassOverviewContent();
+    });
+    return;
+  }
+
+  const chipsHtml = selectedIds
+    .map((sid) => {
+      const sk = skillMap.get(sid);
+      return `<span class="activity-skill-chip selected"><strong>${esc(sk?.shortDesc || sid)}</strong> <button type="button" class="activity-chip-remove qp-rm-skill" data-sid="${esc(sid)}">✕</button></span>`;
+    })
+    .join('');
+
+  const modeButtons = [
+    ['all', t('act_mode_all')],
+    ['selected', t('act_mode_selected')],
+    ['signup', t('act_mode_signup')]
+  ];
+
+  const studentsHtml = ov.stats.students
+    .map((stu) => {
+      const checked = ov.qpTargetUserIds.has(stu.id);
+      const isMissing = missingIds.has(stu.id);
+      return `
+        <label class="activity-picker-item ${checked ? 'checked' : ''}">
+          <input type="checkbox" class="qp-stu-cb" value="${esc(stu.id)}" ${checked ? 'checked' : ''}>
+          <span>${esc(stu.name)}${isMissing ? ' <small style="color:var(--in-progress-color);">(mangler)</small>' : ''}</span>
+        </label>
+      `;
+    })
+    .join('');
+
+  bar.innerHTML = `
+    <div class="qp-row-top">
+      <strong style="color:var(--accent-primary); font-size:0.88rem;">🎯 ${esc(tf('class_qp_selected', { count: selectedIds.length }))}</strong>
+      <div class="activity-skills-chips" style="flex:1;">${chipsHtml}</div>
+      <button type="button" class="btn btn-sm btn-secondary" id="btnQpClear">${esc(t('class_qp_btn_clear'))}</button>
+    </div>
+
+    <div class="qp-row-controls">
+      <div class="fb-pill-row" style="margin:0;">
+        ${modeButtons.map(([val, lbl]) => `<button type="button" class="fb-pill-btn qp-mode-btn" data-mode="${val}" aria-pressed="${String(ov.qpMode === val)}">${esc(lbl)}</button>`).join('')}
+      </div>
+      <input type="text" id="qpTitleInput" value="${esc(ov.qpTitle)}" placeholder="${esc(t('class_qp_title_ph'))}" style="flex:1; min-width:170px;">
+      <input type="text" id="qpDescInput" value="${esc(ov.qpDesc)}" placeholder="${esc(t('class_qp_desc_ph'))}" style="flex:1; min-width:170px;">
+      ${ov.qpMode === 'signup' ? `
+        <label style="display:inline-flex; align-items:center; gap:6px; font-size:0.8rem; color:var(--text-muted); white-space:nowrap;">
+          <span>Max:</span>
+          <input type="number" id="qpMaxInput" min="1" max="200" value="${esc(ov.qpMaxParticipants)}" placeholder="${esc(t('act_ph_max_part'))}" style="width:68px; text-align:center;">
+        </label>
+      ` : ''}
+      <label style="display:inline-flex; align-items:center; gap:5px; font-size:0.78rem; color:var(--text-muted); cursor:pointer;">
+        <input type="checkbox" id="qpSaveLibCb" style="width:auto;" ${ov.qpSaveToLibrary ? 'checked' : ''}>
+        <span>${esc(t('act_btn_save_to_lib'))}</span>
+      </label>
+      <button type="button" class="btn btn-sm btn-success" id="btnQpPushNow">${esc(t('class_qp_btn_push'))}</button>
+    </div>
+
+    ${ov.qpMode === 'selected' ? `
+      <div class="qp-students-box">
+        <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-bottom:6px;">
+          <strong style="font-size:0.78rem; color:var(--text-main);">${esc(tf('act_lbl_targets', { count: ov.qpTargetUserIds.size }))}</strong>
+          <button type="button" class="btn btn-sm btn-secondary" id="btnQpSelectMissing" style="min-height:26px; padding:2px 8px; font-size:0.74rem;">${esc(tf('act_btn_select_missing', { count: missingIds.size }))}</button>
+          <button type="button" class="btn btn-sm btn-secondary" id="btnQpSelectAllStu" style="min-height:26px; padding:2px 8px; font-size:0.74rem;">${esc(t('act_btn_select_all'))}</button>
+          <button type="button" class="btn btn-sm btn-secondary" id="btnQpSelectNoneStu" style="min-height:26px; padding:2px 8px; font-size:0.74rem;">${esc(t('act_btn_select_none'))}</button>
+        </div>
+        <div class="activity-picker-items">${studentsHtml || `<span style="font-size:0.78rem; color:var(--text-muted);">${esc(t('no_students_enrolled'))}</span>`}</div>
+      </div>
+    ` : ''}
+  `;
+
+  bar.querySelectorAll('.qp-rm-skill').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      ov.treeSelectedSkillIds.delete(btn.dataset.sid);
+      renderClassOverviewContent();
+    });
+  });
+
+  bar.querySelector('#btnQpClear')?.addEventListener('click', () => {
+    ov.treeSelectedSkillIds.clear();
+    renderClassOverviewContent();
+  });
+
+  bar.querySelectorAll('.qp-mode-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      ov.qpMode = btn.dataset.mode;
+      renderClassTreeQuickPushBar();
+    });
+  });
+
+  bar.querySelector('#qpTitleInput')?.addEventListener('input', (e) => { ov.qpTitle = e.target.value; });
+  bar.querySelector('#qpDescInput')?.addEventListener('input', (e) => { ov.qpDesc = e.target.value; });
+  bar.querySelector('#qpMaxInput')?.addEventListener('input', (e) => { ov.qpMaxParticipants = e.target.value; });
+  bar.querySelector('#qpSaveLibCb')?.addEventListener('change', (e) => { ov.qpSaveToLibrary = !!e.target.checked; });
+
+  bar.querySelectorAll('.qp-stu-cb').forEach((cb) => {
+    cb.addEventListener('change', () => {
+      if (cb.checked) ov.qpTargetUserIds.add(cb.value);
+      else ov.qpTargetUserIds.delete(cb.value);
+      renderClassTreeQuickPushBar();
+    });
+  });
+
+  bar.querySelector('#btnQpSelectMissing')?.addEventListener('click', () => {
+    ov.qpTargetUserIds = new Set(missingIds);
+    renderClassTreeQuickPushBar();
+  });
+  bar.querySelector('#btnQpSelectAllStu')?.addEventListener('click', () => {
+    ov.qpTargetUserIds = new Set(ov.stats.students.map((s) => s.id));
+    renderClassTreeQuickPushBar();
+  });
+  bar.querySelector('#btnQpSelectNoneStu')?.addEventListener('click', () => {
+    ov.qpTargetUserIds.clear();
+    renderClassTreeQuickPushBar();
+  });
+
+  bar.querySelector('#btnQpPushNow')?.addEventListener('click', async () => {
+    if (ov.treeSelectedSkillIds.size === 0) return;
+    if (ov.qpMode === 'selected' && ov.qpTargetUserIds.size === 0) {
+      return alert(t('act_alert_targets_req'));
+    }
+
+    const chosenSkills = Array.from(ov.treeSelectedSkillIds);
+    const autoTitle = chosenSkills
+      .slice(0, 3)
+      .map((sid) => skillMap.get(sid)?.shortDesc || sid)
+      .join(' + ') + (chosenSkills.length > 3 ? ` (+${chosenSkills.length - 3})` : '');
+    const finalTitle = (ov.qpTitle || '').trim() || autoTitle;
+
+    try {
+      await saveClassActivity({
+        classId: ov.cls.id,
+        title: finalTitle,
+        description: ov.qpDesc || '',
+        skillIds: chosenSkills,
+        assignmentMode: ov.qpMode,
+        targetUserIds: ov.qpMode === 'selected' ? Array.from(ov.qpTargetUserIds) : [],
+        maxParticipants: ov.qpMode === 'signup' ? ov.qpMaxParticipants : null,
+        saveToLibrary: ov.qpSaveToLibrary,
+        isPushed: true
+      });
+      ov.treeSelectedSkillIds.clear();
+      ov.qpTargetUserIds.clear();
+      ov.qpTitle = '';
+      ov.qpDesc = '';
+      ov.treeSelectionMode = false;
+      await reloadActiveClassActivitiesAndNotify();
+      alert(tf('class_qp_pushed_alert', { count: chosenSkills.length }));
+    } catch (err) {
+      alert(`${t('err_prefix')} ${err.message}`);
+    }
+  });
+}
+
+function renderClassOverviewTree() {
+  if (!activeClassOverview) return;
+  const ov = activeClassOverview;
+  const { cls, skills, stats, expandedDomains, expandedCategories, treeSelectionMode, treeSelectedSkillIds } = ov;
+  const grid = document.getElementById('classOverviewGrid');
+
+  const handleTreeSkillClick = (skill) => {
+    if (treeSelectionMode && roles.isStaff()) {
+      if (treeSelectedSkillIds.has(skill.id)) {
+        treeSelectedSkillIds.delete(skill.id);
+      } else {
+        treeSelectedSkillIds.add(skill.id);
+        if (ov.qpMode === 'selected' && ov.qpTargetUserIds.size === 0) {
+          // Hjælpsom standard: forvælg automatisk manglende elever første gang
+          const missing = stats.bySkill[skill.id]?.missing || [];
+          missing.forEach((stu) => ov.qpTargetUserIds.add(stu.id));
+        }
+      }
+      renderClassOverviewContent();
+      return;
+    }
+    openClassSkillMissingModal(skill);
+  };
+
+  if (state.treeStyle === 'hex') {
+    renderClassHexViewIntoContainer(grid, skills, stats, {
+      onSelectSkill: handleTreeSkillClick,
+      onRequestRender: renderClassOverviewContent,
+      selectionMode: treeSelectionMode,
+      selectedSkillIds: treeSelectedSkillIds
+    });
+  } else {
+    renderClassMolecularIntoContainer(grid, skills, stats, {
+      className: cls.name,
+      expandedDomains,
+      expandedCategories,
+      onSelectSkill: handleTreeSkillClick,
+      onRequestRender: renderClassOverviewContent,
+      selectionMode: treeSelectionMode,
+      selectedSkillIds: treeSelectedSkillIds
+    });
+  }
+
+  refreshIcons();
 }
 
 async function reloadActiveClassActivitiesAndNotify() {
   if (!activeClassOverview) return;
   try {
-    activeClassOverview.activities = await fetchClassActivities(activeClassOverview.cls.id);
+    const [acts, templates] = await Promise.all([
+      fetchClassActivities(activeClassOverview.cls.id),
+      fetchActivityTemplates().catch(() => activeClassOverview.templates || [])
+    ]);
+    const enrollments = await fetchActivityEnrollments(acts.map((a) => a.id)).catch(() => []);
+    activeClassOverview.activities = acts;
+    activeClassOverview.enrollments = enrollments;
+    activeClassOverview.templates = templates;
+    state.activityTemplates = templates;
     activeClassOverview.activitiesError = null;
   } catch (err) {
     activeClassOverview.activitiesError = err.message;
@@ -1238,6 +1537,7 @@ function renderClassActivitiesPanel(container) {
 
   const canManage = roles.isStaff();
   const activities = ov.activities || [];
+  const enrollments = ov.enrollments || [];
   const pushedActs = activities.filter((a) => a.isPushed);
   const pushedUniqueSkills = new Set();
   pushedActs.forEach((a) => a.skillIds.forEach((id) => pushedUniqueSkills.add(id)));
@@ -1245,6 +1545,7 @@ function renderClassActivitiesPanel(container) {
   const skillMap = getSkillMetaMap(ov.skills);
   const fallbackMap = getLangSkillMetaMap();
   const resolveSkill = (id) => skillMap.get(id) || fallbackMap.get(id) || null;
+  const studentNameMap = new Map(ov.stats.students.map((s) => [s.id, s.name]));
   const branches = sortCategoriesConsistently([...new Set(ov.skills.map((s) => s.cat))]);
 
   const statusText = pushedActs.length > 0
@@ -1259,6 +1560,7 @@ function renderClassActivitiesPanel(container) {
         </div>
         ${canManage ? `
           <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button type="button" class="btn btn-sm btn-secondary" id="btnToggleActivityLibrary">${esc(t('act_btn_library'))} (${(ov.templates || []).length})</button>
             ${pushedActs.length > 0 ? `<button type="button" class="btn btn-sm btn-danger" id="btnResetClassFrontDesk">${esc(t('act_btn_reset_frontdesk'))}</button>` : ''}
             <button type="button" class="btn btn-sm" id="btnToggleActivityForm">${esc(t('act_btn_new'))}</button>
           </div>
@@ -1267,6 +1569,7 @@ function renderClassActivitiesPanel(container) {
       ${ov.activitiesError ? `<div style="margin-top:8px; padding:8px 10px; border-radius:6px; background:var(--exception-fill); color:var(--exception-red); font-size:0.82rem; font-weight:700;">${esc(ov.activitiesError)}</div>` : ''}
     </div>
 
+    <div id="classActivityLibraryWrap" style="display:${ov.libraryOpen && canManage ? 'block' : 'none'};"></div>
     <div id="classActivityEditorWrap" style="display:${ov.activityFormOpen && canManage ? 'block' : 'none'};"></div>
     <div id="classActivitiesListWrap" class="activities-card-list"></div>
   `;
@@ -1281,28 +1584,43 @@ function renderClassActivitiesPanel(container) {
     }
   });
 
+  container.querySelector('#btnToggleActivityLibrary')?.addEventListener('click', () => {
+    ov.libraryOpen = !ov.libraryOpen;
+    if (ov.libraryOpen) ov.activityFormOpen = false;
+    renderClassActivitiesPanel(container);
+  });
+
   container.querySelector('#btnToggleActivityForm')?.addEventListener('click', () => {
     if (ov.activityFormOpen && !ov.editingActivityId) {
       ov.activityFormOpen = false;
     } else {
       ov.activityFormOpen = true;
+      ov.libraryOpen = false;
       ov.editingActivityId = null;
+      ov.draftTemplateId = null;
       ov.draftTitle = '';
       ov.draftDesc = '';
       ov.draftSkillIds = new Set();
+      ov.draftMode = 'all';
+      ov.draftTargetUserIds = new Set();
+      ov.draftMaxParticipants = '8';
+      ov.draftSaveToLibrary = true;
       ov.skillSearch = '';
       ov.skillBranchFilter = '';
     }
     renderClassActivitiesPanel(container);
   });
 
-  // Formular til oprettelse / redigering af forløb
+  const libWrap = container.querySelector('#classActivityLibraryWrap');
+  if (ov.libraryOpen && canManage && libWrap) {
+    renderActivityLibraryBrowser(libWrap, ov, resolveSkill, () => renderClassActivitiesPanel(container));
+  }
+
   const editorWrap = container.querySelector('#classActivityEditorWrap');
   if (ov.activityFormOpen && canManage && editorWrap) {
     renderActivityEditorForm(editorWrap, ov, branches, resolveSkill, () => renderClassActivitiesPanel(container));
   }
 
-  // Liste over forløb / aktiviteter
   const listWrap = container.querySelector('#classActivitiesListWrap');
   if (!activities.length) {
     listWrap.innerHTML = `<div class="history-empty">${esc(t('act_empty'))}</div>`;
@@ -1311,6 +1629,19 @@ function renderClassActivitiesPanel(container) {
 
   listWrap.innerHTML = '';
   activities.forEach((act) => {
+    const actEnrollments = enrollments.filter((e) => e.activityId === act.id);
+    const activeEnr = actEnrollments.filter((e) => !e.completedAt);
+    const doneEnr = actEnrollments.filter((e) => !!e.completedAt);
+
+    let modeBadgeText = t('act_badge_mode_all');
+    if (act.assignmentMode === 'selected') {
+      modeBadgeText = tf('act_badge_mode_selected', { count: act.targetUserIds.length });
+    } else if (act.assignmentMode === 'signup') {
+      modeBadgeText = act.maxParticipants
+        ? tf('act_badge_mode_signup', { active: activeEnr.length, max: act.maxParticipants })
+        : tf('act_badge_mode_signup_unlimited', { active: activeEnr.length });
+    }
+
     const card = document.createElement('section');
     card.className = `activity-card ${act.isPushed ? 'is-pushed' : ''}`;
 
@@ -1318,11 +1649,14 @@ function renderClassActivitiesPanel(container) {
     header.className = 'activity-card-header';
     header.innerHTML = `
       <div>
-        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+        <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
           <strong style="font-size:0.98rem;">${esc(act.title)}</strong>
           <span class="activity-status-badge ${act.isPushed ? 'pushed' : 'draft'}">
             ${esc(act.isPushed ? t('act_badge_pushed') : t('act_badge_draft'))}
           </span>
+          <span class="activity-mode-badge mode-${esc(act.assignmentMode)}">${esc(modeBadgeText)}</span>
+          ${act.assignmentMode === 'signup' && doneEnr.length > 0 ? `<span class="activity-status-badge pushed">${esc(tf('act_completed_count', { count: doneEnr.length }))}</span>` : ''}
+          ${act.templateId ? `<span class="activity-status-badge draft">${esc(t('act_lib_saved_badge'))}</span>` : ''}
         </div>
         ${act.description ? `<p class="activity-card-desc">${esc(act.description).replace(/\n/g, '<br>')}</p>` : ''}
       </div>
@@ -1351,14 +1685,50 @@ function renderClassActivitiesPanel(container) {
       editBtn.textContent = t('act_btn_edit');
       editBtn.addEventListener('click', () => {
         ov.activityFormOpen = true;
+        ov.libraryOpen = false;
         ov.editingActivityId = act.id;
+        ov.draftTemplateId = act.templateId || null;
         ov.draftTitle = act.title;
         ov.draftDesc = act.description;
         ov.draftSkillIds = new Set(act.skillIds);
+        ov.draftMode = act.assignmentMode || 'all';
+        ov.draftTargetUserIds = new Set(act.targetUserIds || []);
+        ov.draftMaxParticipants = act.maxParticipants ? String(act.maxParticipants) : '';
+        ov.draftSaveToLibrary = false;
         ov.skillSearch = '';
         ov.skillBranchFilter = '';
         renderClassActivitiesPanel(container);
       });
+
+      actions.append(pushBtn, editBtn);
+
+      if (!act.templateId) {
+        const saveLibBtn = document.createElement('button');
+        saveLibBtn.type = 'button';
+        saveLibBtn.className = 'btn btn-sm btn-secondary';
+        saveLibBtn.textContent = t('act_btn_save_to_lib');
+        saveLibBtn.addEventListener('click', async () => {
+          try {
+            await saveClassActivity({
+              id: act.id,
+              classId: ov.cls.id,
+              title: act.title,
+              description: act.description,
+              skillIds: act.skillIds,
+              assignmentMode: act.assignmentMode,
+              targetUserIds: act.targetUserIds,
+              maxParticipants: act.maxParticipants,
+              saveToLibrary: true,
+              isPushed: act.isPushed
+            });
+            await reloadActiveClassActivitiesAndNotify();
+            alert(tf('act_saved_to_lib_alert', { title: act.title }));
+          } catch (err) {
+            alert(`${t('err_prefix')} ${err.message}`);
+          }
+        });
+        actions.appendChild(saveLibBtn);
+      }
 
       const delBtn = document.createElement('button');
       delBtn.type = 'button';
@@ -1373,13 +1743,60 @@ function renderClassActivitiesPanel(container) {
           alert(`${t('err_prefix')} ${err.message}`);
         }
       });
-
-      actions.append(pushBtn, editBtn, delBtn);
+      actions.appendChild(delBtn);
     }
 
     header.appendChild(actions);
     card.appendChild(header);
 
+    // Vis tildelte individer hvis assignmentMode === 'selected'
+    if (act.assignmentMode === 'selected' && act.targetUserIds.length > 0) {
+      const targetRow = document.createElement('div');
+      targetRow.className = 'activity-targets-line';
+      const names = act.targetUserIds.map((uid) => studentNameMap.get(uid) || uid.slice(0, 6)).join(', ');
+      targetRow.innerHTML = `<span style="font-size:0.78rem; color:var(--text-muted);">🎯 ${esc(names)}</span>`;
+      card.appendChild(targetRow);
+    }
+
+    // Vis tilmeldte elever hvis assignmentMode === 'signup'
+    if (act.assignmentMode === 'signup') {
+      const enrWrap = document.createElement('div');
+      enrWrap.className = 'activity-enrolled-box';
+      enrWrap.innerHTML = `<div style="font-size:0.76rem; font-weight:700; color:var(--text-muted); margin-bottom:5px;">${esc(t('act_enrolled_heading'))}</div>`;
+
+      if (actEnrollments.length === 0) {
+        enrWrap.innerHTML += `<span style="font-size:0.76rem; color:var(--text-muted); font-style:italic;">${esc(t('act_enrolled_none'))}</span>`;
+      } else {
+        const listDiv = document.createElement('div');
+        listDiv.className = 'activity-skills-chips';
+        actEnrollments.forEach((enr) => {
+          const sName = studentNameMap.get(enr.userId) || enr.userId.slice(0, 6);
+          const chip = document.createElement('div');
+          chip.className = `activity-skill-chip ${enr.completedAt ? '' : 'selected'}`;
+          chip.innerHTML = `<span>${esc(sName)}${enr.completedAt ? ` <strong style="color:var(--active-achieved);">${esc(t('act_enrolled_done_tag'))}</strong>` : ''}</span>`;
+          if (canManage) {
+            const rm = document.createElement('button');
+            rm.type = 'button';
+            rm.className = 'activity-chip-remove';
+            rm.textContent = '✕';
+            rm.addEventListener('click', async () => {
+              try {
+                await staffRemoveActivityEnrollment(act.id, enr.userId);
+                await reloadActiveClassActivitiesAndNotify();
+              } catch (err) {
+                alert(`${t('err_prefix')} ${err.message}`);
+              }
+            });
+            chip.appendChild(rm);
+          }
+          listDiv.appendChild(chip);
+        });
+        enrWrap.appendChild(listDiv);
+      }
+      card.appendChild(enrWrap);
+    }
+
+    // Tilknyttede udfordringer
     const chipsWrap = document.createElement('div');
     chipsWrap.className = 'activity-skills-chips';
 
@@ -1414,6 +1831,10 @@ function renderClassActivitiesPanel(container) {
               title: act.title,
               description: act.description,
               skillIds: nextIds,
+              assignmentMode: act.assignmentMode,
+              targetUserIds: act.targetUserIds,
+              maxParticipants: act.maxParticipants,
+              templateId: act.templateId,
               isPushed: act.isPushed
             });
             await reloadActiveClassActivitiesAndNotify();
@@ -1431,9 +1852,156 @@ function renderClassActivitiesPanel(container) {
   });
 }
 
+function renderActivityLibraryBrowser(wrap, ov, resolveSkill, rerenderPanel) {
+  const templates = ov.templates || [];
+  const q = (ov.librarySearch || '').trim().toLowerCase();
+  const filtered = templates.filter((tpl) => {
+    if (!q) return true;
+    return (
+      (tpl.title || '').toLowerCase().includes(q) ||
+      (tpl.description || '').toLowerCase().includes(q) ||
+      (tpl.creatorName || '').toLowerCase().includes(q)
+    );
+  });
+
+  wrap.innerHTML = `
+    <div class="activity-editor-card">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px; flex-wrap:wrap;">
+        <strong style="color:var(--accent-primary); font-size:0.95rem;">${esc(t('act_lib_heading'))}</strong>
+        <div style="display:flex; gap:8px; align-items:center;">
+          <input type="text" id="actLibSearchInput" value="${esc(ov.librarySearch)}" placeholder="${esc(t('act_lib_search_ph'))}" style="width:220px;">
+          <button type="button" class="btn btn-sm btn-secondary" id="btnCloseActivityLib">✕</button>
+        </div>
+      </div>
+      <div id="actLibList" class="activities-card-list" style="max-height:340px; overflow-y:auto;"></div>
+    </div>
+  `;
+
+  wrap.querySelector('#btnCloseActivityLib')?.addEventListener('click', () => {
+    ov.libraryOpen = false;
+    rerenderPanel();
+  });
+
+  const searchIn = wrap.querySelector('#actLibSearchInput');
+  searchIn?.addEventListener('input', (e) => {
+    ov.librarySearch = e.target.value;
+    renderActivityLibraryBrowser(wrap, ov, resolveSkill, rerenderPanel);
+    const nextIn = wrap.querySelector('#actLibSearchInput');
+    if (nextIn) {
+      nextIn.focus();
+      nextIn.setSelectionRange(nextIn.value.length, nextIn.value.length);
+    }
+  });
+
+  const listEl = wrap.querySelector('#actLibList');
+  if (!filtered.length) {
+    listEl.innerHTML = `<div class="history-empty">${esc(t('act_lib_empty'))}</div>`;
+    return;
+  }
+
+  filtered.forEach((tpl) => {
+    const item = document.createElement('div');
+    item.className = 'activity-card';
+    const metaParts = [];
+    if (tpl.creatorName) metaParts.push(tf('act_lib_by', { name: tpl.creatorName }));
+    if (tpl.defaultMaxParticipants) metaParts.push(tf('act_lib_default_max', { max: tpl.defaultMaxParticipants }));
+
+    const skillsHtml = tpl.skillIds
+      .map((sid) => {
+        const sk = resolveSkill(sid);
+        return `<span class="activity-skill-chip"><strong>${esc(sk?.shortDesc || sid)}</strong>${sk ? ` <span class="activity-skill-sub">(${esc(sk.cat)})</span>` : ''}</span>`;
+      })
+      .join('');
+
+    item.innerHTML = `
+      <div class="activity-card-header">
+        <div>
+          <strong>${esc(tpl.title)}</strong>
+          ${metaParts.length ? `<div style="font-size:0.75rem; color:var(--text-muted); margin-top:2px;">${esc(metaParts.join(' • '))}</div>` : ''}
+          ${tpl.description ? `<p class="activity-card-desc">${esc(tpl.description).replace(/\n/g, '<br>')}</p>` : ''}
+        </div>
+        <div class="activity-card-actions"></div>
+      </div>
+      <div class="activity-skills-chips">${skillsHtml}</div>
+    `;
+
+    const actsDiv = item.querySelector('.activity-card-actions');
+
+    const useBtn = document.createElement('button');
+    useBtn.type = 'button';
+    useBtn.className = 'btn btn-sm btn-secondary';
+    useBtn.textContent = t('act_lib_btn_use');
+    useBtn.addEventListener('click', () => {
+      ov.libraryOpen = false;
+      ov.activityFormOpen = true;
+      ov.editingActivityId = null;
+      ov.draftTemplateId = tpl.id;
+      ov.draftTitle = tpl.title;
+      ov.draftDesc = tpl.description;
+      ov.draftSkillIds = new Set(tpl.skillIds);
+      ov.draftMode = tpl.defaultMaxParticipants ? 'signup' : 'all';
+      ov.draftTargetUserIds = new Set();
+      ov.draftMaxParticipants = tpl.defaultMaxParticipants ? String(tpl.defaultMaxParticipants) : '8';
+      ov.draftSaveToLibrary = false;
+      rerenderPanel();
+    });
+
+    const usePushBtn = document.createElement('button');
+    usePushBtn.type = 'button';
+    usePushBtn.className = 'btn btn-sm btn-success';
+    usePushBtn.textContent = t('act_lib_btn_use_push');
+    usePushBtn.addEventListener('click', async () => {
+      try {
+        await saveClassActivity({
+          classId: ov.cls.id,
+          title: tpl.title,
+          description: tpl.description,
+          skillIds: tpl.skillIds,
+          assignmentMode: tpl.defaultMaxParticipants ? 'signup' : 'all',
+          maxParticipants: tpl.defaultMaxParticipants || null,
+          templateId: tpl.id,
+          saveToLibrary: false,
+          isPushed: true
+        });
+        ov.libraryOpen = false;
+        await reloadActiveClassActivitiesAndNotify();
+      } catch (err) {
+        alert(`${t('err_prefix')} ${err.message}`);
+      }
+    });
+
+    actsDiv.append(useBtn, usePushBtn);
+
+    if (roles.isAdmin() || (state.user && tpl.createdBy === state.user.id)) {
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'btn btn-sm btn-danger';
+      delBtn.textContent = '🗑️';
+      delBtn.addEventListener('click', async () => {
+        if (!confirm(tf('act_confirm_delete_tpl', { title: tpl.title }))) return;
+        try {
+          await deleteActivityTemplate(tpl.id);
+          await reloadActiveClassActivitiesAndNotify();
+        } catch (err) {
+          alert(`${t('err_prefix')} ${err.message}`);
+        }
+      });
+      actsDiv.appendChild(delBtn);
+    }
+
+    listEl.appendChild(item);
+  });
+}
+
 function renderActivityEditorForm(wrap, ov, branches, resolveSkill, rerenderPanel) {
   const isEdit = Boolean(ov.editingActivityId);
   const existingAct = isEdit ? (ov.activities || []).find((a) => a.id === ov.editingActivityId) : null;
+
+  const modeChoices = [
+    ['all', t('act_mode_all')],
+    ['selected', t('act_mode_selected')],
+    ['signup', t('act_mode_signup')]
+  ];
 
   wrap.innerHTML = `
     <div class="activity-editor-card">
@@ -1453,6 +2021,21 @@ function renderActivityEditorForm(wrap, ov, branches, resolveSkill, rerenderPane
           <label for="actDescInput" style="font-size:0.8rem; color:var(--text-muted); font-weight:700;">${esc(t('act_lbl_desc'))}</label>
           <textarea id="actDescInput" rows="3" placeholder="${esc(t('act_ph_desc'))}">${esc(ov.draftDesc)}</textarea>
         </div>
+
+        <div>
+          <strong style="font-size:0.8rem; color:var(--text-muted); display:block; margin-bottom:5px;">${esc(t('act_mode_lbl'))}</strong>
+          <div class="fb-pill-row" style="margin:0 0 8px 0;">
+            ${modeChoices.map(([val, lbl]) => `<button type="button" class="fb-pill-btn act-mode-btn" data-mode="${val}" aria-pressed="${String(ov.draftMode === val)}">${esc(lbl)}</button>`).join('')}
+          </div>
+
+          <div id="actTargetStudentsBox" style="display:${ov.draftMode === 'selected' ? 'block' : 'none'}; background:var(--inner-bg); border:1px solid var(--inactive-border); border-radius:var(--radius-sm); padding:10px;"></div>
+
+          <div id="actSignupMaxBox" style="display:${ov.draftMode === 'signup' ? 'flex' : 'none'}; align-items:center; gap:8px; flex-wrap:wrap; background:var(--inner-bg); border:1px solid var(--inactive-border); border-radius:var(--radius-sm); padding:10px;">
+            <label for="actMaxPartInput" style="font-size:0.8rem; color:var(--text-main); font-weight:700;">${esc(t('act_lbl_max_part'))}</label>
+            <input type="number" id="actMaxPartInput" min="1" max="200" value="${esc(ov.draftMaxParticipants)}" placeholder="${esc(t('act_ph_max_part'))}" style="width:90px; text-align:center;">
+          </div>
+        </div>
+
         <div>
           <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:6px;">
             <strong id="actSelectedCountLbl" style="font-size:0.82rem; color:var(--text-main);">
@@ -1469,6 +2052,11 @@ function renderActivityEditorForm(wrap, ov, branches, resolveSkill, rerenderPane
           </div>
           <div id="actSkillPickerList" class="activity-skill-picker"></div>
         </div>
+
+        <label style="display:flex; align-items:center; gap:8px; font-size:0.82rem; color:var(--text-main); cursor:pointer;">
+          <input type="checkbox" id="actSaveToLibraryCb" style="width:auto;" ${ov.draftSaveToLibrary ? 'checked' : ''}>
+          <span>${esc(t('act_chk_save_library'))}</span>
+        </label>
       </div>
 
       <div style="display:flex; gap:8px; justify-content:flex-end; flex-wrap:wrap; margin-top:12px;">
@@ -1478,6 +2066,55 @@ function renderActivityEditorForm(wrap, ov, branches, resolveSkill, rerenderPane
       </div>
     </div>
   `;
+
+  const renderTargetStudentsPicker = () => {
+    const box = wrap.querySelector('#actTargetStudentsBox');
+    if (!box) return;
+    const missingSet = getMissingStudentIdsForSkillSet(ov, ov.draftSkillIds);
+    box.innerHTML = `
+      <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-bottom:8px;">
+        <strong style="font-size:0.8rem;">${esc(tf('act_lbl_targets', { count: ov.draftTargetUserIds.size }))}</strong>
+        <button type="button" class="btn btn-sm btn-secondary" id="btnActStuAll" style="min-height:26px; padding:2px 8px; font-size:0.74rem;">${esc(t('act_btn_select_all'))}</button>
+        <button type="button" class="btn btn-sm btn-secondary" id="btnActStuNone" style="min-height:26px; padding:2px 8px; font-size:0.74rem;">${esc(t('act_btn_select_none'))}</button>
+        ${missingSet.size > 0 ? `<button type="button" class="btn btn-sm btn-secondary" id="btnActStuMissing" style="min-height:26px; padding:2px 8px; font-size:0.74rem;">${esc(tf('act_btn_select_missing', { count: missingSet.size }))}</button>` : ''}
+      </div>
+      <div class="activity-picker-items" id="actTargetStudentsItems"></div>
+    `;
+    const itemsDiv = box.querySelector('#actTargetStudentsItems');
+    if (!ov.stats.students.length) {
+      itemsDiv.innerHTML = `<span style="font-size:0.78rem; color:var(--text-muted);">${esc(t('no_students_enrolled'))}</span>`;
+      return;
+    }
+    ov.stats.students.forEach((stu) => {
+      const checked = ov.draftTargetUserIds.has(stu.id);
+      const lbl = document.createElement('label');
+      lbl.className = `activity-picker-item ${checked ? 'checked' : ''}`;
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.checked = checked;
+      cb.addEventListener('change', () => {
+        if (cb.checked) ov.draftTargetUserIds.add(stu.id);
+        else ov.draftTargetUserIds.delete(stu.id);
+        renderTargetStudentsPicker();
+      });
+      const sp = document.createElement('span');
+      sp.textContent = stu.name;
+      lbl.append(cb, sp);
+      itemsDiv.appendChild(lbl);
+    });
+    box.querySelector('#btnActStuAll')?.addEventListener('click', () => {
+      ov.draftTargetUserIds = new Set(ov.stats.students.map((s) => s.id));
+      renderTargetStudentsPicker();
+    });
+    box.querySelector('#btnActStuNone')?.addEventListener('click', () => {
+      ov.draftTargetUserIds.clear();
+      renderTargetStudentsPicker();
+    });
+    box.querySelector('#btnActStuMissing')?.addEventListener('click', () => {
+      ov.draftTargetUserIds = new Set(missingSet);
+      renderTargetStudentsPicker();
+    });
+  };
 
   const renderSelectedChipsAndPicker = () => {
     const countLbl = wrap.querySelector('#actSelectedCountLbl');
@@ -1498,6 +2135,7 @@ function renderActivityEditorForm(wrap, ov, branches, resolveSkill, rerenderPane
         rm.addEventListener('click', () => {
           ov.draftSkillIds.delete(sid);
           renderSelectedChipsAndPicker();
+          if (ov.draftMode === 'selected') renderTargetStudentsPicker();
         });
         chip.appendChild(rm);
         selWrap.appendChild(chip);
@@ -1543,6 +2181,7 @@ function renderActivityEditorForm(wrap, ov, branches, resolveSkill, rerenderPane
           if (cb.checked) ov.draftSkillIds.add(s.id);
           else ov.draftSkillIds.delete(s.id);
           renderSelectedChipsAndPicker();
+          if (ov.draftMode === 'selected') renderTargetStudentsPicker();
         });
         const mach = s.machineId ? getMachineById(s.machineId) : null;
         lbl.append(cb);
@@ -1557,10 +2196,23 @@ function renderActivityEditorForm(wrap, ov, branches, resolveSkill, rerenderPane
     });
   };
 
+  renderTargetStudentsPicker();
   renderSelectedChipsAndPicker();
+
+  wrap.querySelectorAll('.act-mode-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      ov.draftMode = btn.dataset.mode;
+      wrap.querySelectorAll('.act-mode-btn').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.mode === ov.draftMode)));
+      wrap.querySelector('#actTargetStudentsBox').style.display = ov.draftMode === 'selected' ? 'block' : 'none';
+      wrap.querySelector('#actSignupMaxBox').style.display = ov.draftMode === 'signup' ? 'flex' : 'none';
+      if (ov.draftMode === 'selected') renderTargetStudentsPicker();
+    });
+  });
 
   wrap.querySelector('#actTitleInput').addEventListener('input', (e) => { ov.draftTitle = e.target.value; });
   wrap.querySelector('#actDescInput').addEventListener('input', (e) => { ov.draftDesc = e.target.value; });
+  wrap.querySelector('#actMaxPartInput')?.addEventListener('input', (e) => { ov.draftMaxParticipants = e.target.value; });
+  wrap.querySelector('#actSaveToLibraryCb')?.addEventListener('change', (e) => { ov.draftSaveToLibrary = !!e.target.checked; });
   wrap.querySelector('#actSkillSearchInput').addEventListener('input', (e) => {
     ov.skillSearch = e.target.value;
     renderSelectedChipsAndPicker();
@@ -1583,6 +2235,9 @@ function renderActivityEditorForm(wrap, ov, branches, resolveSkill, rerenderPane
     if (!title) return alert(t('act_alert_title_req'));
     const skillIds = Array.from(ov.draftSkillIds);
     if (skillIds.length === 0) return alert(t('act_alert_skills_req'));
+    if (ov.draftMode === 'selected' && ov.draftTargetUserIds.size === 0) {
+      return alert(t('act_alert_targets_req'));
+    }
 
     try {
       await saveClassActivity({
@@ -1591,6 +2246,11 @@ function renderActivityEditorForm(wrap, ov, branches, resolveSkill, rerenderPane
         title,
         description: ov.draftDesc || '',
         skillIds,
+        assignmentMode: ov.draftMode,
+        targetUserIds: ov.draftMode === 'selected' ? Array.from(ov.draftTargetUserIds) : [],
+        maxParticipants: ov.draftMode === 'signup' ? ov.draftMaxParticipants : null,
+        templateId: ov.draftTemplateId || null,
+        saveToLibrary: ov.draftSaveToLibrary,
         isPushed: shouldPush ? true : (isEdit ? !!existingAct?.isPushed : false)
       });
       ov.activityFormOpen = false;
@@ -1603,29 +2263,6 @@ function renderActivityEditorForm(wrap, ov, branches, resolveSkill, rerenderPane
 
   wrap.querySelector('#btnSaveActivityDraft').addEventListener('click', () => doSave(false));
   wrap.querySelector('#btnSaveActivityPush').addEventListener('click', () => doSave(true));
-}
-
-function renderClassOverviewTree() {
-  if (!activeClassOverview) return;
-  const { cls, skills, stats, expandedDomains, expandedCategories } = activeClassOverview;
-  const grid = document.getElementById('classOverviewGrid');
-
-  if (state.treeStyle === 'hex') {
-    renderClassHexViewIntoContainer(grid, skills, stats, {
-      onSelectSkill: openClassSkillMissingModal,
-      onRequestRender: renderClassOverviewContent
-    });
-  } else {
-    renderClassMolecularIntoContainer(grid, skills, stats, {
-      className: cls.name,
-      expandedDomains,
-      expandedCategories,
-      onSelectSkill: openClassSkillMissingModal,
-      onRequestRender: renderClassOverviewContent
-    });
-  }
-
-  refreshIcons();
 }
 
 function renderClassHistoryPanel(container, allEntries) {
@@ -1858,6 +2495,53 @@ function openClassSkillMissingModal(skill) {
         return `<div class="student-row"><span>✓ ${esc(stu.name)}</span><span style="font-size:0.78rem; color:var(--text-muted);">${esc(datePart)}</span></div>`;
       })
       .join('');
+  }
+
+  const staffActionsEl = document.getElementById('classSkillMissingStaffActions');
+  if (staffActionsEl) {
+    staffActionsEl.innerHTML = '';
+    if (roles.isStaff()) {
+      const markBtn = document.createElement('button');
+      markBtn.type = 'button';
+      markBtn.className = 'btn btn-sm btn-warning';
+      markBtn.textContent = t('class_missing_btn_mark');
+      markBtn.addEventListener('click', () => {
+        activeClassOverview.treeSelectionMode = true;
+        activeClassOverview.treeSelectedSkillIds.add(skill.id);
+        activeClassOverview.qpMode = 'selected';
+        stat.missing.forEach((stu) => activeClassOverview.qpTargetUserIds.add(stu.id));
+        closeClassSkillMissingModal();
+        renderClassOverviewContent();
+      });
+      staffActionsEl.appendChild(markBtn);
+
+      if (stat.missing.length > 0) {
+        const pushMissingBtn = document.createElement('button');
+        pushMissingBtn.type = 'button';
+        pushMissingBtn.className = 'btn btn-sm btn-success';
+        pushMissingBtn.textContent = tf('class_missing_btn_push', { count: stat.missing.length });
+        pushMissingBtn.addEventListener('click', async () => {
+          try {
+            await saveClassActivity({
+              classId: activeClassOverview.cls.id,
+              title: `${skill.cat}: ${skill.shortDesc}`,
+              description: skill.fullDesc || '',
+              skillIds: [skill.id],
+              assignmentMode: 'selected',
+              targetUserIds: stat.missing.map((stu) => stu.id),
+              saveToLibrary: false,
+              isPushed: true
+            });
+            closeClassSkillMissingModal();
+            await reloadActiveClassActivitiesAndNotify();
+            alert(tf('class_qp_pushed_alert', { count: 1 }));
+          } catch (err) {
+            alert(`${t('err_prefix')} ${err.message}`);
+          }
+        });
+        staffActionsEl.appendChild(pushMissingBtn);
+      }
+    }
   }
 
   document.getElementById('classSkillMissingModal').style.display = 'flex';

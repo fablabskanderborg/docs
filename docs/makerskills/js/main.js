@@ -12,6 +12,7 @@ import { state, roles } from './state.js';
 import { applyTranslations, getDateLocale, getDomainLabel, loadTranslations, populateLanguageSelects, t, tf } from './i18n.js';
 import { compressImageToBlob, esc, fireSideConfetti, refreshIcons, triggerScreenShake } from './utils.js';
 import {
+  fetchActivityEnrollments,
   fetchAndClearUnseenMentorships,
   fetchCatalog,
   fetchEnrolledClasses,
@@ -406,11 +407,17 @@ function updateRoleButtons() {
 async function refreshUserClassActivities({ autoOpenOnPush = false } = {}) {
   if (!state.user || !supabaseClient) {
     state.activeClassActivities = [];
+  state.activeClassEnrollments = [];
+  state.activityTemplates = [];
+    state.activeClassEnrollments = [];
     updateFrontDeskButtonBadge();
     return;
   }
   const classIds = state.enrolledClasses.map((c) => c.id);
-  state.activeClassActivities = await fetchPushedActivitiesForClasses(classIds);
+  const acts = await fetchPushedActivitiesForClasses(classIds);
+  state.activeClassActivities = acts;
+  state.activeClassEnrollments = await fetchActivityEnrollments(acts.map((a) => a.id));
+
   if (autoOpenOnPush) {
     const anyBlockingModal = ['visualEditorModal', 'guideViewerModal', 'adminModal', 'classOverviewModal', 'enlargedHexModal']
       .some((id) => {
@@ -427,9 +434,17 @@ async function refreshUserClassActivities({ autoOpenOnPush = false } = {}) {
 
 function setupRealtimeFrontDeskPush() {
   const classIds = state.enrolledClasses.map((c) => c.id);
-  subscribeToClassActivities(classIds, (payload) => {
-    const pushedNow = Boolean(payload?.new?.is_pushed);
-    refreshUserClassActivities({ autoOpenOnPush: pushedNow });
+  subscribeToClassActivities(classIds, (evt) => {
+    if (evt?.source === 'activity') {
+      const rec = evt.payload?.new;
+      const isForMe =
+        rec?.is_pushed &&
+        (rec.assignment_mode !== 'selected' ||
+          (Array.isArray(rec.target_user_ids) && rec.target_user_ids.includes(state.user?.id)));
+      refreshUserClassActivities({ autoOpenOnPush: Boolean(isForMe) });
+    } else if (evt?.source === 'enrollment') {
+      refreshUserClassActivities({ autoOpenOnPush: false });
+    }
   });
 }
 
@@ -480,6 +495,7 @@ async function hydrateLoggedInUser(user) {
   state.managedClasses = managedClasses || [];
   state.userClassLabel = classes.length ? classes.map((c) => c.name).join(', ') : t('no_class');
   state.activeClassActivities = await fetchPushedActivitiesForClasses(classes.map((c) => c.id));
+  state.activeClassEnrollments = await fetchActivityEnrollments(state.activeClassActivities.map((a) => a.id));
   setupRealtimeFrontDeskPush();
   state.feedbackPointsEarned = bonusRes.feedbackPts;
   state.mentorPointsOnly = bonusRes.mentorPts;
@@ -1109,7 +1125,8 @@ function wireEvents() {
 window.addEventListener('DOMContentLoaded', async () => {
   initFrontDesk({
     getAvailableSkills: () => getFilteredSkills().available,
-    onOpenSkill: openSkillEnlargedModal
+    onOpenSkill: openSkillEnlargedModal,
+    onEnrollmentsChanged: () => refreshUserClassActivities({ autoOpenOnPush: false })
   });
   initSkillModal({
     onStateChanged: renderApp,

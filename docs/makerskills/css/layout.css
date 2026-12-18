@@ -2053,3 +2053,214 @@ body.front-desk-open #mainContent {
     font-size: 1.05rem;
   }
 }
+
+
+/* ============================================================================
+   HOLDOVERBLIK MULTI-SELECT, QUICK-PUSH BAR & FRONT DESK TILMELDINGSKORT
+   ============================================================================ */
+.class-selectable {
+  cursor: pointer !important;
+}
+.class-skill-selected {
+  transform: scale(1.07);
+  filter: drop-shadow(0 0 12px var(--accent-primary));
+  z-index: 25 !important;
+}
+.hex-container.class-skill-selected .hex-outer-frame {
+  stroke: var(--accent-primary) !important;
+  stroke-width: 4.5 !important;
+}
+.mol-node.class-skill-selected .circle-outer-ring {
+  stroke: var(--accent-primary) !important;
+  stroke-width: 5 !important;
+}
+.class-select-check {
+  position: absolute;
+  top: -4px;
+  right: -2px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--active-achieved);
+  color: var(--achieved-contrast-text);
+  font-size: 0.8rem;
+  font-weight: 900;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid var(--bg-color);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+  z-index: 30;
+  pointer-events: none;
+}
+
+.class-quick-push-bar {
+  position: sticky;
+  top: 0;
+  z-index: 60;
+  width: 100%;
+  background: var(--panel-bg);
+  border-bottom: 2px solid var(--accent-primary);
+  padding: 12px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+}
+.qp-row-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.qp-row-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.qp-students-box {
+  background: var(--card-bg);
+  border: 1px solid var(--inactive-border);
+  border-radius: var(--radius-sm);
+  padding: 8px 10px;
+  max-height: 150px;
+  overflow-y: auto;
+}
+
+.activity-mode-badge {
+  font-size: 0.72rem;
+  font-weight: 800;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--inner-bg);
+  color: var(--accent-primary);
+  border: 1px solid var(--accent-primary);
+}
+.activity-mode-badge.mode-selected {
+  color: var(--in-progress-color);
+  border-color: var(--in-progress-color);
+  background: var(--in-progress-fill);
+}
+.activity-mode-badge.mode-signup {
+  color: var(--pending-color);
+  border-color: var(--pending-color);
+  background: var(--pending-fill);
+}
+
+.activity-enrolled-box {
+  background: var(--inner-bg);
+  border: 1px solid var(--inactive-border);
+  border-radius: var(--radius-sm);
+  padding: 8px 10px;
+}
+
+/* Front Desk: Tilmelding på ledige aktiviteter */
+.front-desk-signup-wrap {
+  width: min(100%, 960px);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.fd-signup-section-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  text-align: center;
+  color: var(--text-main);
+}
+.fd-signup-section-head strong {
+  font-size: 1.02rem;
+  color: var(--accent-primary);
+}
+.fd-signup-section-head span {
+  font-size: 0.84rem;
+  color: var(--text-muted);
+}
+.fd-signup-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 12px;
+}
+.fd-signup-card {
+  background: color-mix(in srgb, var(--card-bg) 95%, transparent);
+  border: 2px solid var(--inactive-border);
+  border-radius: var(--radius-md);
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.42);
+}
+.fd-signup-card.is-open {
+  border-color: var(--accent-primary);
+}
+.fd-signup-card.is-full {
+  opacity: 0.72;
+}
+.fd-signup-card.is-completed {
+  border-color: var(--active-achieved);
+  background: color-mix(in srgb, var(--achieved-fill) 82%, var(--card-bg));
+}
+.fd-signup-card-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.fd-signup-card-title {
+  font-size: 0.98rem;
+  color: var(--text-main);
+}
+.fd-seat-badge {
+  font-size: 0.74rem;
+  font-weight: 800;
+  padding: 2px 9px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+.fd-seat-badge.open {
+  background: var(--achieved-fill);
+  color: var(--active-achieved);
+  border: 1px solid var(--active-achieved);
+}
+.fd-seat-badge.full {
+  background: var(--exception-fill);
+  color: var(--exception-red);
+  border: 1px solid var(--exception-red);
+}
+.fd-signup-card-desc {
+  margin: 0;
+  font-size: 0.85rem;
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+.fd-signup-skills-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.fd-signup-skill-pill {
+  font-size: 0.74rem;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--inner-bg);
+  border: 1px solid var(--inactive-border);
+  color: var(--text-main);
+}
+.fd-signup-skill-pill small {
+  color: var(--text-muted);
+}
+.fd-signup-card-footer {
+  margin-top: auto;
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  padding-top: 4px;
+}
+.fd-completed-tag {
+  font-size: 0.8rem;
+  font-weight: 800;
+  color: var(--active-achieved);
+}

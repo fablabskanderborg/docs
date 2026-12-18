@@ -2,6 +2,7 @@ import { DEFAULT_POINTS, DOMAIN_MAP, getBranchColorStyle } from '../config.js';
 import { state } from '../state.js';
 import { t, tf } from '../i18n.js';
 import { esc, refreshIcons } from '../utils.js';
+import { enrollInActivity, markActivityEnrollmentCompleted } from '../api.js';
 import {
   computeBranchProgression,
   getActiveLocation,
@@ -22,11 +23,13 @@ const FD_HEX_SVG = `
 
 let fdCallbacks = {
   getAvailableSkills: () => [],
-  onOpenSkill: () => {}
+  onOpenSkill: () => {},
+  onEnrollmentsChanged: async () => {}
 };
 
 let lastComputedCount = 3;
 let lastHasTaskCard = false;
+let justCompletedSignupActivity = false;
 
 export function initFrontDesk(callbacks) {
   fdCallbacks = { ...fdCallbacks, ...callbacks };
@@ -34,8 +37,7 @@ export function initFrontDesk(callbacks) {
   const overlay = document.getElementById('frontDeskOverlay');
   if (overlay) {
     overlay.addEventListener('click', (e) => {
-      // Klik på baggrund / tomt område ved siden af udfordringerne og opgavebeskrivelsen lukker Front Desk
-      const insideInteractive = e.target.closest('.fd-node-btn, .fd-task-box, .fd-close-btn');
+      const insideInteractive = e.target.closest('.fd-node-btn, .fd-task-box, .fd-signup-card, .fd-close-btn');
       if (!insideInteractive) {
         closeFrontDesk();
       }
@@ -68,19 +70,24 @@ function getRelevantPushedActivities() {
 
 function buildSkillLookup(availableSkills) {
   const map = new Map();
-  // Laveste prioritet: hele kataloget
   state.allSkills.forEach((s) => {
     if (!s.archivedAt && !map.has(s.id)) map.set(s.id, s);
   });
-  // Mellem prioritet: aktivt værksted på aktivt sprog
   resolveWorkshopSkills(state.activeWorkshopId, state.lang, state.userProgress).forEach((s) => {
     map.set(s.id, s);
   });
-  // Højeste prioritet: aktuelle synlige udfordringer
   (availableSkills || []).forEach((s) => {
     map.set(s.id, s);
   });
   return map;
+}
+
+function getEnrollmentsForActivity(activityId) {
+  return (state.activeClassEnrollments || []).filter((e) => e.activityId === activityId);
+}
+
+function isSkillDoneForActivity(progressMap, skillId) {
+  return isSkillAchieved(progressMap, skillId) || isSkillPending(progressMap, skillId);
 }
 
 function computeTop3SuggestedChallenges(availableSkills, progressMap) {
@@ -92,7 +99,6 @@ function computeTop3SuggestedChallenges(availableSkills, progressMap) {
     byCat.get(s.cat).push(s);
   });
 
-  // Identificér aktive grene & aktive domæner
   const activeBranches = new Set();
   const activeMachineBranches = new Set();
   const activeDomains = new Set();
@@ -109,7 +115,6 @@ function computeTop3SuggestedChallenges(availableSkills, progressMap) {
     }
   });
 
-  // Relaterede udfordringer via røde undtagelsesforbindelser (åbnet af allerede opnåede mål)
   const relatedSkillIds = new Set();
   state.skillConnections.forEach((c) => {
     if (isSkillAchieved(progressMap, c.from_skill_id)) {
@@ -161,9 +166,7 @@ function computeTop3SuggestedChallenges(availableSkills, progressMap) {
         score += 100;
       }
 
-      // Bonus hvis både i aktiv gren og relateret
       if (!inProg && isRelated && isActiveBranch) score += 90;
-      // Foretræk lavere trin inden for samme prioritet
       score -= lvl * 12;
 
       candidates.push({ skill: s, score, reasonKey, isInProgress: inProg });
@@ -175,7 +178,6 @@ function computeTop3SuggestedChallenges(availableSkills, progressMap) {
     return (a.skill.level || 1) - (b.skill.level || 1) || (a.skill.shortDesc || '').localeCompare(b.skill.shortDesc || '');
   });
 
-  // Vælg top 3 (foretræk variation på tværs af grene når det ikke er igangværende udfordringer)
   const picked = [];
   const usedIds = new Set();
   const usedCats = new Set();
@@ -202,91 +204,180 @@ function computeTop3SuggestedChallenges(availableSkills, progressMap) {
 export function computeFrontDeskData(availableSkills = null, progressMap = state.userProgress) {
   const skills = availableSkills || fdCallbacks.getAvailableSkills();
   const pushedActivities = getRelevantPushedActivities();
+  const uid = state.user?.id || null;
+  const skillLookup = buildSkillLookup(skills);
 
-  if (pushedActivities.length > 0) {
-    const skillLookup = buildSkillLookup(skills);
-    const seenIds = new Set();
-    const allPushedItems = [];
-    const activeTasks = [];
+  // 1) Adskil direkte tildelte aktiviteter (all / selected til denne bruger) fra tilmeldingsaktiviteter (signup)
+  const directActivities = [];
+  const signupActivities = [];
 
-    pushedActivities.forEach((act) => {
-      let actRemaining = 0;
-      let actTotal = 0;
+  pushedActivities.forEach((act) => {
+    if (act.assignmentMode === 'signup') {
+      signupActivities.push(act);
+    } else if (act.assignmentMode === 'selected') {
+      if (uid && act.targetUserIds.includes(uid)) {
+        directActivities.push(act);
+      }
+    } else {
+      directActivities.push(act);
+    }
+  });
 
-      act.skillIds.forEach((sid) => {
-        const sk = skillLookup.get(sid);
-        if (!sk) return;
-        actTotal++;
-        const achieved = isSkillAchieved(progressMap, sk.id);
-        if (!achieved) actRemaining++;
-        if (!seenIds.has(sk.id)) {
-          seenIds.add(sk.id);
-          allPushedItems.push({
-            skill: sk,
-            activityTitle: act.title,
-            achieved,
-            pending: isSkillPending(progressMap, sk.id),
-            inProgress: isSkillInProgress(progressMap, sk.id)
-          });
-        }
+  // 2) Analyser tilmeldingsaktiviteter (signup)
+  const activeEnrolledSignupActs = [];
+  const signupCards = [];
+  let hasOpenUncompletedSignup = false;
+  let completedSignupCount = 0;
+
+  signupActivities.forEach((act) => {
+    const enrollments = getEnrollmentsForActivity(act.id);
+    const activeCount = enrollments.filter((e) => !e.completedAt).length;
+    const completedCount = enrollments.filter((e) => !!e.completedAt).length;
+    const myEnrollment = uid ? enrollments.find((e) => e.userId === uid) : null;
+    const resolvedSkills = act.skillIds.map((id) => skillLookup.get(id)).filter(Boolean);
+    const allSkillsDoneLocally = resolvedSkills.length > 0 && resolvedSkills.every((s) => isSkillDoneForActivity(progressMap, s.id));
+    const isCompletedByMe = Boolean(myEnrollment?.completedAt) || (Boolean(myEnrollment) && allSkillsDoneLocally);
+    const isActivelyEnrolledByMe = Boolean(myEnrollment) && !isCompletedByMe;
+    const isFull = act.maxParticipants !== null && activeCount >= act.maxParticipants;
+
+    if (isCompletedByMe) completedSignupCount++;
+    if (isActivelyEnrolledByMe) {
+      activeEnrolledSignupActs.push({
+        ...act,
+        activeCount,
+        completedCount
       });
+    } else if (!isCompletedByMe && !isFull) {
+      hasOpenUncompletedSignup = true;
+    }
 
-      if (actTotal > 0 && actRemaining > 0) {
-        activeTasks.push({
-          id: act.id,
-          title: act.title,
-          description: act.description,
-          remainingCount: actRemaining,
-          totalCount: actTotal
+    signupCards.push({
+      activity: act,
+      skills: resolvedSkills,
+      activeCount,
+      completedCount,
+      maxParticipants: act.maxParticipants,
+      isFull,
+      isCompletedByMe,
+      isActivelyEnrolledByMe,
+      seatsLeft: act.maxParticipants !== null ? Math.max(0, act.maxParticipants - activeCount) : null
+    });
+  });
+
+  // 3) Saml aktive pushede udfordringer (direkte tildelte + aktivt tilmeldt signup-aktivitet)
+  const workingActivities = [...directActivities, ...activeEnrolledSignupActs];
+  const seenIds = new Set();
+  const allPushedItems = [];
+  const activeTasks = [];
+
+  workingActivities.forEach((act) => {
+    let actRemaining = 0;
+    let actTotal = 0;
+
+    act.skillIds.forEach((sid) => {
+      const sk = skillLookup.get(sid);
+      if (!sk) return;
+      actTotal++;
+      const achieved = isSkillAchieved(progressMap, sk.id);
+      if (!achieved) actRemaining++;
+      if (!seenIds.has(sk.id)) {
+        seenIds.add(sk.id);
+        allPushedItems.push({
+          skill: sk,
+          activityTitle: act.title,
+          achieved,
+          pending: isSkillPending(progressMap, sk.id),
+          inProgress: isSkillInProgress(progressMap, sk.id)
         });
       }
     });
 
-    if (allPushedItems.length > 0) {
-      const remainingItems = allPushedItems.filter((it) => !it.achieved);
-      const actionableRemaining = remainingItems.filter((it) => !it.pending);
-      const doneCount = allPushedItems.length - remainingItems.length;
+    if (actTotal > 0 && actRemaining > 0) {
+      activeTasks.push({
+        id: act.id,
+        title: act.title,
+        description: act.description,
+        assignmentMode: act.assignmentMode,
+        activeCount: act.activeCount ?? null,
+        maxParticipants: act.maxParticipants ?? null,
+        remainingCount: actRemaining,
+        totalCount: actTotal
+      });
+    }
+  });
 
-      if (remainingItems.length > 0) {
-        return {
-          mode: 'pushed',
-          activities: activeTasks,
-          items: remainingItems.map((it) => ({
-            skill: it.skill,
-            reasonKey: it.pending
-              ? 'state_pending'
-              : it.inProgress
-                ? 'fd_reason_in_progress'
-                : null,
-            activityTitle: it.activityTitle
-          })),
-          totalPushed: allPushedItems.length,
-          donePushed: doneCount,
-          remainingCount: remainingItems.length,
-          actionableRemainingCount: actionableRemaining.length,
-          allPushedDone: false
-        };
-      }
+  const remainingPushed = allPushedItems.filter((it) => !it.achieved);
+  const actionablePushed = remainingPushed.filter((it) => !it.pending);
+  const donePushed = allPushedItems.length - remainingPushed.length;
 
-      // Alle tildelte udfordringer er gennemført -> vis foreslåede næste skridt hvis brugeren selv åbner Front Desk
-      const fallbackSuggested = computeTop3SuggestedChallenges(skills, progressMap);
+  // Hvis brugeren har direkte tildelte udfordringer ELLER er tilmeldt en aktiv signup-aktivitet med resterende mål:
+  if (remainingPushed.length > 0) {
+    return {
+      mode: 'pushed',
+      activities: activeTasks,
+      signupCards: activeEnrolledSignupActs.length === 0 ? signupCards : [],
+      hasOpenUncompletedSignup: activeEnrolledSignupActs.length === 0 && hasOpenUncompletedSignup,
+      items: remainingPushed.map((it) => ({
+        skill: it.skill,
+        reasonKey: it.pending
+          ? 'state_pending'
+          : it.inProgress
+            ? 'fd_reason_in_progress'
+            : null,
+        activityTitle: it.activityTitle
+      })),
+      totalPushed: allPushedItems.length,
+      donePushed,
+      remainingCount: remainingPushed.length,
+      actionableRemainingCount: actionablePushed.length,
+      allPushedDone: false
+    };
+  }
+
+  // Hvis der findes åbne tilmeldingsaktiviteter (signup) som brugeren kan vælge imellem:
+  if (signupCards.length > 0) {
+    const anySelectable = signupCards.some((c) => !c.isCompletedByMe);
+    if (anySelectable) {
       return {
-        mode: 'pushed_all_done',
+        mode: 'signup_picker',
         activities: [],
-        items: fallbackSuggested,
-        totalPushed: allPushedItems.length,
-        donePushed: allPushedItems.length,
-        remainingCount: 0,
-        actionableRemainingCount: 0,
-        allPushedDone: true
+        signupCards,
+        hasOpenUncompletedSignup,
+        completedSignupCount,
+        items: [],
+        totalPushed: 0,
+        donePushed: 0,
+        remainingCount: signupCards.filter((c) => !c.isCompletedByMe && !c.isFull).length,
+        actionableRemainingCount: signupCards.filter((c) => !c.isCompletedByMe && !c.isFull).length,
+        allPushedDone: false
       };
     }
   }
 
+  // Alle tildelte / tilmeldte aktiviteter er gennemført
+  if (allPushedItems.length > 0 || completedSignupCount > 0) {
+    const fallbackSuggested = computeTop3SuggestedChallenges(skills, progressMap);
+    return {
+      mode: 'pushed_all_done',
+      activities: [],
+      signupCards: [],
+      hasOpenUncompletedSignup: false,
+      items: fallbackSuggested,
+      totalPushed: allPushedItems.length,
+      donePushed: allPushedItems.length,
+      remainingCount: 0,
+      actionableRemainingCount: 0,
+      allPushedDone: true
+    };
+  }
+
+  // Ingen forløb tildelt -> top 3 foreslåede udfordringer
   const suggested = computeTop3SuggestedChallenges(skills, progressMap);
   return {
     mode: 'suggested',
     activities: [],
+    signupCards: [],
+    hasOpenUncompletedSignup: false,
     items: suggested,
     totalPushed: 0,
     donePushed: 0,
@@ -342,21 +433,105 @@ export function updateFrontDeskButtonBadge() {
 
   btn.style.display = 'inline-flex';
   const data = computeFrontDeskData(skills, state.userProgress);
-  const count = data.mode === 'pushed' ? data.remainingCount : data.items.length;
+  const count =
+    data.mode === 'pushed' || data.mode === 'signup_picker'
+      ? data.remainingCount
+      : data.items.length;
 
   if (count > 0) {
     badge.textContent = String(count);
     badge.style.display = 'inline-flex';
-    btn.classList.toggle('has-pushed-daily', data.mode === 'pushed');
+    btn.classList.toggle('has-pushed-daily', data.mode === 'pushed' || data.mode === 'signup_picker');
   } else {
     badge.style.display = 'none';
     btn.classList.remove('has-pushed-daily');
   }
 }
 
+function renderSignupCardsSection(container, signupCards, showAfterDoneHint = false) {
+  container.innerHTML = '';
+  if (!signupCards || signupCards.length === 0) {
+    container.style.display = 'none';
+    return;
+  }
+
+  container.style.display = 'flex';
+  const heading = document.createElement('div');
+  heading.className = 'fd-signup-section-head';
+  heading.innerHTML = `
+    <strong>${esc(t('fd_signup_heading'))}</strong>
+    <span>${esc(showAfterDoneHint ? t('fd_signup_after_done_sub') : t('fd_signup_sub'))}</span>
+  `;
+  container.appendChild(heading);
+
+  const cardsGrid = document.createElement('div');
+  cardsGrid.className = 'fd-signup-grid';
+
+  signupCards.forEach((entry) => {
+    const act = entry.activity;
+    const card = document.createElement('div');
+    card.className = `fd-signup-card ${entry.isCompletedByMe ? 'is-completed' : entry.isFull ? 'is-full' : 'is-open'}`;
+
+    const seatText = entry.maxParticipants !== null
+      ? (entry.isFull
+          ? tf('fd_seats_full', { active: entry.activeCount, max: entry.maxParticipants })
+          : tf('fd_seats_open', { active: entry.activeCount, max: entry.maxParticipants, left: entry.seatsLeft }))
+      : tf('fd_seats_unlimited', { active: entry.activeCount });
+
+    const seatCls = entry.isFull ? 'full' : 'open';
+    const skillsHtml = entry.skills
+      .map((s) => `<span class="fd-signup-skill-pill">${esc(s.shortDesc)} <small>(${esc(s.cat)} ${esc(t('lvl_prefix'))}${s.level})</small></span>`)
+      .join('');
+
+    card.innerHTML = `
+      <div class="fd-signup-card-top">
+        <strong class="fd-signup-card-title">📋 ${esc(act.title)}</strong>
+        <span class="fd-seat-badge ${seatCls}">${esc(seatText)}</span>
+      </div>
+      ${act.description ? `<p class="fd-signup-card-desc">${esc(act.description).replace(/\n/g, '<br>')}</p>` : ''}
+      <div class="fd-signup-skills-wrap">${skillsHtml}</div>
+    `;
+
+    const footer = document.createElement('div');
+    footer.className = 'fd-signup-card-footer';
+
+    if (entry.isCompletedByMe) {
+      footer.innerHTML = `<span class="fd-completed-tag">${esc(t('fd_badge_completed'))}</span>`;
+    } else {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `btn btn-sm ${entry.isFull ? 'btn-secondary' : 'btn-success'}`;
+      btn.disabled = entry.isFull;
+      btn.textContent = entry.isFull ? t('fd_btn_full') : t('fd_btn_enroll');
+      btn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        btn.disabled = true;
+        btn.textContent = t('fd_btn_enrolling');
+        try {
+          await enrollInActivity(act.id);
+          justCompletedSignupActivity = false;
+          await fdCallbacks.onEnrollmentsChanged();
+          renderFrontDesk();
+        } catch (err) {
+          alert(err.message);
+          await fdCallbacks.onEnrollmentsChanged();
+          renderFrontDesk();
+        }
+      });
+      footer.appendChild(btn);
+    }
+
+    card.appendChild(footer);
+    cardsGrid.appendChild(card);
+  });
+
+  container.appendChild(cardsGrid);
+}
+
 export function renderFrontDesk() {
   const overlay = document.getElementById('frontDeskOverlay');
   const grid = document.getElementById('frontDeskGrid');
+  const signupWrap = document.getElementById('frontDeskSignupWrap');
   const subtitleEl = document.getElementById('frontDeskSubtitle');
   const progressEl = document.getElementById('frontDeskProgressPill');
   const tasksEl = document.getElementById('frontDeskTaskCards');
@@ -375,6 +550,10 @@ export function renderFrontDesk() {
     });
     progressEl.style.display = 'inline-flex';
     if (lockedNoteEl) lockedNoteEl.style.display = 'block';
+  } else if (data.mode === 'signup_picker') {
+    subtitleEl.textContent = justCompletedSignupActivity ? t('fd_signup_after_done_sub') : t('fd_signup_sub');
+    progressEl.style.display = 'none';
+    if (lockedNoteEl) lockedNoteEl.style.display = 'block';
   } else if (data.mode === 'pushed_all_done') {
     subtitleEl.textContent = t('fd_sub_all_done');
     progressEl.textContent = tf('fd_progress_pill', {
@@ -382,7 +561,7 @@ export function renderFrontDesk() {
       total: data.totalPushed,
       left: 0
     });
-    progressEl.style.display = 'inline-flex';
+    progressEl.style.display = data.totalPushed > 0 ? 'inline-flex' : 'none';
     if (lockedNoteEl) lockedNoteEl.style.display = 'none';
   } else {
     subtitleEl.textContent = t('fd_sub_suggested');
@@ -390,21 +569,26 @@ export function renderFrontDesk() {
     if (lockedNoteEl) lockedNoteEl.style.display = 'none';
   }
 
+  // Opgavebeskrivelser for aktive tildelte / tilmeldte forløb
   if (tasksEl) {
     if (data.activities.length > 0) {
       tasksEl.style.display = 'flex';
       tasksEl.innerHTML = data.activities
-        .map(
-          (act) => `
-          <div class="fd-task-box">
-            <div class="fd-task-head">
-              <strong>📋 ${esc(act.title)}</strong>
-              <span class="fd-task-counter">${act.totalCount - act.remainingCount} / ${act.totalCount}</span>
+        .map((act) => {
+          const seatInfo =
+            act.assignmentMode === 'signup' && act.maxParticipants !== null
+              ? ` • ${act.activeCount}/${act.maxParticipants}`
+              : '';
+          return `
+            <div class="fd-task-box">
+              <div class="fd-task-head">
+                <strong>📋 ${esc(act.title)}</strong>
+                <span class="fd-task-counter">${act.totalCount - act.remainingCount} / ${act.totalCount}${esc(seatInfo)}</span>
+              </div>
+              ${act.description ? `<p class="fd-task-desc">${esc(act.description).replace(/\n/g, '<br>')}</p>` : ''}
             </div>
-            ${act.description ? `<p class="fd-task-desc">${esc(act.description).replace(/\n/g, '<br>')}</p>` : ''}
-          </div>
-        `
-        )
+          `;
+        })
         .join('');
     } else {
       tasksEl.style.display = 'none';
@@ -412,9 +596,25 @@ export function renderFrontDesk() {
     }
   }
 
+  // Tilmeldingskort (når brugeren kan vælge en ledig aktivitet)
+  if (signupWrap) {
+    renderSignupCardsSection(signupWrap, data.signupCards, justCompletedSignupActivity);
+  }
+
+  // Forstørrede udfordringsbrikker
   grid.innerHTML = '';
   const isMol = state.treeStyle === 'molecular';
   grid.classList.toggle('is-molecular', isMol);
+
+  if (data.mode === 'signup_picker') {
+    grid.style.display = 'none';
+    lastComputedCount = 1;
+    lastHasTaskCard = false;
+    refreshIcons();
+    return;
+  }
+
+  grid.style.display = 'flex';
 
   if (data.items.length === 0) {
     grid.innerHTML = `<div class="fd-task-box" style="text-align:center;"><strong>${esc(t('fd_all_skills_done'))}</strong></div>`;
@@ -474,7 +674,7 @@ export function renderFrontDesk() {
   });
 
   lastComputedCount = data.items.length;
-  lastHasTaskCard = data.activities.length > 0;
+  lastHasTaskCard = data.activities.length > 0 || (data.signupCards && data.signupCards.length > 0);
   applyResponsiveFrontDeskSizing(lastComputedCount, lastHasTaskCard);
   refreshIcons();
 }
@@ -490,11 +690,15 @@ export function openFrontDesk({ force = false, autoTriggered = false } = {}) {
       closeFrontDesk();
       return false;
     }
-    if (data.mode === 'pushed' && data.actionableRemainingCount === 0) {
+    if (data.mode === 'pushed' && data.actionableRemainingCount === 0 && !data.hasOpenUncompletedSignup) {
       closeFrontDesk();
       return false;
     }
-    if (data.items.length === 0) {
+    if (data.mode === 'signup_picker' && !data.hasOpenUncompletedSignup && data.signupCards.every((c) => c.isCompletedByMe)) {
+      closeFrontDesk();
+      return false;
+    }
+    if (data.mode === 'suggested' && data.items.length === 0) {
       closeFrontDesk();
       return false;
     }
@@ -511,6 +715,7 @@ export function openFrontDesk({ force = false, autoTriggered = false } = {}) {
 export function closeFrontDesk() {
   const overlay = document.getElementById('frontDeskOverlay');
   state.frontDeskOpen = false;
+  justCompletedSignupActivity = false;
   document.body.classList.remove('front-desk-open');
   if (overlay) overlay.style.display = 'none';
 }
@@ -522,7 +727,33 @@ export function refreshFrontDeskIfOpen() {
   }
 }
 
-export function handleSkillCompletedForFrontDesk() {
+export async function syncCompletedEnrollments() {
+  const uid = state.user?.id;
+  if (!uid) return false;
+  const pushed = getRelevantPushedActivities().filter((a) => a.assignmentMode === 'signup');
+  let completedAny = false;
+
+  for (const act of pushed) {
+    const myActive = (state.activeClassEnrollments || []).find(
+      (e) => e.activityId === act.id && e.userId === uid && !e.completedAt
+    );
+    if (!myActive || act.skillIds.length === 0) continue;
+    const allDone = act.skillIds.every((sid) => isSkillDoneForActivity(state.userProgress, sid));
+    if (allDone) {
+      await markActivityEnrollmentCompleted(act.id);
+      completedAny = true;
+    }
+  }
+
+  if (completedAny) {
+    justCompletedSignupActivity = true;
+    await fdCallbacks.onEnrollmentsChanged();
+  }
+  return completedAny;
+}
+
+export async function handleSkillCompletedForFrontDesk() {
+  await syncCompletedEnrollments();
   updateFrontDeskButtonBadge();
   const data = computeFrontDeskData(null, state.userProgress);
 
@@ -535,12 +766,20 @@ export function handleSkillCompletedForFrontDesk() {
     return;
   }
 
+  if (data.mode === 'signup_picker') {
+    if (data.hasOpenUncompletedSignup) {
+      openFrontDesk({ force: false, autoTriggered: true });
+    } else {
+      closeFrontDesk();
+    }
+    return;
+  }
+
   if (data.mode === 'pushed_all_done') {
     closeFrontDesk();
     return;
   }
 
-  // Ingen faste forløb tildelt -> vis de 3 mest oplagte næste udfordringer
   if (data.items.length > 0) {
     openFrontDesk({ force: false, autoTriggered: true });
   } else {

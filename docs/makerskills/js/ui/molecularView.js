@@ -936,9 +936,11 @@ export function renderClassMolecularIntoContainer(
       if (allDone) stateClass = 'class-all';
       else if (someActive) stateClass = 'class-partial';
 
+      const isSelected = !!selectedSkillIds?.has(s.id);
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = `mol-node skill-node ${stateClass}`;
+      btn.className = `mol-node skill-node ${stateClass}${selectionMode ? ' class-selectable' : ''}${isSelected ? ' class-skill-selected' : ''}`;
+      if (selectionMode) btn.setAttribute('aria-pressed', String(isSelected));
       btn.style.cssText = `width:${diameter}px; height:${diameter}px; left:${cx}px; top:${cy}px;`;
       btn.setAttribute(
         'aria-label',
@@ -949,6 +951,7 @@ export function renderClassMolecularIntoContainer(
           <circle class="circle-outer-ring" cx="50" cy="50" r="46" />
           <circle class="circle-inner-ring" cx="50" cy="50" r="40" />
         </svg>
+        ${isSelected ? '<span class="class-select-check" aria-hidden="true">✓</span>' : ''}
         <div class="circle-content">
           <div class="circle-text">${esc(s.shortDesc)}</div>
           <div class="mol-class-counter">${achievedCount}/${totalStudents}</div>

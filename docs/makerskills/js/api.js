@@ -1147,7 +1147,7 @@ export async function uploadLocationImage(locationId, slug, jpegBlob) {
 
 
 /* ============================================================================
-   MANAGED CLASSES (STAFF) & CLASS ACTIVITIES / FRONT DESK PUSH
+   MANAGED CLASSES (STAFF), ACTIVITY TEMPLATES, ENROLLMENTS & FRONT DESK PUSH
    ============================================================================ */
 function mapClassRow(row) {
   return {
@@ -1170,12 +1170,21 @@ function mapClassRow(row) {
 }
 
 function mapActivityRow(row) {
+  const mode = ['all', 'selected', 'signup'].includes(row.assignment_mode)
+    ? row.assignment_mode
+    : 'all';
+  const maxRaw = row.max_participants;
+  const maxParsed = maxRaw !== null && maxRaw !== undefined && maxRaw !== '' ? parseInt(maxRaw, 10) : null;
   return {
     id: row.id,
     classId: row.class_id,
     title: row.title || '',
     description: row.description || '',
     skillIds: Array.isArray(row.skill_ids) ? row.skill_ids.filter(Boolean) : [],
+    assignmentMode: mode,
+    targetUserIds: Array.isArray(row.target_user_ids) ? row.target_user_ids.filter(Boolean) : [],
+    maxParticipants: Number.isFinite(maxParsed) && maxParsed > 0 ? maxParsed : null,
+    templateId: row.template_id || null,
     isPushed: !!row.is_pushed,
     pushedAt: row.pushed_at || null,
     pushedBy: row.pushed_by || null,
@@ -1183,6 +1192,34 @@ function mapActivityRow(row) {
     createdBy: row.created_by || null,
     createdAt: row.created_at || null,
     updatedAt: row.updated_at || null
+  };
+}
+
+function mapTemplateRow(row) {
+  const maxRaw = row.default_max_participants;
+  const maxParsed = maxRaw !== null && maxRaw !== undefined && maxRaw !== '' ? parseInt(maxRaw, 10) : null;
+  return {
+    id: row.id,
+    title: row.title || '',
+    description: row.description || '',
+    skillIds: Array.isArray(row.skill_ids) ? row.skill_ids.filter(Boolean) : [],
+    defaultMaxParticipants: Number.isFinite(maxParsed) && maxParsed > 0 ? maxParsed : null,
+    workshopId: row.workshop_id || null,
+    visibility: row.visibility || 'shared',
+    createdBy: row.created_by || null,
+    creatorName: row.creator_name || '',
+    createdAt: row.created_at || null,
+    updatedAt: row.updated_at || null
+  };
+}
+
+function mapEnrollmentRow(row) {
+  return {
+    id: row.id,
+    activityId: row.activity_id,
+    userId: row.user_id,
+    enrolledAt: row.enrolled_at || null,
+    completedAt: row.completed_at || null
   };
 }
 
@@ -1195,6 +1232,80 @@ export async function fetchManagedClasses(userId) {
   const { data, error } = await query;
   if (error) return [];
   return (data || []).map(mapClassRow);
+}
+
+export async function fetchActivityTemplates() {
+  if (!supabaseClient || !roles.isStaff()) return [];
+  const { data, error } = await supabaseClient
+    .from('activity_templates')
+    .select('*')
+    .order('updated_at', { ascending: false })
+    .limit(300);
+  if (error) return [];
+  return (data || []).map(mapTemplateRow);
+}
+
+export async function saveActivityTemplate({
+  id = null,
+  title,
+  description = '',
+  skillIds = [],
+  defaultMaxParticipants = null,
+  workshopId = null,
+  visibility = 'shared'
+}) {
+  if (!supabaseClient) throw new Error(t('err_no_supabase'));
+  const cleanTitle = String(title || '').trim();
+  const cleanDesc = String(description || '').trim();
+  const cleanSkills = [...new Set((skillIds || []).map((s) => String(s || '').trim()).filter(Boolean))];
+  const parsedMax = defaultMaxParticipants ? parseInt(defaultMaxParticipants, 10) : null;
+  const cleanMax = Number.isFinite(parsedMax) && parsedMax > 0 ? parsedMax : null;
+  const nowIso = new Date().toISOString();
+
+  if (id) {
+    const { data, error } = await supabaseClient
+      .from('activity_templates')
+      .update({
+        title: cleanTitle,
+        description: cleanDesc,
+        skill_ids: cleanSkills,
+        default_max_participants: cleanMax,
+        visibility,
+        updated_at: nowIso
+      })
+      .eq('id', id)
+      .select()
+      .single();
+    if (error) throw error;
+    return mapTemplateRow(data);
+  }
+
+  const { data, error } = await supabaseClient
+    .from('activity_templates')
+    .insert({
+      title: cleanTitle,
+      description: cleanDesc,
+      skill_ids: cleanSkills,
+      default_max_participants: cleanMax,
+      workshop_id: workshopId || state.activeWorkshopId || null,
+      visibility,
+      created_by: state.user?.id || null,
+      creator_name: state.userName || '',
+      updated_at: nowIso
+    })
+    .select()
+    .single();
+  if (error) throw error;
+  return mapTemplateRow(data);
+}
+
+export async function deleteActivityTemplate(templateId) {
+  if (!supabaseClient || !templateId) return;
+  const { error } = await supabaseClient
+    .from('activity_templates')
+    .delete()
+    .eq('id', templateId);
+  if (error) throw error;
 }
 
 export async function fetchClassActivities(classId) {
@@ -1232,25 +1343,111 @@ export async function fetchPushedActivitiesForClasses(classIds = []) {
   return (data || []).map(mapActivityRow);
 }
 
+export async function fetchActivityEnrollments(activityIds = []) {
+  if (!supabaseClient || !Array.isArray(activityIds) || activityIds.length === 0) return [];
+  const cleanIds = [...new Set(activityIds.filter(Boolean))];
+  if (cleanIds.length === 0) return [];
+  const { data, error } = await supabaseClient
+    .from('activity_enrollments')
+    .select('*')
+    .in('activity_id', cleanIds)
+    .order('enrolled_at', { ascending: true });
+  if (error) return [];
+  return (data || []).map(mapEnrollmentRow);
+}
+
+export async function enrollInActivity(activityId) {
+  if (!supabaseClient || !activityId) throw new Error(t('err_no_supabase'));
+  const { data, error } = await supabaseClient.rpc('enroll_in_activity', {
+    p_activity_id: activityId
+  });
+  if (error) {
+    const msg = error.message || '';
+    if (msg.includes('ACTIVITY_FULL')) throw new Error(t('fd_err_full'));
+    if (msg.includes('ALREADY_ENROLLED_OTHER_ACTIVITY')) throw new Error(t('fd_err_already_active'));
+    throw error;
+  }
+  return data ? mapEnrollmentRow(data) : null;
+}
+
+export async function markActivityEnrollmentCompleted(activityId) {
+  if (!supabaseClient || !activityId) return null;
+  const { data, error } = await supabaseClient.rpc('mark_activity_enrollment_completed', {
+    p_activity_id: activityId
+  });
+  if (error) return null;
+  return data ? mapEnrollmentRow(data) : null;
+}
+
+export async function staffRemoveActivityEnrollment(activityId, userId) {
+  if (!supabaseClient || !activityId || !userId) return false;
+  const { data, error } = await supabaseClient.rpc('staff_remove_activity_enrollment', {
+    p_activity_id: activityId,
+    p_user_id: userId
+  });
+  if (error) {
+    const fallback = await supabaseClient
+      .from('activity_enrollments')
+      .delete()
+      .match({ activity_id: activityId, user_id: userId });
+    if (fallback.error) throw fallback.error;
+    return true;
+  }
+  return !!data;
+}
+
 export async function saveClassActivity({
   id = null,
   classId,
   title,
   description = '',
   skillIds = [],
+  assignmentMode = 'all',
+  targetUserIds = [],
+  maxParticipants = null,
+  templateId = null,
+  saveToLibrary = false,
   isPushed = false
 }) {
   if (!supabaseClient || !classId) throw new Error(t('err_no_supabase'));
   const cleanTitle = String(title || '').trim();
   const cleanDesc = String(description || '').trim();
   const cleanSkills = [...new Set((skillIds || []).map((s) => String(s || '').trim()).filter(Boolean))];
+  const cleanMode = ['all', 'selected', 'signup'].includes(assignmentMode) ? assignmentMode : 'all';
+  const cleanTargets = cleanMode === 'selected'
+    ? [...new Set((targetUserIds || []).filter(Boolean))]
+    : [];
+  const parsedMax = cleanMode === 'signup' && maxParticipants ? parseInt(maxParticipants, 10) : null;
+  const cleanMax = Number.isFinite(parsedMax) && parsedMax > 0 ? parsedMax : null;
   const nowIso = new Date().toISOString();
+
+  let resolvedTemplateId = templateId || null;
+  if (saveToLibrary && roles.isStaff()) {
+    try {
+      const savedTpl = await saveActivityTemplate({
+        id: resolvedTemplateId,
+        title: cleanTitle,
+        description: cleanDesc,
+        skillIds: cleanSkills,
+        defaultMaxParticipants: cleanMax,
+        workshopId: state.activeWorkshopId || null,
+        visibility: 'shared'
+      });
+      if (savedTpl?.id) resolvedTemplateId = savedTpl.id;
+    } catch {
+      // Hvis activity_templates ikke er migreret endnu, gemmes selve holdaktiviteten stadig
+    }
+  }
 
   if (id) {
     const patch = {
       title: cleanTitle,
       description: cleanDesc,
       skill_ids: cleanSkills,
+      assignment_mode: cleanMode,
+      target_user_ids: cleanTargets,
+      max_participants: cleanMax,
+      template_id: resolvedTemplateId,
       is_pushed: !!isPushed,
       updated_at: nowIso
     };
@@ -1260,12 +1457,29 @@ export async function saveClassActivity({
     } else {
       patch.pushed_at = null;
     }
-    const { data, error } = await supabaseClient
+    let { data, error } = await supabaseClient
       .from('class_activities')
       .update(patch)
       .eq('id', id)
       .select()
       .single();
+
+    if (error && /assignment_mode|target_user_ids|max_participants|template_id/i.test(error.message || '')) {
+      const legacyPatch = { ...patch };
+      delete legacyPatch.assignment_mode;
+      delete legacyPatch.target_user_ids;
+      delete legacyPatch.max_participants;
+      delete legacyPatch.template_id;
+      const retry = await supabaseClient
+        .from('class_activities')
+        .update(legacyPatch)
+        .eq('id', id)
+        .select()
+        .single();
+      data = retry.data;
+      error = retry.error;
+    }
+
     if (error) throw error;
     return mapActivityRow(data);
   }
@@ -1275,17 +1489,37 @@ export async function saveClassActivity({
     title: cleanTitle,
     description: cleanDesc,
     skill_ids: cleanSkills,
+    assignment_mode: cleanMode,
+    target_user_ids: cleanTargets,
+    max_participants: cleanMax,
+    template_id: resolvedTemplateId,
     is_pushed: !!isPushed,
     pushed_at: isPushed ? nowIso : null,
     pushed_by: isPushed ? (state.user?.id || null) : null,
     created_by: state.user?.id || null,
     updated_at: nowIso
   };
-  const { data, error } = await supabaseClient
+  let { data, error } = await supabaseClient
     .from('class_activities')
     .insert(payload)
     .select()
     .single();
+
+  if (error && /assignment_mode|target_user_ids|max_participants|template_id/i.test(error.message || '')) {
+    const legacyPayload = { ...payload };
+    delete legacyPayload.assignment_mode;
+    delete legacyPayload.target_user_ids;
+    delete legacyPayload.max_participants;
+    delete legacyPayload.template_id;
+    const retry = await supabaseClient
+      .from('class_activities')
+      .insert(legacyPayload)
+      .select()
+      .single();
+    data = retry.data;
+    error = retry.error;
+  }
+
   if (error) throw error;
   return mapActivityRow(data);
 }
@@ -1315,7 +1549,6 @@ export async function resetClassFrontDesk(classId) {
   });
   if (!error) return Number(data) || 0;
 
-  // Fallback til direkte update hvis RPC mangler
   const { error: updErr } = await supabaseClient
     .from('class_activities')
     .update({ is_pushed: false, pushed_at: null, updated_at: new Date().toISOString() })
@@ -1346,19 +1579,26 @@ export function subscribeToClassActivities(classIds = [], onEvent = () => {}) {
   const idSet = new Set(cleanIds);
   try {
     activeActivitiesChannel = supabaseClient
-      .channel(`front_desk_activities_${Date.now()}`)
+      .channel(`front_desk_live_${Date.now()}`)
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'class_activities' },
         (payload) => {
           const cid = payload?.new?.class_id || payload?.old?.class_id;
           if (cid && idSet.has(cid)) {
-            onEvent(payload);
+            onEvent({ source: 'activity', payload });
           }
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'activity_enrollments' },
+        (payload) => {
+          onEvent({ source: 'enrollment', payload });
         }
       )
       .subscribe();
   } catch {
-    // Realtime er valgfri; polling/reload virker stadig
+    // Realtime er valgfri
   }
 }

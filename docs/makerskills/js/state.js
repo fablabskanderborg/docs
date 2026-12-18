@@ -27,6 +27,8 @@ export const state = {
   enrolledClasses: [],
   managedClasses: [],
   activeClassActivities: [],
+  activeClassEnrollments: [],
+  activityTemplates: [],
   frontDeskOpen: false,
   frontDeskAutoShown: false,
   feedbackPointsEarned: 0,
