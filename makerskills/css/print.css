@@ -1,0 +1,94 @@
+/* ============================================================================
+   PAPIRUDGAVE FRA DAG ÉT (A4 sort/hvidt værkstedskort med afkrydsningsfelter)
+   ============================================================================ */
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 12mm;
+  }
+
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+    height: auto !important;
+    overflow: visible !important;
+    font-size: 10.5pt !important;
+  }
+
+  header,
+  footer,
+  .main-container,
+  .modal,
+  .enlarged-hex-modal,
+  .visual-editor-modal,
+  .student-tree-modal,
+  .splash-modal,
+  .tutorial-overlay,
+  .tutorial-box,
+  .skip-link {
+    display: none !important;
+  }
+
+  .print-only-container {
+    display: block !important;
+    width: 100%;
+    color: #000000;
+  }
+
+  .print-header {
+    border-bottom: 2px solid #000000;
+    padding-bottom: 8px;
+    margin-bottom: 14px;
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+  }
+  .print-header h1 { margin: 0; font-size: 16pt; }
+  .print-meta { font-size: 9.5pt; text-align: right; }
+
+  .print-branch {
+    break-inside: avoid;
+    page-break-inside: avoid;
+    border: 1.5px solid #000000;
+    border-radius: 6px;
+    padding: 10px 12px;
+    margin-bottom: 12px;
+  }
+
+  .print-branch h2 {
+    margin: 0 0 8px 0;
+    font-size: 12pt;
+    border-bottom: 1px solid #444444;
+    padding-bottom: 4px;
+    display: flex;
+    justify-content: space-between;
+  }
+
+  .print-skill-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 9.5pt;
+  }
+  .print-skill-table th,
+  .print-skill-table td {
+    border-bottom: 1px solid #cccccc;
+    padding: 5px 6px;
+    text-align: left;
+    vertical-align: top;
+  }
+  .print-skill-table th {
+    font-weight: 700;
+    border-bottom: 1.5px solid #000000;
+  }
+
+  .print-checkbox {
+    display: inline-block;
+    width: 13px;
+    height: 13px;
+    border: 1.5px solid #000000;
+    text-align: center;
+    line-height: 11px;
+    font-weight: 800;
+    font-size: 9pt;
+  }
+}
