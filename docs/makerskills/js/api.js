@@ -220,17 +220,28 @@ export async function fetchCatalog() {
 
 export async function fetchUserGuideUsage(userId) {
   if (!supabaseClient || !userId) return {};
-  const { data, error } = await supabaseClient
+  let { data, error } = await supabaseClient
     .from('skill_guide_usage')
-    .select('guide_id, skill_id, view_count, last_used_at, machine_id')
+    .select('guide_id, skill_id, view_count, total_seconds, last_used_at, machine_id')
     .eq('user_id', userId);
+
+  if (error && /total_seconds/i.test(error.message || '')) {
+    const retry = await supabaseClient
+      .from('skill_guide_usage')
+      .select('guide_id, skill_id, view_count, last_used_at, machine_id')
+      .eq('user_id', userId);
+    data = retry.data;
+    error = retry.error;
+  }
   if (error) return {};
+
   const map = {};
   (data || []).forEach((r) => {
     map[r.guide_id] = {
       guideId: r.guide_id,
       skillId: r.skill_id,
       viewCount: parseInt(r.view_count, 10) || 1,
+      totalSeconds: parseInt(r.total_seconds, 10) || 0,
       lastUsedAt: r.last_used_at || null,
       machineId: r.machine_id || null
     };
@@ -238,13 +249,25 @@ export async function fetchUserGuideUsage(userId) {
   return map;
 }
 
-export async function logSkillGuideUsage({ skillId, guideId, locationId = null, machineId = null }) {
+export async function logSkillGuideUsage({
+  skillId,
+  guideId,
+  locationId = null,
+  machineId = null,
+  secondsDelta = 0,
+  incrementView = true
+}) {
   if (!guideId || !skillId) return null;
+  const cleanDelta = Math.max(0, Math.min(3600, Math.round(Number(secondsDelta) || 0)));
+  const incView = !!incrementView;
+  if (!incView && cleanDelta <= 0) return state.userGuideUsage[guideId] || null;
+
   const prev = state.userGuideUsage[guideId];
   const nextEntry = {
     guideId,
     skillId,
-    viewCount: (prev?.viewCount || 0) + 1,
+    viewCount: (prev?.viewCount || 0) + (incView ? 1 : 0),
+    totalSeconds: (prev?.totalSeconds || 0) + cleanDelta,
     lastUsedAt: new Date().toISOString(),
     machineId: machineId || prev?.machineId || null
   };
@@ -257,17 +280,36 @@ export async function logSkillGuideUsage({ skillId, guideId, locationId = null, 
     return nextEntry;
   }
 
-  const { data, error } = await supabaseClient.rpc('log_skill_guide_usage', {
+  let { data, error } = await supabaseClient.rpc('log_skill_guide_usage', {
     p_skill_id: skillId,
     p_guide_id: guideId,
     p_location_id: locationId || null,
-    p_machine_id: machineId || null
+    p_machine_id: machineId || null,
+    p_seconds_delta: cleanDelta,
+    p_increment_view: incView
   });
+
+  // Bagudkompatibel fallback hvis den udvidede 6-argument RPC endnu ikke er kørt i Supabase
+  if (error && incView) {
+    const retry = await supabaseClient.rpc('log_skill_guide_usage', {
+      p_skill_id: skillId,
+      p_guide_id: guideId,
+      p_location_id: locationId || null,
+      p_machine_id: machineId || null
+    });
+    data = retry.data;
+    error = retry.error;
+  }
+
   if (!error && data) {
     state.userGuideUsage[guideId] = {
       guideId: data.guide_id,
       skillId: data.skill_id,
       viewCount: parseInt(data.view_count, 10) || nextEntry.viewCount,
+      totalSeconds:
+        data.total_seconds !== undefined && data.total_seconds !== null
+          ? parseInt(data.total_seconds, 10) || 0
+          : nextEntry.totalSeconds,
       lastUsedAt: data.last_used_at || nextEntry.lastUsedAt,
       machineId: data.machine_id || null
     };

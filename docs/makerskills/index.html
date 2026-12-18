@@ -708,7 +708,18 @@
               <button type="button" class="btn btn-sm btn-secondary" id="btnRefreshGuideEval" data-i18n="admin_btn_refresh_guide_eval">🔄 Opdatér evaluering</button>
               <button type="button" class="btn btn-sm btn-secondary" id="btnExportGuideEvalCsv" data-i18n="admin_btn_export_guide_eval_csv">📥 Eksporter Evaluering (CSV)</button>
             </div>
-            <div id="adminGuideEvalList" style="max-height:280px; overflow-y:auto;"></div>
+            <div class="guide-eval-filters" id="adminGuideEvalFilters">
+              <select id="guideEvalBranchSelect" aria-label="Filtrér vejledningsevaluering på gren" data-i18n-aria-label="admin_guide_eval_filter_branch_aria">
+                <option value="" data-i18n="admin_guide_eval_all_branches">Alle grene</option>
+              </select>
+              <select id="guideEvalMachineSelect" aria-label="Filtrér vejledningsevaluering på maskine" data-i18n-aria-label="admin_guide_eval_filter_machine_aria">
+                <option value="" data-i18n="admin_guide_eval_all_machines">Alle maskiner</option>
+              </select>
+              <button type="button" class="btn btn-sm btn-secondary" id="btnResetGuideEvalFilters" style="display:none;" data-i18n="reset_filters">↺ Nulstil filtre</button>
+            </div>
+            <div id="adminGuideEvalCount" class="guide-eval-count-line"></div>
+            <div id="adminGuideEvalCompare" class="guide-eval-compare-wrap" style="display:none;"></div>
+            <div id="adminGuideEvalList" style="max-height:320px; overflow-y:auto;"></div>
           </div>
         </div>
 

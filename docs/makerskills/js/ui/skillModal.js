@@ -6,6 +6,7 @@ import {
   esc,
   extractUrlFromInput,
   fireSideConfetti,
+  formatDurationCompact,
   formatSecondsToTime,
   parseYouTubeMedia,
   refreshIcons
@@ -119,12 +120,16 @@ function loadYouTubeIframeApi() {
   return ytApiPromise;
 }
 
+const GUIDE_FLUSH_STEP_SEC = 15;
+const GUIDE_EXTERNAL_MAX_SESSION_SEC = 900; // Maks 15 min pr. eksternt link-besøg
+
 let guideEngagement = {
   token: 0,
   intervalId: null,
   ytPlayer: null,
   cleanupFns: [],
   elapsedMs: 0,
+  flushedSec: 0,
   requiredSec: GUIDE_MIN_ENGAGEMENT_SEC,
   mode: 'dwell',
   isActivePlaying: false,
@@ -134,7 +139,32 @@ let guideEngagement = {
   guide: null
 };
 
+function flushGuideDurationDelta(incrementView = false, expectedToken = null) {
+  if (expectedToken !== null && expectedToken !== guideEngagement.token) return Promise.resolve();
+  const { skill, guide } = guideEngagement;
+  if (!skill || !guide || state.activeSkillReadOnly) return Promise.resolve();
+
+  const totalSessionSec = Math.floor(guideEngagement.elapsedMs / 1000);
+  const deltaSec = Math.max(0, totalSessionSec - guideEngagement.flushedSec);
+  if (!incrementView && deltaSec <= 0) return Promise.resolve();
+
+  guideEngagement.flushedSec += deltaSec;
+  const loc = getActiveLocation();
+  return logSkillGuideUsage({
+    skillId: skill.id,
+    guideId: guide.id,
+    locationId: loc?.id || null,
+    machineId: guide.machineId || skill.machineId || null,
+    secondsDelta: deltaSec,
+    incrementView
+  }).catch(() => {});
+}
+
 function stopGuideEngagementTracker() {
+  // Gem evt. resterende ugemt aktiv tid hvis brugeren allerede har krydset 10s-grænsen
+  if (guideEngagement.loggedThisSession) {
+    flushGuideDurationDelta(false, guideEngagement.token);
+  }
   guideEngagement.token++;
   if (guideEngagement.intervalId) {
     clearInterval(guideEngagement.intervalId);
@@ -150,6 +180,19 @@ function stopGuideEngagementTracker() {
   guideEngagement.cleanupFns = [];
   guideEngagement.isActivePlaying = false;
   guideEngagement.externalOpenedAt = null;
+  guideEngagement.loggedThisSession = false;
+  guideEngagement.elapsedMs = 0;
+  guideEngagement.flushedSec = 0;
+}
+
+function getLiveTotalSecondsForGuide(guideId) {
+  const usage = state.userGuideUsage[guideId];
+  const baseSec = usage?.totalSeconds || 0;
+  if (guideEngagement.guide?.id === guideId && guideEngagement.loggedThisSession) {
+    const pendingSec = Math.max(0, Math.floor(guideEngagement.elapsedMs / 1000) - guideEngagement.flushedSec);
+    return baseSec + pendingSec;
+  }
+  return baseSec;
 }
 
 function updateGuideUsageStatusPill() {
@@ -163,8 +206,10 @@ function updateGuideUsageStatusPill() {
 
   const usage = state.userGuideUsage[g.id];
   if (usage && (guideEngagement.loggedThisSession || !state.activeSkillReadOnly)) {
+    const liveSec = getLiveTotalSecondsForGuide(g.id);
+    const timePart = liveSec > 0 ? ` • ${formatDurationCompact(liveSec)}` : '';
     pill.className = 'guide-meta-pill used';
-    pill.textContent = `${t('guide_viewer_logged')} (${usage.viewCount}×)`;
+    pill.textContent = `${t('guide_viewer_logged')} (${usage.viewCount}×${timePart})`;
     pill.style.display = 'inline-flex';
     return;
   }
@@ -199,20 +244,8 @@ function updateGuideUsageStatusPill() {
 async function completeGuideEngagement(token) {
   if (token !== guideEngagement.token || guideEngagement.loggedThisSession) return;
   guideEngagement.loggedThisSession = true;
-  if (guideEngagement.intervalId) {
-    clearInterval(guideEngagement.intervalId);
-    guideEngagement.intervalId = null;
-  }
-  const { skill, guide } = guideEngagement;
-  if (!skill || !guide || state.activeSkillReadOnly) return;
 
-  const loc = getActiveLocation();
-  await logSkillGuideUsage({
-    skillId: skill.id,
-    guideId: guide.id,
-    locationId: loc?.id || null,
-    machineId: guide.machineId || skill.machineId || null
-  }).catch(() => {});
+  await flushGuideDurationDelta(true, token);
 
   if (token !== guideEngagement.token) return;
   updateGuideUsageStatusPill();
@@ -307,6 +340,7 @@ function startGuideEngagementTracker(skill, guide, embedInfo) {
   guideEngagement.mode = mode;
   guideEngagement.requiredSec = requiredSec;
   guideEngagement.elapsedMs = 0;
+  guideEngagement.flushedSec = 0;
   guideEngagement.isActivePlaying = false;
   guideEngagement.externalOpenedAt = null;
   guideEngagement.loggedThisSession = false;
@@ -314,9 +348,17 @@ function startGuideEngagementTracker(skill, guide, embedInfo) {
   updateGuideUsageStatusPill();
   if (state.activeSkillReadOnly) return;
 
+  const onPageHide = () => {
+    if (token === guideEngagement.token && guideEngagement.loggedThisSession) {
+      flushGuideDurationDelta(false, token);
+    }
+  };
+  window.addEventListener('pagehide', onPageHide);
+  guideEngagement.cleanupFns.push(() => window.removeEventListener('pagehide', onPageHide));
+
   const tickStepMs = 250;
   const runTick = () => {
-    if (token !== guideEngagement.token || guideEngagement.loggedThisSession) return;
+    if (token !== guideEngagement.token) return;
     const modal = document.getElementById('guideViewerModal');
     if (!modal || modal.style.display !== 'flex') {
       stopGuideEngagementTracker();
@@ -325,10 +367,17 @@ function startGuideEngagementTracker(skill, guide, embedInfo) {
 
     if (mode === 'external_url') {
       if (guideEngagement.externalOpenedAt) {
-        guideEngagement.elapsedMs = Date.now() - guideEngagement.externalOpenedAt;
-        if (guideEngagement.elapsedMs >= requiredSec * 1000) {
+        const rawElapsed = Date.now() - guideEngagement.externalOpenedAt;
+        guideEngagement.elapsedMs = Math.min(rawElapsed, GUIDE_EXTERNAL_MAX_SESSION_SEC * 1000);
+        if (!guideEngagement.loggedThisSession && guideEngagement.elapsedMs >= requiredSec * 1000) {
           completeGuideEngagement(token);
           return;
+        }
+        if (guideEngagement.loggedThisSession) {
+          const unflushed = Math.floor(guideEngagement.elapsedMs / 1000) - guideEngagement.flushedSec;
+          if (unflushed >= GUIDE_FLUSH_STEP_SEC) {
+            flushGuideDurationDelta(false, token);
+          }
         }
         updateGuideUsageStatusPill();
       }
@@ -342,9 +391,17 @@ function startGuideEngagementTracker(skill, guide, embedInfo) {
     }
 
     guideEngagement.elapsedMs += tickStepMs;
-    if (guideEngagement.elapsedMs >= requiredSec * 1000) {
-      completeGuideEngagement(token);
-      return;
+
+    if (!guideEngagement.loggedThisSession) {
+      if (guideEngagement.elapsedMs >= requiredSec * 1000) {
+        completeGuideEngagement(token);
+        return;
+      }
+    } else {
+      const unflushed = Math.floor(guideEngagement.elapsedMs / 1000) - guideEngagement.flushedSec;
+      if (unflushed >= GUIDE_FLUSH_STEP_SEC) {
+        flushGuideDurationDelta(false, token);
+      }
     }
     updateGuideUsageStatusPill();
   };
@@ -383,8 +440,12 @@ function startGuideEngagementTracker(skill, guide, embedInfo) {
               const ended = ev.data === YT.PlayerState.ENDED;
               guideEngagement.isActivePlaying = playing;
               if (ended && guideEngagement.elapsedMs >= 2000) {
-                completeGuideEngagement(token);
+                if (!guideEngagement.loggedThisSession) completeGuideEngagement(token);
+                else flushGuideDurationDelta(false, token);
                 return;
+              }
+              if (!playing && guideEngagement.loggedThisSession) {
+                flushGuideDurationDelta(false, token);
               }
               updateGuideUsageStatusPill();
             }
@@ -408,13 +469,15 @@ function startGuideEngagementTracker(skill, guide, embedInfo) {
       const onPause = () => {
         if (token !== guideEngagement.token) return;
         guideEngagement.isActivePlaying = false;
+        if (guideEngagement.loggedThisSession) flushGuideDurationDelta(false, token);
         updateGuideUsageStatusPill();
       };
       const onEnded = () => {
         if (token !== guideEngagement.token) return;
         guideEngagement.isActivePlaying = false;
         if (guideEngagement.elapsedMs >= 2000) {
-          completeGuideEngagement(token);
+          if (!guideEngagement.loggedThisSession) completeGuideEngagement(token);
+          else flushGuideDurationDelta(false, token);
         }
       };
       videoEl.addEventListener('play', onPlay);
@@ -436,9 +499,13 @@ function startGuideEngagementTracker(skill, guide, embedInfo) {
     };
     const onReturnCheck = () => {
       if (token !== guideEngagement.token || !guideEngagement.externalOpenedAt) return;
-      guideEngagement.elapsedMs = Date.now() - guideEngagement.externalOpenedAt;
-      if (guideEngagement.elapsedMs >= guideEngagement.requiredSec * 1000) {
+      const rawElapsed = Date.now() - guideEngagement.externalOpenedAt;
+      guideEngagement.elapsedMs = Math.min(rawElapsed, GUIDE_EXTERNAL_MAX_SESSION_SEC * 1000);
+      if (!guideEngagement.loggedThisSession && guideEngagement.elapsedMs >= guideEngagement.requiredSec * 1000) {
         completeGuideEngagement(token);
+      } else if (guideEngagement.loggedThisSession) {
+        flushGuideDurationDelta(false, token);
+        updateGuideUsageStatusPill();
       } else {
         updateGuideUsageStatusPill();
       }
@@ -991,7 +1058,7 @@ async function switchSkillTab(tabName) {
         <div class="guide-item-card-top">
           <span class="guide-item-type">${esc(getGuideTypeLabel(g.guideType))}</span>
           ${usage
-            ? `<span class="guide-item-used-badge">${esc(t('guide_used_badge'))} (${usage.viewCount}×)</span>`
+            ? `<span class="guide-item-used-badge">${esc(t('guide_used_badge'))} (${usage.viewCount}×${usage.totalSeconds > 0 ? ` • ${formatDurationCompact(usage.totalSeconds)}` : ''})</span>`
             : `<span class="guide-item-open-hint">↗</span>`
           }
         </div>
@@ -1250,8 +1317,37 @@ async function renderFeedbackTab(panel, skill) {
   panel.appendChild(form);
 }
 
-export async function openQuickFeedbackPopup(skill) {
+function shouldAutoOpenFeedbackPopup(skill, progressMap = state.userProgress) {
+  if (!skill || !state.user || !supabaseClient) return false;
+  const availableGuides = getVisibleGuidesForSkill(skill, progressMap).filter((g) =>
+    Boolean((g.url || '').trim() || (g.content || '').trim())
+  );
+  if (availableGuides.length === 0) return false;
+
+  return availableGuides.some((g) => {
+    const usage = state.userGuideUsage[g.id];
+    return Boolean(usage && ((usage.viewCount || 0) > 0 || (usage.totalSeconds || 0) > 0));
+  });
+}
+
+function hasSubmittedSkillFeedback(existing) {
+  return Boolean(
+    existing &&
+    (existing.scope_fit || Number(existing.guide_rating) >= 1 || existing.difficulty_score)
+  );
+}
+
+export async function openQuickFeedbackPopup(skill, { skipIfSubmitted = false } = {}) {
   if (!state.user || !supabaseClient) return;
+
+  const existing = await fetchUserFeedbackForSkill(
+    state.user.id,
+    skill.id,
+    skill.lang || state.lang,
+    skill.version || 1
+  );
+
+  if (skipIfSubmitted && hasSubmittedSkillFeedback(existing)) return;
 
   let modal = document.getElementById('quickFeedbackModal');
   if (!modal) {
@@ -1281,13 +1377,6 @@ export async function openQuickFeedbackPopup(skill) {
 
   modal.querySelector('#quickFbHeading').textContent = `💬 ${t('fb_heading')}`;
   modal.querySelector('#quickFbHint').textContent = t('quick_fb_points_hint');
-
-  const existing = await fetchUserFeedbackForSkill(
-    state.user.id,
-    skill.id,
-    skill.lang || state.lang,
-    skill.version || 1
-  );
 
   const body = modal.querySelector('#quickFbBody');
   body.innerHTML = '';
@@ -1522,8 +1611,8 @@ async function setSkillState(targetStatus, event) {
   callbacks.onStateChanged();
   await openSkillEnlargedModal(s, event, false, state.userProgress, state.userProofPaths);
 
-  if (newStatus === 'achieved' || newStatus === 'pending') {
-    await openQuickFeedbackPopup(s);
+  if ((newStatus === 'achieved' || newStatus === 'pending') && shouldAutoOpenFeedbackPopup(s, state.userProgress)) {
+    await openQuickFeedbackPopup(s, { skipIfSubmitted: true });
   }
 }
 

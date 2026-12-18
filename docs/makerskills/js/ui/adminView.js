@@ -14,6 +14,7 @@ import {
   compressImageToBlob,
   downloadCSV,
   esc,
+  formatDurationCompact,
   generate5LetterCode,
   parseCSV,
   refreshIcons,
@@ -53,9 +54,11 @@ import {
 } from '../api.js';
 import {
   calculateGlobalTitle,
+  getActiveLocation,
   getBranchLocalizedTitle,
   getLocationBranchMachines,
   getMachineById,
+  getMachineRankInBranch,
   isSkillAchieved,
   isSkillInProgress,
   isSkillPending,
@@ -329,6 +332,7 @@ export function initAdminView(callbacks) {
     renderStudentTreeOverlay();
   });
   document.getElementById('btnRefreshGuideEval')?.addEventListener('click', renderGuideEvaluationPanel);
+  wireGuideEvalFilterControls();
   document.getElementById('btnExportGuideEvalCsv')?.addEventListener('click', handleExportGuideEvaluationCsv);
   document.getElementById('btnNewCatalogMachine')?.addEventListener('click', handleCreateCatalogMachine);
   document.getElementById('btnAddLocBranchMachine')?.addEventListener('click', handleAddLocationBranchMachine);
@@ -2390,73 +2394,439 @@ async function handleAddLocationBranchMachine() {
 }
 
 let lastGuideEvalRows = [];
+let guideEvalBranchFilter = '';
+let guideEvalMachineFilter = '';
+const GUIDE_EVAL_GENERAL_KEY = '__GENERAL__';
+
+function ensureGuideEvalControls() {
+  const listEl = document.getElementById('adminGuideEvalList');
+  if (!listEl) return;
+
+  if (!document.getElementById('adminGuideEvalFilters')) {
+    const filterBar = document.createElement('div');
+    filterBar.className = 'guide-eval-filters';
+    filterBar.id = 'adminGuideEvalFilters';
+    filterBar.innerHTML = `
+      <select id="guideEvalBranchSelect" aria-label="${esc(t('admin_guide_eval_filter_branch_aria'))}">
+        <option value="">${esc(t('admin_guide_eval_all_branches'))}</option>
+      </select>
+      <select id="guideEvalMachineSelect" aria-label="${esc(t('admin_guide_eval_filter_machine_aria'))}">
+        <option value="">${esc(t('admin_guide_eval_all_machines'))}</option>
+      </select>
+      <button type="button" class="btn btn-sm btn-secondary" id="btnResetGuideEvalFilters" style="display:none;">${esc(t('reset_filters'))}</button>
+    `;
+    listEl.before(filterBar);
+  }
+  if (!document.getElementById('adminGuideEvalCount')) {
+    const countEl = document.createElement('div');
+    countEl.id = 'adminGuideEvalCount';
+    countEl.className = 'guide-eval-count-line';
+    listEl.before(countEl);
+  }
+  if (!document.getElementById('adminGuideEvalCompare')) {
+    const cmpEl = document.createElement('div');
+    cmpEl.id = 'adminGuideEvalCompare';
+    cmpEl.className = 'guide-eval-compare-wrap';
+    cmpEl.style.display = 'none';
+    listEl.before(cmpEl);
+  }
+  wireGuideEvalFilterControls();
+}
+
+function wireGuideEvalFilterControls() {
+  const brSel = document.getElementById('guideEvalBranchSelect');
+  const machSel = document.getElementById('guideEvalMachineSelect');
+  const resetBtn = document.getElementById('btnResetGuideEvalFilters');
+
+  if (brSel && !brSel.dataset.wired) {
+    brSel.dataset.wired = '1';
+    brSel.addEventListener('change', (e) => {
+      guideEvalBranchFilter = e.target.value;
+      populateGuideEvalFilterOptions();
+      renderFilteredGuideEvaluationUI();
+    });
+  }
+  if (machSel && !machSel.dataset.wired) {
+    machSel.dataset.wired = '1';
+    machSel.addEventListener('change', (e) => {
+      guideEvalMachineFilter = e.target.value;
+      renderFilteredGuideEvaluationUI();
+    });
+  }
+  if (resetBtn && !resetBtn.dataset.wired) {
+    resetBtn.dataset.wired = '1';
+    resetBtn.addEventListener('click', () => {
+      guideEvalBranchFilter = '';
+      guideEvalMachineFilter = '';
+      populateGuideEvalFilterOptions();
+      renderFilteredGuideEvaluationUI();
+    });
+  }
+}
+
+function getEvalRowContext(r, skillMap, activeLoc) {
+  const sk = skillMap.get(r.skill_id) || null;
+  const machObj = r.machine_id ? getMachineById(r.machine_id) : null;
+  const displayCat = sk?.cat || machObj?.category || '';
+  const canonicalCat = displayCat ? getCanonicalCategory(displayCat) : '';
+  const branchId = sk?.branchId || machObj?.branchId || null;
+  const rankLabel =
+    r.machine_id && activeLoc
+      ? getMachineRankInBranch(activeLoc, displayCat || canonicalCat, branchId, r.machine_id)
+      : null;
+  const machineName = r.machine_name || machObj?.name || '';
+  return { sk, displayCat, canonicalCat, branchId, rankLabel, machineName };
+}
+
+function getGuideEvalFilteredRows(rows, { includeMachineFilter = true } = {}) {
+  const skillMap = getLangSkillMetaMap();
+  const activeLoc = getActiveLocation();
+
+  return rows.filter((r) => {
+    const ctx = getEvalRowContext(r, skillMap, activeLoc);
+    if (guideEvalBranchFilter && ctx.canonicalCat !== guideEvalBranchFilter) {
+      return false;
+    }
+    if (includeMachineFilter && guideEvalMachineFilter) {
+      if (guideEvalMachineFilter === GUIDE_EVAL_GENERAL_KEY) {
+        if (r.machine_id) return false;
+      } else if (r.machine_id !== guideEvalMachineFilter) {
+        return false;
+      }
+    }
+    return true;
+  });
+}
+
+function populateGuideEvalFilterOptions() {
+  ensureGuideEvalControls();
+  const brSel = document.getElementById('guideEvalBranchSelect');
+  const machSel = document.getElementById('guideEvalMachineSelect');
+  if (!brSel || !machSel) return;
+
+  const skillMap = getLangSkillMetaMap();
+  const activeLoc = getActiveLocation();
+
+  // 1) Grene (kanonisk nøgle -> lokaliseret visningsnavn)
+  const branchLabels = new Map();
+  getActiveWorkshopSkills().forEach((s) => {
+    const canon = getCanonicalCategory(s.cat);
+    if (canon && !branchLabels.has(canon)) branchLabels.set(canon, s.cat);
+  });
+  lastGuideEvalRows.forEach((r) => {
+    const ctx = getEvalRowContext(r, skillMap, activeLoc);
+    if (ctx.canonicalCat && !branchLabels.has(ctx.canonicalCat)) {
+      branchLabels.set(ctx.canonicalCat, ctx.displayCat || ctx.canonicalCat);
+    }
+  });
+
+  const sortedCanonBranches = sortCategoriesConsistently(Array.from(branchLabels.keys()));
+  if (guideEvalBranchFilter && !branchLabels.has(guideEvalBranchFilter)) {
+    guideEvalBranchFilter = '';
+  }
+
+  brSel.innerHTML =
+    `<option value="">${esc(t('admin_guide_eval_all_branches'))}</option>` +
+    sortedCanonBranches
+      .map((canon) => `<option value="${esc(canon)}" ${guideEvalBranchFilter === canon ? 'selected' : ''}>${esc(branchLabels.get(canon))}</option>`)
+      .join('');
+  brSel.value = guideEvalBranchFilter;
+
+  // 2) Maskiner inden for valgt gren (eller alle grene)
+  const branchRows = getGuideEvalFilteredRows(lastGuideEvalRows, { includeMachineFilter: false });
+  const machineMap = new Map(); // machineId -> { id, name, rankLabel, sortWeight }
+  const rankWeight = (rk) => {
+    if (!rk) return 99;
+    const c = String(rk).toUpperCase();
+    return c.length === 1 && c >= 'A' && c <= 'Z' ? c.charCodeAt(0) - 65 : 50;
+  };
+
+  // Medtag maskiner fra aktiv lokation for den valgte gren (så også ubrugte kan sammenlignes)
+  if (activeLoc && guideEvalBranchFilter) {
+    const displayBranch = branchLabels.get(guideEvalBranchFilter) || guideEvalBranchFilter;
+    const locMachines = getLocationBranchMachines(activeLoc, displayBranch, null);
+    locMachines.all.forEach((entry, idx) => {
+      machineMap.set(entry.machineId, {
+        id: entry.machineId,
+        name: entry.machine.name,
+        rankLabel: entry.rankLabel,
+        sortWeight: rankWeight(entry.rankLabel) * 100 + idx
+      });
+    });
+  }
+
+  // Medtag maskiner fra kataloget i den valgte gren (eller alle hvis ingen gren valgt)
+  state.machines.forEach((m) => {
+    if (guideEvalBranchFilter && getCanonicalCategory(m.category) !== guideEvalBranchFilter) return;
+    if (!machineMap.has(m.id)) {
+      const rk = activeLoc ? getMachineRankInBranch(activeLoc, m.category, m.branchId, m.id) : null;
+      machineMap.set(m.id, {
+        id: m.id,
+        name: m.name,
+        rankLabel: rk,
+        sortWeight: rankWeight(rk) * 100 + 50
+      });
+    }
+  });
+
+  // Medtag eventuelle maskiner direkte fra evalueringsrækkerne
+  branchRows.forEach((r) => {
+    if (!r.machine_id) return;
+    if (!machineMap.has(r.machine_id)) {
+      const ctx = getEvalRowContext(r, skillMap, activeLoc);
+      machineMap.set(r.machine_id, {
+        id: r.machine_id,
+        name: ctx.machineName || r.machine_id,
+        rankLabel: ctx.rankLabel,
+        sortWeight: rankWeight(ctx.rankLabel) * 100 + 80
+      });
+    }
+  });
+
+  const sortedMachines = Array.from(machineMap.values()).sort(
+    (a, b) => a.sortWeight - b.sortWeight || (a.name || '').localeCompare(b.name || '', getDateLocale())
+  );
+
+  if (
+    guideEvalMachineFilter &&
+    guideEvalMachineFilter !== GUIDE_EVAL_GENERAL_KEY &&
+    !machineMap.has(guideEvalMachineFilter)
+  ) {
+    guideEvalMachineFilter = '';
+  }
+
+  machSel.innerHTML =
+    `<option value="">${esc(t('admin_guide_eval_all_machines'))}</option>` +
+    `<option value="${GUIDE_EVAL_GENERAL_KEY}" ${guideEvalMachineFilter === GUIDE_EVAL_GENERAL_KEY ? 'selected' : ''}>${esc(t('admin_guide_eval_general_only'))}</option>` +
+    sortedMachines
+      .map((m) => {
+        const lbl = m.rankLabel ? `(${m.rankLabel}) ${m.name}` : m.name;
+        return `<option value="${esc(m.id)}" ${guideEvalMachineFilter === m.id ? 'selected' : ''}>⚙️ ${esc(lbl)}</option>`;
+      })
+      .join('');
+  machSel.value = guideEvalMachineFilter;
+}
+
+function renderGuideEvalMachineComparison(branchRows, skillMap, activeLoc) {
+  const wrap = document.getElementById('adminGuideEvalCompare');
+  if (!wrap) return;
+
+  const groups = new Map();
+  branchRows.forEach((r) => {
+    const key = r.machine_id || GUIDE_EVAL_GENERAL_KEY;
+    const ctx = getEvalRowContext(r, skillMap, activeLoc);
+    if (!groups.has(key)) {
+      groups.set(key, {
+        key,
+        name: r.machine_id ? (ctx.machineName || r.machine_id) : t('admin_guide_eval_general_only'),
+        isGeneral: !r.machine_id,
+        rankLabel: ctx.rankLabel,
+        guideCount: 0,
+        totalViews: 0,
+        totalSeconds: 0,
+        feedbackCount: 0,
+        weightedRatingSum: 0
+      });
+    }
+    const g = groups.get(key);
+    g.guideCount += 1;
+    g.totalViews += parseInt(r.total_views, 10) || 0;
+    g.totalSeconds += parseInt(r.total_seconds, 10) || 0;
+    const fbCount = parseInt(r.feedback_count, 10) || 0;
+    const avgRating = r.avg_guide_rating !== null && r.avg_guide_rating !== undefined ? Number(r.avg_guide_rating) : null;
+    if (fbCount > 0 && avgRating !== null && Number.isFinite(avgRating)) {
+      g.feedbackCount += fbCount;
+      g.weightedRatingSum += avgRating * fbCount;
+    }
+  });
+
+  // Vis sammenligningskort når der er mindst 2 maskin-/generel-grupper at sammenligne
+  if (groups.size < 2) {
+    wrap.style.display = 'none';
+    wrap.innerHTML = '';
+    return;
+  }
+
+  const rankOrder = (g) => {
+    if (g.isGeneral) return 200;
+    if (g.rankLabel && g.rankLabel.length === 1 && g.rankLabel >= 'A' && g.rankLabel <= 'Z') {
+      return g.rankLabel.charCodeAt(0) - 65;
+    }
+    return 100;
+  };
+  const sortedGroups = Array.from(groups.values()).sort(
+    (a, b) => rankOrder(a) - rankOrder(b) || b.totalViews - a.totalViews
+  );
+
+  wrap.style.display = 'block';
+  wrap.innerHTML = `<div class="guide-eval-compare-title">${esc(t('admin_guide_eval_compare_heading'))}</div>`;
+  const grid = document.createElement('div');
+  grid.className = 'guide-eval-compare-grid';
+
+  sortedGroups.forEach((g) => {
+    const isActive = guideEvalMachineFilter === g.key;
+    const avgStr = g.feedbackCount > 0 ? (g.weightedRatingSum / g.feedbackCount).toFixed(2) : null;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `guide-eval-compare-card ${isActive ? 'active' : ''}`;
+    btn.setAttribute('aria-pressed', String(isActive));
+
+    const rankPill = g.rankLabel
+      ? `<span class="machine-rank-pill rank-${esc(g.rankLabel.toLowerCase())}">${esc(g.rankLabel)}</span>`
+      : '';
+    const titleLabel = g.isGeneral ? g.name : `⚙️ ${g.name}`;
+
+    btn.innerHTML = `
+      <div class="guide-eval-compare-head">
+        ${rankPill}
+        <span>${esc(titleLabel)}</span>
+      </div>
+      <div class="guide-eval-compare-stats">
+        <span>${esc(tf('admin_guide_eval_guides_count', { count: g.guideCount }))}</span>
+        <span>• ${g.totalViews}×</span>
+        ${g.totalSeconds > 0 ? `<span>• ⏱ ${esc(formatDurationCompact(g.totalSeconds))}</span>` : ''}
+      </div>
+      <div>
+        ${
+          avgStr
+            ? `<span class="guide-eval-pill good">${esc(tf('admin_guide_eval_rating', { avg: avgStr, count: g.feedbackCount }))}</span>`
+            : `<span class="guide-eval-pill muted">${esc(t('admin_guide_eval_no_rating'))}</span>`
+        }
+      </div>
+    `;
+    btn.addEventListener('click', () => {
+      guideEvalMachineFilter = guideEvalMachineFilter === g.key ? '' : g.key;
+      const machSel = document.getElementById('guideEvalMachineSelect');
+      if (machSel) machSel.value = guideEvalMachineFilter;
+      renderFilteredGuideEvaluationUI();
+    });
+    grid.appendChild(btn);
+  });
+
+  wrap.appendChild(grid);
+}
+
+function renderFilteredGuideEvaluationUI() {
+  const listEl = document.getElementById('adminGuideEvalList');
+  const countEl = document.getElementById('adminGuideEvalCount');
+  const resetBtn = document.getElementById('btnResetGuideEvalFilters');
+  if (!listEl) return;
+
+  const hasFilter = Boolean(guideEvalBranchFilter || guideEvalMachineFilter);
+  if (resetBtn) resetBtn.style.display = hasFilter ? 'inline-flex' : 'none';
+
+  if (!lastGuideEvalRows.length) {
+    if (countEl) countEl.textContent = '';
+    const cmpEl = document.getElementById('adminGuideEvalCompare');
+    if (cmpEl) { cmpEl.style.display = 'none'; cmpEl.innerHTML = ''; }
+    listEl.innerHTML = `<span style="font-size:0.82rem; color:var(--text-muted);">${esc(t('admin_guide_eval_empty'))}</span>`;
+    return;
+  }
+
+  const skillMap = getLangSkillMetaMap();
+  const activeLoc = getActiveLocation();
+  const branchRows = getGuideEvalFilteredRows(lastGuideEvalRows, { includeMachineFilter: false });
+  const filteredRows = getGuideEvalFilteredRows(lastGuideEvalRows, { includeMachineFilter: true });
+
+  if (countEl) {
+    countEl.textContent = tf('admin_guide_eval_count_line', {
+      shown: filteredRows.length,
+      total: lastGuideEvalRows.length
+    });
+  }
+
+  renderGuideEvalMachineComparison(branchRows, skillMap, activeLoc);
+
+  if (!filteredRows.length) {
+    listEl.innerHTML = `<span style="font-size:0.82rem; color:var(--text-muted);">${esc(t('admin_guide_eval_no_matches'))}</span>`;
+    return;
+  }
+
+  listEl.innerHTML = filteredRows
+    .map((r) => {
+      const ctx = getEvalRowContext(r, skillMap, activeLoc);
+      const sk = ctx.sk;
+      const ratingBadge = r.feedback_count > 0 && r.avg_guide_rating !== null
+        ? `<span class="guide-eval-pill good">${esc(tf('admin_guide_eval_rating', { avg: r.avg_guide_rating, count: r.feedback_count }))}</span>`
+        : `<span class="guide-eval-pill muted">${esc(t('admin_guide_eval_no_rating'))}</span>`;
+      const machLabel = ctx.machineName
+        ? (ctx.rankLabel ? `(${ctx.rankLabel}) ${ctx.machineName}` : ctx.machineName)
+        : '';
+      const machTag = machLabel ? ` • ⚙️ ${esc(machLabel)}` : '';
+      const totSec = parseInt(r.total_seconds, 10) || 0;
+      const avgSec = Number(r.avg_seconds_per_user) || 0;
+      const timeLine = totSec > 0
+        ? `<span style="font-size:0.74rem; color:var(--accent-primary); font-weight:700;">${esc(tf('admin_guide_eval_time', { total: formatDurationCompact(totSec), avg: formatDurationCompact(avgSec) }))}</span>`
+        : '';
+      return `
+        <div class="student-row" style="align-items:flex-start;">
+          <div>
+            <strong>${esc(r.title || r.url || r.guide_type)}</strong>
+            <span style="font-size:0.74rem; color:var(--text-muted); margin-left:4px;">[${esc(r.guide_type)}]</span><br>
+            <span style="font-size:0.76rem; color:var(--text-muted);">
+              ${esc(sk?.shortDesc || r.skill_id)}${ctx.displayCat ? ` (${esc(ctx.displayCat)})` : ''}${machTag}
+            </span>
+          </div>
+          <div style="display:flex; flex-direction:column; align-items:flex-end; gap:3px;">
+            ${ratingBadge}
+            <span style="font-size:0.74rem; color:var(--text-muted);">${esc(tf('admin_guide_eval_users', { users: r.unique_users_used, views: r.total_views }))}</span>
+            ${timeLine}
+          </div>
+        </div>
+      `;
+    })
+    .join('');
+}
 
 async function renderGuideEvaluationPanel() {
   const listEl = document.getElementById('adminGuideEvalList');
   if (!listEl || !roles.isStaff()) return;
 
+  ensureGuideEvalControls();
   listEl.innerHTML = `<span style="font-size:0.82rem; color:var(--text-muted);">${esc(t('loading_short'))}</span>`;
   try {
     const rows = await fetchGuideEvaluationSummary();
     lastGuideEvalRows = rows;
-    if (!rows.length) {
-      listEl.innerHTML = `<span style="font-size:0.82rem; color:var(--text-muted);">${esc(t('admin_guide_eval_empty'))}</span>`;
-      return;
-    }
-
-    const skillMap = getLangSkillMetaMap();
-    listEl.innerHTML = rows
-      .map((r) => {
-        const sk = skillMap.get(r.skill_id);
-        const ratingBadge = r.feedback_count > 0 && r.avg_guide_rating !== null
-          ? `<span class="guide-eval-pill good">${esc(tf('admin_guide_eval_rating', { avg: r.avg_guide_rating, count: r.feedback_count }))}</span>`
-          : `<span class="guide-eval-pill muted">${esc(t('admin_guide_eval_no_rating'))}</span>`;
-        const machTag = r.machine_name ? ` • ⚙️ ${esc(r.machine_name)}` : '';
-        return `
-          <div class="student-row" style="align-items:flex-start;">
-            <div>
-              <strong>${esc(r.title || r.url || r.guide_type)}</strong>
-              <span style="font-size:0.74rem; color:var(--text-muted); margin-left:4px;">[${esc(r.guide_type)}]</span><br>
-              <span style="font-size:0.76rem; color:var(--text-muted);">
-                ${esc(sk?.shortDesc || r.skill_id)}${sk?.cat ? ` (${esc(sk.cat)})` : ''}${machTag}
-              </span>
-            </div>
-            <div style="display:flex; flex-direction:column; align-items:flex-end; gap:4px;">
-              ${ratingBadge}
-              <span style="font-size:0.74rem; color:var(--text-muted);">${esc(tf('admin_guide_eval_users', { users: r.unique_users_used, views: r.total_views }))}</span>
-            </div>
-          </div>
-        `;
-      })
-      .join('');
+    populateGuideEvalFilterOptions();
+    renderFilteredGuideEvaluationUI();
   } catch (err) {
+    lastGuideEvalRows = [];
+    populateGuideEvalFilterOptions();
     listEl.innerHTML = `<span style="font-size:0.8rem; color:var(--text-muted);">${esc(t('admin_guide_eval_empty'))}</span>`;
   }
 }
 
 async function handleExportGuideEvaluationCsv() {
   try {
-    const rowsData = lastGuideEvalRows.length ? lastGuideEvalRows : await fetchGuideEvaluationSummary();
-    if (!rowsData.length) return alert(t('admin_guide_eval_empty'));
+    const allRows = lastGuideEvalRows.length ? lastGuideEvalRows : await fetchGuideEvaluationSummary();
+    lastGuideEvalRows = allRows;
+    const rowsData = getGuideEvalFilteredRows(allRows, { includeMachineFilter: true });
+    if (!rowsData.length) {
+      return alert(allRows.length ? t('admin_guide_eval_no_matches') : t('admin_guide_eval_empty'));
+    }
 
     const skillMap = getLangSkillMetaMap();
+    const activeLoc = getActiveLocation();
     const csvRows = [
-      ['guide_id', 'skill_id', 'skill_title', 'branch', 'lang', 'guide_title', 'guide_type', 'machine_name', 'url', 'unique_users_used', 'total_views', 'feedback_count', 'avg_guide_rating', 'diff_too_easy', 'diff_just_right', 'diff_too_hard', 'last_used_at']
+      ['guide_id', 'skill_id', 'skill_title', 'branch', 'lang', 'guide_title', 'guide_type', 'machine_rank', 'machine_name', 'url', 'unique_users_used', 'total_views', 'total_seconds', 'avg_seconds_per_user', 'feedback_count', 'avg_guide_rating', 'diff_too_easy', 'diff_just_right', 'diff_too_hard', 'last_used_at']
     ];
     rowsData.forEach((r) => {
-      const sk = skillMap.get(r.skill_id);
+      const ctx = getEvalRowContext(r, skillMap, activeLoc);
       csvRows.push([
         r.guide_id,
         r.skill_id,
-        sk?.shortDesc || '',
-        sk?.cat || '',
+        ctx.sk?.shortDesc || '',
+        ctx.displayCat || '',
         r.lang,
         r.title,
         r.guide_type,
-        r.machine_name,
+        ctx.rankLabel || '',
+        ctx.machineName || '',
         r.url,
         r.unique_users_used,
         r.total_views,
+        r.total_seconds ?? 0,
+        r.avg_seconds_per_user ?? 0,
         r.feedback_count,
         r.avg_guide_rating ?? '',
         r.diff_too_easy,
@@ -2465,7 +2835,18 @@ async function handleExportGuideEvaluationCsv() {
         r.last_used_at || ''
       ]);
     });
-    downloadCSV(`makerskilltree-guide-evaluation-${getTodayDateKey()}.csv`, csvRows);
+
+    const slugify = (val) => String(val || '').toLowerCase().replace(/[^a-z0-9æøå]+/gi, '-').replace(/^-+|-+$/g, '');
+    const suffixParts = [];
+    if (guideEvalBranchFilter) suffixParts.push(slugify(guideEvalBranchFilter));
+    if (guideEvalMachineFilter === GUIDE_EVAL_GENERAL_KEY) {
+      suffixParts.push('generel');
+    } else if (guideEvalMachineFilter) {
+      const m = getMachineById(guideEvalMachineFilter);
+      if (m?.name) suffixParts.push(slugify(m.name));
+    }
+    const suffix = suffixParts.length ? `-${suffixParts.join('-')}` : '';
+    downloadCSV(`makerskilltree-guide-evaluation${suffix}-${getTodayDateKey()}.csv`, csvRows);
   } catch (err) {
     alert(`${t('err_prefix')} ${err.message}`);
   }
@@ -2480,6 +2861,7 @@ async function renderStudentGuidesPanel(container, stu) {
   }
 
   const totalViews = rows.reduce((sum, r) => sum + (parseInt(r.view_count, 10) || 1), 0);
+  const totalSeconds = rows.reduce((sum, r) => sum + (parseInt(r.total_seconds, 10) || 0), 0);
   const skillMap = getLangSkillMetaMap();
 
   container.innerHTML = `
@@ -2492,11 +2874,15 @@ async function renderStudentGuidesPanel(container, stu) {
         <span class="history-stat-label">${esc(t('tab_guide'))} (×)</span>
         <span class="history-stat-value" style="color:var(--accent-primary);">${totalViews}</span>
       </div>
+      <div class="history-stat-card">
+        <span class="history-stat-label">${esc(t('student_guides_total_time'))}</span>
+        <span class="history-stat-value" style="color:var(--in-progress-color);">${esc(formatDurationCompact(totalSeconds))}</span>
+      </div>
     </div>
     <section class="history-day-group">
       <div class="history-day-header">
         <span>${esc(t('student_guides_tab'))}</span>
-        <span>${rows.length} • ${totalViews}×</span>
+        <span>${rows.length} • ${totalViews}×${totalSeconds > 0 ? ` • ⏱ ${esc(formatDurationCompact(totalSeconds))}` : ''}</span>
       </div>
       <div class="history-day-list">
         ${rows
@@ -2505,6 +2891,10 @@ async function renderStudentGuidesPanel(container, stu) {
             const dt = r.last_used_at ? formatDateHeading(toLocalDateKey(new Date(r.last_used_at))) : '';
             const tm = r.last_used_at ? formatClockTime(r.last_used_at) : '';
             const mach = r.machine_name ? ` • ⚙️ ${esc(r.machine_name)}` : '';
+            const sec = parseInt(r.total_seconds, 10) || 0;
+            const rightLabel = sec > 0
+              ? tf('guide_used_count_time', { count: r.view_count, time: formatDurationCompact(sec) })
+              : tf('guide_used_count', { count: r.view_count });
             return `
               <div class="history-entry-row">
                 <div class="history-entry-main">
@@ -2514,7 +2904,7 @@ async function renderStudentGuidesPanel(container, stu) {
                     <div class="history-entry-meta">${esc(sk?.shortDesc || r.skill_id)}${sk?.cat ? ` • ${esc(sk.cat)}` : ''}${mach} • ${esc(dt)}</div>
                   </div>
                 </div>
-                <strong style="color:var(--active-achieved); white-space:nowrap;">${esc(tf('guide_used_count', { count: r.view_count }))}</strong>
+                <strong style="color:var(--active-achieved); white-space:nowrap;">${esc(rightLabel)}</strong>
               </div>
             `;
           })

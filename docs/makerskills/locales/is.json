@@ -602,5 +602,17 @@
   "ve_guide_start_lbl": "Byrjun (sek eða mm:ss)",
   "ve_guide_end_lbl": "Endir (sek eða mm:ss)",
   "ve_guide_start_ph": "T.d. 2:11 eða 131",
-  "ve_guide_end_ph": "T.d. 4:15 eða 255"
+  "ve_guide_end_ph": "T.d. 4:15 eða 255",
+  "admin_guide_eval_time": "⏱ Samtals: {total} (meðaltal {avg}/notanda)",
+  "student_guides_total_time": "Heildartími í leiðbeiningum",
+  "guide_used_count_time": "Skoðað {count}× • {time}",
+  "admin_guide_eval_all_branches": "Allar greinar",
+  "admin_guide_eval_all_machines": "Allar vélar",
+  "admin_guide_eval_general_only": "🌐 Almennt (allar vélar)",
+  "admin_guide_eval_filter_branch_aria": "Sía mat eftir grein",
+  "admin_guide_eval_filter_machine_aria": "Sía mat eftir vél",
+  "admin_guide_eval_no_matches": "Engar leiðbeiningar passa við valda síu.",
+  "admin_guide_eval_count_line": "Sýni {shown} af {total} leiðbeiningum",
+  "admin_guide_eval_compare_heading": "⚖️ Samanburður eftir vél (smelltu til að sía)",
+  "admin_guide_eval_guides_count": "{count} leiðb."
 }

@@ -602,5 +602,17 @@
   "ve_guide_start_lbl": "Starttid (sek eller mm:ss)",
   "ve_guide_end_lbl": "Sluttid (sek eller mm:ss)",
   "ve_guide_start_ph": "F.eks. 2:11 eller 131",
-  "ve_guide_end_ph": "F.eks. 4:15 eller 255"
+  "ve_guide_end_ph": "F.eks. 4:15 eller 255",
+  "admin_guide_eval_time": "⏱ Samlet: {total} (gns. {avg}/bruger)",
+  "student_guides_total_time": "Samlet vejledningstid",
+  "guide_used_count_time": "Set {count}× • {time}",
+  "admin_guide_eval_all_branches": "Alle grene",
+  "admin_guide_eval_all_machines": "Alle maskiner",
+  "admin_guide_eval_general_only": "🌐 Generel (alle maskiner)",
+  "admin_guide_eval_filter_branch_aria": "Filtrér vejledningsevaluering på gren",
+  "admin_guide_eval_filter_machine_aria": "Filtrér vejledningsevaluering på maskine",
+  "admin_guide_eval_no_matches": "Ingen vejledninger matcher det valgte filter.",
+  "admin_guide_eval_count_line": "Viser {shown} af {total} vejledninger",
+  "admin_guide_eval_compare_heading": "⚖️ Sammenligning pr. maskine (klik for at filtrere)",
+  "admin_guide_eval_guides_count": "{count} vejl."
 }

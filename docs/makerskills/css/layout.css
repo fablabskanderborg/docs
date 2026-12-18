@@ -1433,3 +1433,83 @@ label input[type="file"].sr-only,
   background: var(--in-progress-fill);
   color: var(--in-progress-color);
 }
+
+
+/* Vejledningsevaluering: gren/maskine-filter & maskin-sammenligning */
+.guide-eval-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 8px;
+}
+.guide-eval-filters select {
+  width: auto;
+  flex: 1;
+  min-width: 155px;
+  min-height: 36px;
+  padding: 5px 9px;
+  font-size: 0.8rem;
+}
+.guide-eval-count-line {
+  font-size: 0.76rem;
+  color: var(--text-muted);
+  margin-bottom: 8px;
+  font-weight: 600;
+}
+.guide-eval-compare-wrap {
+  background: var(--card-bg);
+  border: 1px solid var(--inactive-border);
+  border-radius: var(--radius-sm);
+  padding: 10px;
+  margin-bottom: 10px;
+}
+.guide-eval-compare-title {
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: var(--accent-primary);
+  margin-bottom: 8px;
+}
+.guide-eval-compare-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  gap: 8px;
+}
+.guide-eval-compare-card {
+  background: var(--inner-bg);
+  border: 1.5px solid var(--inactive-border);
+  border-radius: var(--radius-sm);
+  padding: 8px 10px;
+  color: var(--text-main);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  transition: border-color 0.15s ease, transform 0.12s ease;
+}
+.guide-eval-compare-card:hover,
+.guide-eval-compare-card:focus-visible {
+  border-color: var(--accent-primary);
+  transform: translateY(-1px);
+}
+.guide-eval-compare-card.active {
+  border-color: var(--active-achieved);
+  background: var(--achieved-fill);
+}
+.guide-eval-compare-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.8rem;
+  font-weight: 800;
+  line-height: 1.2;
+}
+.guide-eval-compare-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}

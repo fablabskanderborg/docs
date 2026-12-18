@@ -369,3 +369,13 @@ export function setYouTubeClipRange(raw, startInput, endInput) {
   const qs = params.toString();
   return `https://www.youtube.com/embed/${yt.videoId}${qs ? `?${qs}` : ''}`;
 }
+
+export function formatDurationCompact(totalSec) {
+  const sec = Math.max(0, Math.round(Number(totalSec) || 0));
+  if (sec < 60) return `${sec}s`;
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  const s = sec % 60;
+  if (h > 0) return m > 0 ? `${h}h ${m}m` : `${h}h`;
+  return s > 0 ? `${m}m ${s}s` : `${m}m`;
+}
